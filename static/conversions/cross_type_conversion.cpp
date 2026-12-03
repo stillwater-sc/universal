@@ -394,6 +394,26 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		const H14 expected(std::ldexp(1.0L, 60) - 1.0L);
 		if (!(to_hex(universal_cast<H14>(x60)) == to_hex(expected))) fail("dd(2^60 - 1) -> hfloat<14,5> is the plain path's value");
 	}
+	// the target bound in cast_via_double_expansion, on a saturating cfloat (#2139): cfloat<72,5> holds
+	// 66 fraction bits and has max() = 2^16 - 2^-51, whose double rounds up to 2^16. dd(2^16, -2^-42)
+	// fits, 58 bits below max(), but its leading part 2^16 does not: Target(2^16) saturates to max(),
+	// which reads back as 2^16, so without the bound the part passed as exact and the sum gave
+	// max() - 2^-42 = 2^16 - 2^-42 - 2^-51. With the bound the expansion declines and the plain long
+	// double path converts the value exactly. Only a 64-bit long double tells the two apart: through a
+	// 53-bit intermediate the plain path rounds the value to 2^16 and saturates to max() as well.
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		using C72 = cfloat<72, 5, std::uint32_t, true, false, true>;
+		static_assert(detail::double_expansion_castable<C72, dd>, "dd -> saturating cfloat takes the expansion");
+		const dd x16(std::ldexp(1.0, 16), -std::ldexp(1.0, -42));
+		const C72 expected(std::ldexp(1.0L, 16) - std::ldexp(1.0L, -42));
+		const C72 cmax(SpecificValue::maxpos);
+		if (!(static_cast<double>(cmax) == std::ldexp(1.0, 16))) fail("cfloat<72,5> max() reads back as 2^16 (test premise)");
+		if (!(expected < cmax)) fail("dd(2^16 - 2^-42) lies below cfloat<72,5> max() (test premise)");
+		if (!(universal_cast<C72>(x16) == expected)) fail("dd(2^16 - 2^-42) -> saturating cfloat<72,5> via universal_cast is exact");
+		C72 assigned;
+		universal_assign(assigned, x16);
+		if (!(assigned == expected)) fail("dd(2^16 - 2^-42) -> saturating cfloat<72,5> via universal_assign is exact");
+	}
 #endif
 	// a part that overflows the target declines: dd(2^400, -2^340) -> hfloat<6,7> saturates, the parts
 	// summed maxpos and maxneg to 0
