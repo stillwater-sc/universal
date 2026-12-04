@@ -239,6 +239,16 @@ bool round_to_nearest_intermediate(const Source& src, I& out) noexcept {
 // -> cfloat<32,8> gave 1, not 1 + 2^-23). Rounding to odd in the intermediate removes the second
 // rounding error when the intermediate has two bits more than the target. A target as precise as
 // double that holds every double gets the source rounded to nearest in double, which is final.
+// Rounding to odd in long double needs a fixed-precision long double: the IBM double-double long
+// double (POWER, 106 digits) is a sum of two doubles, with no fixed last place to make odd, and gcc
+// reports it as is_iec559, so it is told apart by its digits.
+inline constexpr bool long_double_rounds_to_odd =
+#if LONG_DOUBLE_SUPPORT
+	std::numeric_limits<long double>::digits != 106;
+#else
+	false;
+#endif
+
 // The target must be a fixed-precision binary format (cfloat): rounding to odd is undone only by a
 // target that rounds to a fixed number of bits. dd and qd hold an unevaluated sum of doubles, so
 // dd(long double) keeps the odd bit instead of rounding it away: with a binary128 long double
@@ -250,7 +260,7 @@ inline constexpr bool narrowing_round_once_v =
 	(precision_bits_v<Source> > 52u) && (precision_bits_v<Source> > precision_bits_v<Target>) &&
 	((precision_bits_v<Target> <= 52u)
 #if LONG_DOUBLE_SUPPORT
-	 || (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
+	 || (long_double_rounds_to_odd && precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
 	     precision_bits_v<Target> + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits))
 #endif
 	);
@@ -279,7 +289,7 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 	// past double's range or below its normal range, or when double has too few bits: round to odd in
 	// a long double that has two bits to spare, when the source is wider than it (narrower sources
 	// convert to long double exactly, and the plain path then rounds once)
-	if constexpr (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
+	if constexpr (long_double_rounds_to_odd && precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
 	              tgtPrec + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits)) {
 		long double o = 0.0L;
 		if (round_to_odd_intermediate<long double>(src, o)) {
