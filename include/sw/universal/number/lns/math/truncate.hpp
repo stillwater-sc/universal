@@ -45,8 +45,7 @@ namespace lns_math {
 			r = 1;
 			return negative ? -r : r;
 		}
-		int64_t k = 0;
-		if (!lns_rounding::exponentInt64(x, k) || (k >> rbits) >= static_cast<int64_t>(rbits) + 2) return x;
+		if (lns_rounding::log2AtLeast(x, static_cast<int64_t>(rbits) + 2)) return x;
 		const lns_rounding::IntegerPart part = lns_rounding::integerPart(x, mode == Truncation::Round);
 		lns_rounding::E n = part.n;
 		// away from zero for floor of a negative and ceil of a positive, unless |x| is an integer

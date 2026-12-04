@@ -42,6 +42,11 @@ int VerifyTruncationsPastDouble(bool reportTestCases) {
 	check(trunc(big) == big && floor(-big) == -big && ceil(maxpos) == maxpos, "values past 2^1024 are integers");
 	check(trunc(TestType(1234.75)) == TestType(1234) && floor(TestType(-1234.75)) == TestType(-1235) && round(TestType(1234.75)) == TestType(1235), "1234.75");
 	check(ceil(TestType(4)) == TestType(4) && floor(TestType(-4)) == TestType(-4), "an exact power of two is its own ceil and floor");
+	{
+		// lns<70,63>: the exponent field of 2 is 2^63, past int64; the truncations returned x unchanged
+		using W = lns<70, 63, std::uint8_t>;
+		check(floor(W(2.5)) == W(2) && trunc(W(-3.75)) == W(-3) && ceil(W(2)) == W(2) && round(W(2.5)) == W(3), "lns<70,63> truncations past an int64 exponent field");
+	}
 	return nrOfFailedTestCases;
 }
 

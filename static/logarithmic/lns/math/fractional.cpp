@@ -215,6 +215,12 @@ int VerifyFrexpLdexpPastDouble(bool reportTestCases) {
 		}
 		if (!(abs(f) >= half && abs(f) < one)) fail("frexp fraction in [1/2, 1)");
 	}
+	{
+		// lns<65,0>: the exponent of maxpos is INT64_MAX, and frexp added 1 to it before clamping
+		using L65 = lns<65, 0, std::uint64_t>;
+		const L65 m = frexp(L65(SpecificValue::maxpos), &e);
+		if (e != std::numeric_limits<int>::max() || m.isnan()) fail("frexp(lns<65,0> maxpos) clamps the exponent");
+	}
 	// ldexp saturates past the range
 	if (!(ldexp(Lns(SpecificValue::maxpos), 1) == Lns(SpecificValue::maxpos))) fail("ldexp(maxpos, 1) saturates");
 	if (!ldexp(Lns(SpecificValue::minpos), -1).iszero()) fail("ldexp(minpos, -1) is zero");

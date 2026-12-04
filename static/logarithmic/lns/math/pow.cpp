@@ -44,6 +44,7 @@ int VerifyIntegerPower(bool reportTestCases) {
 	Lns nan;
 	nan.setnan();
 	check(pow(nan, 2).isnan() && pow(nan, 0.5).isnan(), "NaN");
+	check(pow(nan, 0) == one && pow(nan, 0.0) == one && pow(nan, zero) == one, "pow(NaN, 0) is 1, as in libm");
 	return nrOfFailedTestCases;
 }
 

@@ -13,17 +13,20 @@ namespace sw { namespace universal {
 // pow(x, y): libm when the layout fits a double, efloat past it (#2150)
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, lns<nbits, rbits, bt, xtra...> y) {
+	if (y.iszero()) return lns<nbits, rbits, bt, xtra...>(1);   // pow(x, 0) is 1, NaN included, as in libm
 	return lns_math::binary(x, y, [](double a, double b) { return std::pow(a, b); },
 		[](const lns_math::E& a, const lns_math::E& b) { return pow(a, b); });
 }
+// (the lns overload above: y = lns(3) is not the integer 3, so a negative x gives NaN, as libm does for double(lns(3)): use
+// pow(x, int) for an integer power)
 
 // pow(x, n) is exact in the exponent: k n, then the Behavior's range rule (#2150). It went through
 // double, which lost every value past double's range.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, int n) {
 	using Lns = lns<nbits, rbits, bt, xtra...>;
+	if (n == 0) return Lns(1);                     // as std::pow, even for 0^0 and NaN^0
 	if (x.isnan()) return x;
-	if (n == 0) return Lns(1);                     // as std::pow, even for 0^0
 	if (x.iszero()) {
 		Lns r;
 		if (n > 0) r.setzero(); else r.setinf(false);   // 0^-n = inf, which lns maps to maxpos
@@ -47,6 +50,7 @@ lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, double y) {
 		return Lns(std::pow(double(x), y));
 	}
 	else {
+		if (y == 0.0) return Lns(1);   // pow(x, 0) is 1, NaN included, as in libm
 		if (x.isnan()) return x;
 		const lns_math::E e(y);   // y exactly: an lns(y) would round it (lns(3) is not 3)
 		return lns_math::evaluate<Lns>([&](unsigned W) { return pow(lns_math::valueOf(x, W), e); });

@@ -706,10 +706,8 @@ protected:
 		const bool belowOne = at(nbits - 2u);   // a negative exponent: |x| < 1
 		if (belowOne) return Integer(0);
 		constexpr int digits = std::numeric_limits<Integer>::digits;   // magnitude bits
-		// |x| >= 2^digits, past every value of the type: the exponent's integer part reaches digits. An
-		// exponent past int64 is enormous (it is positive here)
-		int64_t k = 0;
-		if (!lns_rounding::exponentInt64(*this, k) || (k >> rbits) >= digits) return integer_saturate<Integer>(negative);
+		// |x| >= 2^digits, past every value of the type: the exponent's integer part reaches digits
+		if (lns_rounding::log2AtLeast(*this, digits)) return integer_saturate<Integer>(negative);
 		const uint64_t magnitude = lns_rounding::toUint64(lns_rounding::integerPart(*this, false).n);
 		return integer_from_magnitude<Integer>(negative, false, magnitude);
 	}
@@ -958,7 +956,10 @@ constexpr lns<nbits, rbits, bt, xtra...> abs(const lns<nbits, rbits, bt, xtra...
 // exponent split. They went through double, which lost every value past its range
 // (ldexp(2^2000, -1500) on lns<32,8> gave maxpos, frexp(2^2000) gave (inf, 0)).
 
-// x = m 2^exp with |m| in [1/2, 1): exp = floor(log2|x|) + 1, m's exponent k - exp 2^rbits in [-2^rbits, 0)
+// x = m 2^exp with |m| in [1/2, 1): exp = floor(log2|x|) + 1, m's exponent k - exp 2^rbits in [-2^rbits, 0).
+// exp saturates to the int range for layouts whose binary exponent passes it. A layout with no integer
+// bit beyond 1/2 (nbits - rbits == 2, e.g. lns<5,3>) cannot hold m = 1/2, whose pattern is zero: it
+// returns the next value up, 2^(-1 + 2^-rbits), and ldexp(m, exp) is then one unit above x.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, int* exp) {
 	using Lns = lns<nbits, rbits, bt, xtra...>;
@@ -972,7 +973,8 @@ lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, in
 	int64_t k = 0;
 	if constexpr (rbits <= 61u) {
 		if (lns_rounding::exponentInt64(x, k)) {
-			const int64_t e = (k >> rbits) + 1;
+			const int64_t q = k >> rbits;                  // floor(log2|x|); + 1 below, clamped first
+			const int64_t e = (q >= intMax) ? intMax : q + 1;
 			int64_t km = static_cast<int64_t>(static_cast<uint64_t>(k) & ((uint64_t(1) << rbits) - 1u)) - (int64_t(1) << rbits);
 			// m = 1/2 is the zero pattern when the field has no integer bit beyond it: the next value up
 			if (ebits - 1u == rbits && km == -(int64_t(1) << rbits)) ++km;

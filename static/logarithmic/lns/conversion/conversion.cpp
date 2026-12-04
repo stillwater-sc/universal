@@ -438,6 +438,14 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCastRule< lns<64, 20, std::uint64_t> >(reportTestCases), "lns<64,20>", "integer cast");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCastRule< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "integer cast");
 	{
+		// the exponent field of 2 in lns<70,63> is 2^63, past int64: the cast saturated it
+		using L = lns<70, 63, std::uint8_t>;
+		const long long g = (long long)(L(1.0e9));   // lns(1e9) is irrational: just below or just above 1e9
+		if (int(L(2.0)) != 2 || int(L(-3.5)) != -3 || (g != 999999999ll && g != 1000000000ll)) {
+			nrOfFailedTestCases += ReportTestResult(1, "lns<70,63>", "integer cast past an int64 exponent field");
+		}
+	}
+	{
 		// values past double's range survive a layout change, and saturate when they leave the target's range
 		using L32 = lns<32, 8, std::uint32_t>;
 		using L16 = lns<16, 8, std::uint16_t>;

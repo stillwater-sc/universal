@@ -22,11 +22,12 @@
 // range (lns<32,20> reaches 2^1024). USER decision on #2128: correctly rounded at every width.
 //
 // Here z is decided by Ziv's strategy:
-//   - a fast path in double, for exponents that fit an int64 and rbits <= 44 (exp and exp2: rbits
-//     <= 40): the correction term (or z) is computed with sw::math::constexpr_math's exp2 and log2,
-//     whose truncation error is below an ulp, and accepted only when the nearest integer is clear
-//     of a tie by a margin of 2^-48 relative (exp: 2^-42), 4 times (2^8 times) the bound on the
-//     double evaluation's error;
+//   - a fast path in double. For + and -: exponents that fit an int64 and rbits <= 44; the
+//     correction term is computed with sw::math::constexpr_math's exp2 and log2, whose truncation
+//     error is below an ulp, and accepted when the nearest integer is clear of a tie by a margin of
+//     2^-48 relative, 4 times the bound on the double evaluation's error. For exp and exp2:
+//     nbits <= 64, rbits <= 40 and |z| < 2^50; z is computed with std::exp2 and accepted with a
+//     margin of 2^-42 relative;
 //   - otherwise efloat at W bits with a rigorous error margin (itself an efloat), W doubling
 //     from 2 * rbits + 96 to the 2048-bit cap. A z that sits within the margin of a tie even at
 //     the cap -- the table maker's dilemma puts hard cases near 2^-(2p), far below it -- takes
@@ -285,6 +286,15 @@ struct IntegerPart {
 	bool exact;   // |x| is an integer
 };
 
+// floor(log2|x|) >= n for a finite nonzero x: the integer part of the exponent reaches n. The
+// exponent field need not fit an int64 for a small value: 2 in lns<70,63> is k = 2^63
+template<typename Lns>
+constexpr bool log2AtLeast(const Lns& x, int64_t n) {
+	int64_t k = 0;
+	if (exponentInt64(x, k)) return (k >> Lns::rbits) >= n;
+	return floor(ldexp(exponentOf(x), -static_cast<int>(Lns::rbits))) >= E(static_cast<long long>(n));
+}
+
 // floor(|x|), or floor(|x| + 1/2) when halfUp, for a finite nonzero x with |x| < 2^66. |x| =
 // 2^(k 2^-rbits) is a dyadic when k is a multiple of 2^rbits, and irrational otherwise, so it is
 // never an integer nor a midpoint then and Ziv's test always terminates.
@@ -310,6 +320,11 @@ constexpr IntegerPart integerPart(const Lns& x, bool halfUp) {
 		}
 	}
 	const E q = ldexp(exponentOf(x), -static_cast<int>(rbits));
+	if (!small && floor(q) == q) {   // a power of two whose exponent field is past int64
+		if (q >= E(0.0)) return { ldexp(E(1.0), static_cast<int>(double(q))), true };
+		if (halfUp && q == E(-1.0)) return { E(1.0), false };
+		return { E(0.0), false };
+	}
 	for (unsigned W = 2u * rbits + 160u; ; W = (2u * W < zivCap ? 2u * W : zivCap)) {
 		E t = q;
 		t.set_precision(W);

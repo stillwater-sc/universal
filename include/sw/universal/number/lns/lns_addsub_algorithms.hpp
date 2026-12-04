@@ -653,7 +653,9 @@ public:
 // surrounding lns. The default is rbits + 6 iterations, and at least 12
 // (#2150): CORDIC converges about one bit per iteration and its error bound is
 // 4 * 2^-iterations, so six iterations past rbits keep the error below an
-// eighth of a unit and 1 + 1 rounds to 2. The default used to be rbits, which
+// eighth of a unit and 1 + 1 rounds to 2. The loop is capped at 60 iterations,
+// so for rbits > 54 the bound is 4 * 2^-60, up to 2^(rbits - 58) units
+// (two units at rbits = 59). The default used to be rbits, which
 // ran no iterations at all at rbits = 0 (lns<8,0>: 1 + 1 = 1, 4 + 4 = 4) and
 // too few at rbits = 1 (lns<8,1>: 1 + 1 = 2.83), with an error bound of 4 log
 // units that let tolerance checks pass anyway.
@@ -1275,17 +1277,17 @@ constexpr bool lns_eq_within_alg_tolerance(const LnsType& c, const LnsType& cref
 		// units. This compared values with the magnitude floored at 1, an absolute error below 1, so
 		// any result smaller than 1 passed with a relative error of up to rel_tol / |ref| (#2150).
 		if (c.iszero() || cref.iszero() || c.sign() != cref.sign()) return false;
+		// The distance is formed exactly: in unsigned arithmetic for int64 exponents (through double,
+		// 2^60 and 2^60 + 64 compared equal), in efloat for wider ones.
+		(void)rel_tol;
 		int64_t kc = 0, kref = 0;
 		if (lns_rounding::exponentInt64(c, kc) && lns_rounding::exponentInt64(cref, kref)) {
-			const double dk = static_cast<double>(kc) - static_cast<double>(kref);
-			return (dk < 0.0 ? -dk : dk) <= ulp_shift;
+			const uint64_t distance = (kc >= kref) ? static_cast<uint64_t>(kc) - static_cast<uint64_t>(kref)
+			                                       : static_cast<uint64_t>(kref) - static_cast<uint64_t>(kc);
+			return static_cast<double>(distance) <= ulp_shift;
 		}
-		double vc   = double(c);
-		double vref = double(cref);
-		double diff = vc - vref;
-		if (diff < 0.0) diff = -diff;
-		const double mag = (vref < 0.0 ? -vref : vref);
-		return diff <= rel_tol * mag;
+		const lns_rounding::E d = lns_rounding::exponentOf(c) - lns_rounding::exponentOf(cref);
+		return abs(d) <= lns_rounding::E(ulp_shift);
 	}
 }
 
