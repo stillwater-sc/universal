@@ -700,8 +700,9 @@ protected:
 		const char* begin = str.c_str();
 		char* end = nullptr;
 		const double v = std::strtod(begin, &end);
-		while (end != nullptr && (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')) ++end;
-		if (end == begin || (end != nullptr && *end != '\0')) { setnan(); return *this; }   // "3junk" is not a number
+		if (end == begin) { setnan(); return *this; }   // no number at all, "   " included
+		while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') ++end;
+		if (*end != '\0') { setnan(); return *this; }   // "3junk" is not a number
 		return *this = v;
 	}
 

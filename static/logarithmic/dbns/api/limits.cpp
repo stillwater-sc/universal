@@ -53,7 +53,7 @@ namespace sw { namespace universal {
 		}
 
 		// the string constructor parses its text
-		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("3 ")) == Dbns(3) && Dbns(std::string("abc")).isnan() && Dbns(std::string("3junk")).isnan(), "string constructor rejects trailing text");
+		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("3 ")) == Dbns(3) && Dbns(std::string("abc")).isnan() && Dbns(std::string("3junk")).isnan() && Dbns(std::string("   ")).isnan(), "string constructor rejects trailing text and blanks");
 		return nrOfFailedTestCases;
 	}
 
@@ -135,9 +135,9 @@ try {
 		using D = dbns<16, 9, std::uint16_t>;
 		D x;
 		x.setExponentPair(0, 41, false);
+		const uint32_t flags = get_efloat_exceptions();   // before any conversion
 		const double nearest = double(x);
 		const RoundingMode saved = efloat_rounding_mode;
-		const uint32_t flags = get_efloat_exceptions();
 		efloat_rounding_mode = RoundingMode::RoundTowardPositive;
 		const double up = double(x);
 		efloat_rounding_mode = RoundingMode::RoundTowardNegative;

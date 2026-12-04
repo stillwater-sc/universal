@@ -116,8 +116,21 @@ quire_resolve(const quire<dbns<nbits, fbbits, bt, xtra...>, capacity, LimbType>&
 		return result;
 	}
 
-	double value = q.template convert_to<double>();
-	return Scalar(value);
+	// from the accumulator's bits, not through double (#2151): the quire holds exact products down to
+	// 2^-(2 MAX_A), and a sum such as dbns<16,11>'s 2^-1500 underflowed double to zero. log2 of the sum is
+	// the leading bit's scale plus log2 of the next 52 bits as a significand in [1, 2), rounded once.
+	using Q = quire<Scalar, capacity, LimbType>;
+	const auto& acc = q.accumulator();
+	int msb = static_cast<int>(Q::qbits) - 1;
+	while (msb > 0 && !acc.test(static_cast<unsigned>(msb))) --msb;
+	double significand = 1.0, weight = 0.5;
+	for (int i = msb - 1; i >= 0 && i >= msb - 52; --i, weight *= 0.5) {
+		if (acc.test(static_cast<unsigned>(i))) significand += weight;
+	}
+	const double L = static_cast<double>(msb - static_cast<int>(Q::radix_point)) + std::log2(significand);
+	Scalar result;
+	result.setLog2(L, q.sign());
+	return result;
 }
 
 // ============================================================================
