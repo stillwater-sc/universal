@@ -53,7 +53,7 @@ namespace sw { namespace universal {
 		}
 
 		// the string constructor parses its text
-		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("3 ")) == Dbns(3) && Dbns(std::string("abc")).isnan() && Dbns(std::string("3junk")).isnan() && Dbns(std::string("   ")).isnan(), "string constructor rejects trailing text and blanks");
+		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("3 ")) == Dbns(3) && Dbns(std::string("abc")).isnan() && Dbns(std::string("3junk")).isnan() && Dbns(std::string("   ")).isnan() && Dbns(std::string("3\0junk", 6)).isnan(), "string constructor rejects trailing text, blanks and text after a NUL");
 		return nrOfFailedTestCases;
 	}
 

@@ -701,8 +701,9 @@ protected:
 		char* end = nullptr;
 		const double v = std::strtod(begin, &end);
 		if (end == begin) { setnan(); return *this; }   // no number at all, "   " included
-		while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') ++end;
-		if (*end != '\0') { setnan(); return *this; }   // "3junk" is not a number
+		const char* last = begin + str.size();   // the whole string: text after an embedded NUL counts too
+		while (end < last && (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')) ++end;
+		if (end != last) { setnan(); return *this; }   // "3junk" and "3\0junk" are not numbers
 		return *this = v;
 	}
 
