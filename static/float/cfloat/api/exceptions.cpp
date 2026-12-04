@@ -10,6 +10,7 @@
 // configure the number system
 #define CFLOAT_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/cfloat/cfloat.hpp>
+#include <universal/number/convert/universal_convert.hpp>
 #include <universal/verification/test_suite.hpp>
 
 namespace sw { namespace universal {
@@ -90,6 +91,36 @@ namespace sw { namespace universal {
 #define REGRESSION_LEVEL_4 0
 #endif
 
+namespace sw { namespace universal {
+
+	// a narrowing universal_cast of a NaN does no arithmetic on it: the round-once path canonicalized
+	// the source by adding zero, which throws for a signalling NaN here, inside noexcept code (#2149)
+	inline int VerifyNarrowingCastOfNaN(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		using Wide = cfloat<128, 15, std::uint32_t, true, false, false>;
+		using Narrow = cfloat<32, 8, std::uint32_t, true, false, false>;
+		for (int type : { NAN_TYPE_SIGNALLING, NAN_TYPE_QUIET }) {
+			Wide w;
+			w.setnan(type);
+			const Narrow n = universal_cast<Narrow>(w);
+			Narrow a;
+			universal_assign(a, w);
+			if (!n.isnan() || !a.isnan()) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cerr << "FAIL: universal_cast<cfloat<32,8>>(cfloat<128,15> NaN) is not NaN\n";
+			}
+		}
+		Wide inf;
+		inf.setinf(false);
+		if (!universal_cast<Narrow>(inf).isinf()) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL: universal_cast<cfloat<32,8>>(cfloat<128,15> inf) is not inf\n";
+		}
+		return nrOfFailedTestCases;
+	}
+
+}}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -117,6 +148,7 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyNanOperands<half>(reportTestCases, "half"), "half", "NaN operands");
 	nrOfFailedTestCases += ReportTestResult(VerifyNanOperands<cfloat<8, 4, std::uint8_t, true, true, false>>(reportTestCases, "cfloat<8,4,sub,max>"), "cfloat<8,4,sub,max>", "NaN operands");
+	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingCastOfNaN(reportTestCases), "cfloat<128,15> -> cfloat<32,8>", "narrowing cast of NaN");
 #endif
 
 #if REGRESSION_LEVEL_2

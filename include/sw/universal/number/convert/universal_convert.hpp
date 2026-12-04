@@ -168,6 +168,10 @@ struct intermediate_bracket {
 };
 template<typename I, typename Source>
 bool bracket_in_intermediate(const Source& src, intermediate_bracket<I, Source>& b) noexcept {
+	// non-finite values keep the plain path before any source arithmetic: with
+	// CFLOAT_THROW_ARITHMETIC_EXCEPTION a signalling NaN operand throws, which would terminate here
+	const I h0 = static_cast<I>(src);
+	if (!(std::fabs(h0) <= std::numeric_limits<I>::max())) return false;
 	const Source s = src + Source(0.0);   // canonical limbs for dd and qd; a no-op for cfloat
 	const I h = static_cast<I>(s);
 	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) < std::numeric_limits<I>::max())) return false;
