@@ -167,6 +167,23 @@ int VerifyNaNN(bool reportTestCases) {
 			expect(!w.iszero(), "whole(char(-1)) converts without throwing, as before");
 		}
 
+		// a negative native operand of a WholeNumber compound assignment throws the domain exception to
+		// the caller: it used to convert in the noexcept constructor, which called std::terminate (#2149)
+		{
+			using Whole = integer<nbits, typename Natural::BlockType, IntegerNumberType::WholeNumber>;
+			for (int op = 0; op < 3; ++op) {
+				Whole w(5);
+				bool caught = false;
+				try {
+					if (op == 0) w *= -1000;
+					else if (op == 1) w += -1;
+					else w /= -3;
+				}
+				catch (const integer_wholenumber_cannot_be_negative&) { caught = true; }
+				expect(caught, "whole *= -1000, += -1, /= -3 throw integer_wholenumber_cannot_be_negative to the caller");
+			}
+		}
+
 		// the free classification functions agree with the member isnan() (#2149): generic code reaches
 		// them through ADL
 		expect(isnan(nann) && !isnan(five), "free isnan(NaNN) is true, isnan(5) false");

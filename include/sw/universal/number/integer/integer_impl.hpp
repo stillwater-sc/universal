@@ -1705,15 +1705,16 @@ protected:
 	}
 
 private:
-	// a native operand: 0 as the zero encoding, anything else through the checked conversion
+	// a native operand: 0 as the zero encoding, anything else through the checked conversion. The
+	// conversion goes through assignment, not the noexcept constructor, so a domain exception (a
+	// negative operand of a WholeNumber, with INTEGER_THROW_ARITHMETIC_EXCEPTION) reaches the caller
+	// instead of calling std::terminate (#2149)
 	template<typename IntType>
 	static constexpr integer native_operand(IntType v) {
-		if (v == 0) {
-			integer zero;
-			zero.clear();
-			return zero;
-		}
-		return integer(v);
+		integer r;
+		r.clear();
+		if (v != 0) r = v;
+		return r;
 	}
 	// every width and kind reaches another's protected conversions (to_real of a wider signed residual)
 	template<unsigned, typename, IntegerNumberType> friend class integer;
