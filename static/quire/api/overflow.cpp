@@ -62,8 +62,9 @@ int VerifySaturates(const std::string& tag, bool reportTestCases) {
 	return fails;
 }
 
-// dbns's quire is sized generously (its top bit weighs 2^127 against a maxpos near 2^24), so no
-// count of products reaches it: the value 2^max_scale is assigned, and the quire added to itself
+// dbns's quire is sized for its largest exact product (dbns<8,3>: its top bit weighs 2^48, the
+// square of a maxpos near 2^24, #2151), so the value 2^max_scale is assigned and the quire added to
+// itself, rather than counting products up to the top
 template<typename Scalar>
 int VerifySaturatesByQuireSum(const std::string& tag, bool reportTestCases) {
 	using namespace sw::universal;

@@ -44,8 +44,6 @@ void dbns<nbits, fbbits, bt, xtra...>::debugConstexprParameters() {
 	std::cout << "BLOCK_MSB_MASK        " << to_binary(BLOCK_MSB_MASK, bitsInBlock) << '\n';
 	std::cout << "MSU_ZERO              " << to_binary(MSU_ZERO, bitsInBlock) << '\n';
 	std::cout << "MSU_NAN               " << to_binary(MSU_NAN, bitsInBlock) << '\n';
-	std::cout << "maxShift              " << maxShift << '\n';
-	std::cout << "leftShift             " << leftShift << '\n';
 	std::cout << "min_exponent          " << min_exponent << '\n';
 	std::cout << "max_exponent          " << max_exponent << '\n';
 	std::cout << "FB_MASK               " << to_binary(FB_MASK, bitsInBlock) << '\n';

@@ -24,10 +24,13 @@ public:
 	static constexpr DBNS  lowest() { // return most negative value
 		return DBNS(sw::universal::SpecificValue::maxneg);
 	} 
+	// the gap from 1 to the next larger value (#2151): 2^m - 1, where m = b log2(3) - a is the smallest
+	// positive exponent over the encodable pairs, m = frac(b log2(3)) with a = floor(b log2(3)) <= MAX_A.
+	// This stepped the encoding, which is not ordered by value: dbns<8,3> gave 2.
 	static constexpr DBNS  epsilon() { // return smallest effective increment from 1.0
-		DBNS one{ 1.0f }, incr{ 1.0f };
-		++incr;
-		return incr - one;
+		constexpr double m = DBNS::epsilonLog2();   // O(log MAX_B), within constant evaluation's limits
+		if constexpr (m <= 0.0) return DBNS(sw::universal::SpecificValue::maxpos);   // no value above 1 but maxpos
+		else return DBNS(sw::math::constexpr_math::exp2(m) - 1.0);
 	}
 	static constexpr DBNS  round_error() { // return largest rounding error
 		return DBNS(0.5);
@@ -35,7 +38,7 @@ public:
 	static constexpr DBNS  denorm_min() {  // return minimum denormalized value
 		return DBNS(sw::universal::SpecificValue::minpos);
 	}
-	static constexpr DBNS  infinity() { // return positive infinity
+	static constexpr DBNS  infinity() { // dbns has no infinity (has_infinity is false): maxpos, as lns
 		return DBNS(INFINITY); 
 	}
 	static constexpr DBNS  quiet_NaN() { // return non-signaling NaN
@@ -64,7 +67,7 @@ public:
 	// exceed int while the decimal one still fits (#1609 review).
 	static constexpr int max_exponent10 = sw::universal::decimal_max_exponent10(DBNS::max_exponent);
 	static constexpr bool has_infinity = false;
-	static constexpr bool has_quiet_NaN = false;
+	static constexpr bool has_quiet_NaN = true;    // quiet_NaN() is the NaN encoding (#2151)
 	static constexpr bool has_signaling_NaN = false;
 	static constexpr float_denorm_style has_denorm = denorm_absent;
 	static constexpr bool has_denorm_loss = false;
@@ -74,7 +77,7 @@ public:
 	static constexpr bool is_modulo = false;
 	static constexpr bool traps = false;
 	static constexpr bool tinyness_before = false;
-	static constexpr float_round_style round_style = round_toward_zero;
+	static constexpr float_round_style round_style = round_to_nearest;   // conversion rounds to nearest (#2151)
 };
 
 }

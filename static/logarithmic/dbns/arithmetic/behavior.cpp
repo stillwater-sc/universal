@@ -57,8 +57,50 @@ namespace sw { namespace universal {
 } }  // namespace sw::universal
 
 
+namespace sw { namespace universal {
+	// Saturating and Wrapping coincide for dbns (#2151): a value has two exponents and no modular reading
+	// of either, so both saturate at maxpos and round to zero below half of minpos. Every pair of a small
+	// layout gives the same encoding under both, and the results saturate rather than wrap.
+	template<unsigned nbits, unsigned fbbits>
+	int VerifyBehaviorsCoincide(bool reportTestCases) {
+		using S = dbns<nbits, fbbits, std::uint8_t, Behavior::Saturating>;
+		using W = dbns<nbits, fbbits, std::uint8_t, Behavior::Wrapping>;
+		int nrOfFailedTestCases = 0;
+		const S maxpos(SpecificValue::maxpos);
+		for (uint64_t i = 0; i < (uint64_t(1) << nbits); ++i) {
+			S sa; W wa;
+			sa.setbits(i); wa.setbits(i);
+			for (uint64_t j = 0; j < (uint64_t(1) << nbits); ++j) {
+				S sb; W wb;
+				sb.setbits(j); wb.setbits(j);
+				S sq; W wq;
+#if DBNS_THROW_ARITHMETIC_EXCEPTION
+				bool sThrew = false, wThrew = false;
+				try { sq = sa / sb; } catch (const dbns_divide_by_zero&) { sThrew = true; sq.setnan(); }
+				try { wq = wa / wb; } catch (const dbns_divide_by_zero&) { wThrew = true; wq.setnan(); }
+				if (sThrew != wThrew) ++nrOfFailedTestCases;
+#else
+				sq = sa / sb;
+				wq = wa / wb;
+#endif
+				const S s[4] = { sa + sb, sa - sb, sa * sb, sq };
+				const W w[4] = { wa + wb, wa - wb, wa * wb, wq };
+				for (int k = 0; k < 4; ++k) {
+					for (unsigned bit = 0; bit < nbits; ++bit) {
+						if (s[k].at(bit) != w[k].at(bit)) { ++nrOfFailedTestCases; break; }
+					}
+				}
+			}
+		}
+		// past the range: saturation, not wrapping
+		if (!(maxpos * maxpos == maxpos) || !(maxpos + maxpos == maxpos)) ++nrOfFailedTestCases;
+		if (reportTestCases && nrOfFailedTestCases) std::cerr << "FAIL dbns<" << nbits << ',' << fbbits << "> behaviors\n";
+		return nrOfFailedTestCases;
+	}
+} }
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -160,6 +202,8 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyBehaviorsCoincide<6, 2>(reportTestCases), "dbns<6,2>", "Saturating == Wrapping");
+	nrOfFailedTestCases += ReportTestResult(VerifyBehaviorsCoincide<8, 3>(reportTestCases), "dbns<8,3>", "Saturating == Wrapping");
 #endif
 
 #if REGRESSION_LEVEL_2

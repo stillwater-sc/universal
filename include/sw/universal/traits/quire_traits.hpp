@@ -270,16 +270,30 @@ struct quire_traits<lns<nbits, rbits, bt, xtra...>> {
 // ============================================================================
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 struct quire_traits<dbns<nbits, fbbits, bt, xtra...>> {
-	// Conservative estimate: treat the full exponent range as if base-2
+	// The exact products quire_mul forms (#2151) span 2^-(2 MAX_A) .. 3^(2 MAX_B) < 2^(2 MAX_B log2(3) + 1):
+	// the radix point sits 2 MAX_A + 2 bits up and the upper range covers 2 MAX_B log2(3) + 2 bits, for the
+	// layouts quire_mul supports (fbbits <= 11, sbbits <= 8). A product below the old fixed radix point of
+	// 2^min(nbits - 1, 10) was dropped, or threw operand_too_small_for_quire. Other layouts keep that
+	// estimate; quire_mul rejects them at compile time.
 	static constexpr unsigned exponent_bits = nbits - 1u;  // excluding sign
-	static constexpr unsigned range         = 2u * (1u << (exponent_bits > 10u ? 10u : exponent_bits));
-	static constexpr unsigned half_range    = range >> 1;
-	static constexpr unsigned radix_point   = half_range;
-	static constexpr unsigned upper_range   = half_range + 1u;
+	static constexpr unsigned sbbits        = nbits - fbbits - 1u;
+	static constexpr bool     exact_layout  = (fbbits <= 11u && sbbits <= 8u);
+	static constexpr unsigned estimate      = 1u << (exponent_bits > 10u ? 10u : exponent_bits);
+	static constexpr unsigned radix_point   = exact_layout ? 2u * ((1u << (exact_layout ? fbbits : 0u)) - 1u) + 2u : estimate;
+	static constexpr unsigned upper_range   = exact_layout
+		? static_cast<unsigned>(2.0 * static_cast<double>((1u << (exact_layout ? sbbits : 0u)) - 1u) * 1.5849625007211562) + 2u
+		: estimate + 1u;
+	static constexpr unsigned half_range    = radix_point;
+	static constexpr unsigned range         = radix_point + upper_range;
 	static constexpr unsigned capacity      = 30u;
 
 	static constexpr unsigned fbits         = fbbits;
-	static constexpr unsigned product_fbits = 2u * fbbits;
+	// quire_mul's exact product: 3^(2 MAX_B) has floor(2 MAX_B log2(3)) + 1 bits, all but one fraction
+	// bits (dbns/fdp.hpp dbns_product_fbits, #2151)
+	// computed only for the layouts quire_mul supports (sbbits <= 9); a wider one keeps 2 fbbits
+	static constexpr unsigned product_fbits = (nbits - fbbits - 1u <= 9u)
+		? static_cast<unsigned>(2.0 * static_cast<double>((1ull << ((nbits - fbbits - 1u <= 9u) ? (nbits - fbbits - 1u) : 0u)) - 1ull) * 1.5849625007211562)
+		: 2u * fbbits;
 
 	static constexpr unsigned qbits         = range + capacity;
 };

@@ -6,6 +6,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
 #include <universal/number/dbns/dbns.hpp>
+#include <universal/verification/dbns_exact_reference.hpp>
 //#include <universal/verification/test_suite.hpp>    // there is a generic VerifyAddition there: we need a trait to break template match
 // in the mean time: explicity bring in the dependencies to get the test running
 #include <universal/verification/test_status.hpp>
@@ -19,49 +20,16 @@ namespace sw { namespace universal {
 	//>
 	template<typename DbnsType>
 	int VerifyAddition(bool reportTestCases) {
-		constexpr size_t nbits = DbnsType::nbits;
-		//constexpr size_t rbits = DbnsType::rbits;
-		//constexpr Behavior behavior = DbnsType::behavior;
-		//using bt = typename DbnsType::BlockType;
-		constexpr size_t NR_ENCODINGS = (1ull << nbits);
-		int nrOfFailedTestCases = 0;
-
-		if constexpr (bCollectDbnsEventStatistics) dbnsStats.reset();
-
-		DbnsType a, b, c, cref;
-		for (size_t i = 0; i < NR_ENCODINGS; ++i) {
-			a.setbits(i);
-			double da = double(a);
-			for (size_t j = 0; j < NR_ENCODINGS; ++j) {
-				b.setbits(j);
-				double db = double(b);
-
-				double ref = da + db;
-//				if (reportTestCases && !isInRange<DbnsType>(ref)) {
-//					std::cerr << da << " * " << db << " = " << ref << " which is not in range " << range(a) << '\n';
-//				}
-				c = a + b;
-				cref = ref;
-				if (c != cref) {
-					if (c.isnan() && cref.isnan()) continue; // NaN non-equivalence
-					++nrOfFailedTestCases;
-					if (reportTestCases) ReportBinaryArithmeticError("FAIL", "+", a, b, c, cref);
-				}
-				else {
-					// if (reportTestCases) ReportBinaryArithmeticSuccess("PASS", "+", a, b, c, ref);
-				}
-				if (nrOfFailedTestCases > 24) return nrOfFailedTestCases;
-			}
-		}
-		if constexpr (bCollectDbnsEventStatistics) if (reportTestCases) std::cout << dbnsStats << '\n';
-		return nrOfFailedTestCases;
+		// against the exact result in efloat (dbns_exact_reference.hpp, #2151): the reference was
+		// double(a) op double(b), the implementation's own path
+		return VerifyExactBinary<DbnsType>('+', reportTestCases);
 	}
 
 } }  // namespace sw::universal
 
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE

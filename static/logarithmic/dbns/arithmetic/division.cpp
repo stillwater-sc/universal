@@ -8,6 +8,7 @@
 // configure the number system
 #define DBNS_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/dbns/dbns.hpp>
+#include <universal/verification/dbns_exact_reference.hpp>
 #include <universal/number/dbns/table.hpp>
 #include <universal/verification/test_reporters.hpp>
 //#include <universal/verification/test_suite.hpp>   // the generic VerifyDivision doesn't deal with the LNS special cases
@@ -21,66 +22,11 @@ namespace sw {
 			//	std::enable_if_t<is_dbns<DbnsType>, DbnsType> = 0
 			//>
 			template<typename DbnsType>
-			int VerifyDivision(bool reportTestCases) {
-				constexpr size_t nbits = DbnsType::nbits;
-				//constexpr size_t rbits = DbnsType::rbits;
-				//constexpr Behavior behavior = DbnsType::behavior;
-				//using bt = typename DbnsType::BlockType;
-				constexpr size_t NR_ENCODINGS = (1ull << nbits);
-
-				int nrOfFailedTestCases = 0;
-				bool firstTime = true;
-				DbnsType a{}, b{}, c{}, cref{};
-				double ref{};
-				if (reportTestCases) a.debugConstexprParameters();
-				for (size_t i = 0; i < NR_ENCODINGS; ++i) {
-					a.setbits(i);
-					double da = double(a);
-					for (size_t j = 0; j < NR_ENCODINGS; ++j) {
-						b.setbits(j);
-						double db = double(b);
-#if DBNS_THROW_ARITHMETIC_EXCEPTION
-						try {
-							c = a / b;
-							ref = da / db;
-						}
-						catch (const dbns_divide_by_zero& err) {
-							if (b.iszero()) {
-								// correctly caught divide by zero
-								if (firstTime) {
-									std::cout << "Correctly caught divide by zero exception : " << err.what() << '\n';
-									firstTime = false;
-								}
-								continue;
-							}
-							else {
-								++nrOfFailedTestCases;
-								if (reportTestCases) ReportBinaryArithmeticError("FAIL", "/", a, b, c, cref);
-							}
-						}
-#else
-						c = a / b;
-						ref = da / db;
-#endif
-						if (reportTestCases && !isInRange<DbnsType>(ref)) {
-							std::cerr << da << " * " << db << " = " << ref << " which is not in range " << range(a) << '\n';
-						}
-						cref = ref;
-						//				std::cout << "ref  : " << to_binary(ref) << " : " << ref << '\n';
-						//				std::cout << "cref : " << std::setw(68) << to_binary(cref) << " : " << cref << '\n';
-						if (c != cref) {
-							if (c.isnan() && cref.isnan()) continue; // NaN non-equivalence
-							++nrOfFailedTestCases;
-							if (reportTestCases) ReportBinaryArithmeticError("FAIL", "/", a, b, c, cref);
-						}
-						else {
-							// if (reportTestCases) ReportBinaryArithmeticSuccess("PASS", "/", a, b, c, ref);
-						}
-					}
-					if (nrOfFailedTestCases > 24) return 25;
-				}
-				return nrOfFailedTestCases;
-			}
+	int VerifyDivision(bool reportTestCases) {
+		// against the exact result in efloat (dbns_exact_reference.hpp, #2151): the reference was
+		// double(a) op double(b), the implementation's own path
+		return VerifyExactBinary<DbnsType>('/', reportTestCases);
+	}
 
 		}
 	}

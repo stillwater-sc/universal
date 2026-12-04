@@ -93,6 +93,69 @@ int TestQuireMul() {
 		}
 	}
 
+	// the product is exact (#2151): dbns<8,3> 2187 = 3^7, and 2187 * 2187 = 4782969 = 3^14 needs 23
+	// significand bits; packed into 2 fbbits = 6 fraction bits it came out 1.3% low. NaN * 0 is NaN.
+	{
+		using D = dbns<8, 3, std::uint8_t>;
+		D a;
+		a.setExponentPair(0, 7, false);   // 3^7
+		auto product = quire_mul(a, a);
+		// read the product's significand back: sum of the set bits at their weights
+		double v = 0.0;
+		for (int k = 0; k <= static_cast<int>(decltype(product)::radix); ++k) {
+			if (product.at(static_cast<unsigned>(decltype(product)::radix - k))) v += std::ldexp(1.0, product.scale() - k);
+		}
+		if (v != 4782969.0) {
+			std::cerr << "FAIL: quire_mul(3^7, 3^7) expected 4782969 exactly, got " << v << '\n';
+			++nrOfFailedTestCases;
+		}
+		// a product below the old fixed radix point 2^-128: dbns<16,10>'s 0.5^1000 squared is 2^-2000, which
+		// the quire dropped (or threw operand_too_small_for_quire); it now holds every exact product
+		{
+			using W = dbns<16, 10, std::uint16_t>;
+			W t;
+			t.setExponentPair(1000, 0, false);
+			quire<W> qw;
+			qw += quire_mul(t, t);
+			// exactly one bit set, at weight 2^-2000
+			bool exact = !qw.iszero();
+			for (unsigned i = 0; i < quire<W>::qbits && exact; ++i) {
+				const bool expected = (static_cast<int>(i) == static_cast<int>(quire<W>::radix_point) - 2000);
+				if (qw.accumulator().test(i) != expected) exact = false;
+			}
+			if (!exact) {
+				std::cerr << "FAIL: quire<dbns<16,10>> does not hold the product 2^-2000 exactly\n";
+				++nrOfFailedTestCases;
+			}
+		}
+		// the sum resolves from the accumulator, not through double: dbns<16,11>'s 2^-1500 underflowed to 0
+		{
+			using V = dbns<16, 11, std::uint16_t>;
+			V t;
+			t.setExponentPair(1500, 0, false);
+			quire<V> qv;
+			qv += quire_mul(t, V(1));
+			const V back = quire_resolve(qv);
+			if (!(back == t)) {
+				std::cerr << "FAIL: quire_resolve of 2^-1500 on dbns<16,11> is " << back << '\n';
+				++nrOfFailedTestCases;
+			}
+			quire<V> q1;
+			q1 += quire_mul(V(3), V(3));
+			if (!(quire_resolve(q1) == V(9))) {
+				std::cerr << "FAIL: quire_resolve of 3 * 3 on dbns<16,11>\n";
+				++nrOfFailedTestCases;
+			}
+		}
+		D nan, zero;
+		nan.setnan();
+		zero.setzero();
+		if (!quire_mul(nan, zero).isnan() || !quire_mul(zero, nan).isnan()) {
+			std::cerr << "FAIL: quire_mul(NaN, 0) should be NaN\n";
+			++nrOfFailedTestCases;
+		}
+	}
+
 	// Accumulation of multiple products
 	{
 		quire<Scalar> q;

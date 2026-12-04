@@ -10,9 +10,10 @@
 // Multiplication is addition of both exponent pairs, but quire accumulation
 // requires linear-domain values.
 //
-// quire_mul converts both dbns operands to double, multiplies, then packs
-// the product into a blocktriple for quire accumulation. This is exact
-// for dbns configurations where the product fits within double precision.
+// quire_mul forms the product exactly (#2151): (-1)^(s1^s2) 0.5^(a1+a2) 3^(b1+b2), with 3^(b1+b2) an
+// integer built limb by limb, packed into a blocktriple wide enough for every product of the layout.
+// It went through double and packed 2 fbbits bits, which truncated: dbns<8,3> 2187 * 2187 came out
+// 1.3% low while this comment claimed the product was exact.
 //
 // Relates to #345, #549
 
@@ -31,61 +32,66 @@ namespace sw { namespace universal {
 // Converts both dbns operands to double, multiplies, then decomposes the
 // product into a blocktriple<product_fbits, REP, bt> for quire accumulation.
 // ============================================================================
+// the significand width of the largest product of a dbns layout: 3^(2 MAX_B) has floor(2 MAX_B log2(3)) + 1 bits
+template<unsigned nbits, unsigned fbbits>
+constexpr unsigned dbns_product_fbits() {
+	constexpr unsigned sbbits = nbits - fbbits - 1u;
+	constexpr double maxB = static_cast<double>((1ull << sbbits) - 1ull);
+	constexpr unsigned bits = static_cast<unsigned>(2.0 * maxB * 1.5849625007211562) + 1u;
+	return bits < 2u ? 1u : bits - 1u;   // fraction bits: all but the leading one
+}
+
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
-blocktriple<2*fbbits, BlockTripleOperator::REP, bt>
+blocktriple<dbns_product_fbits<nbits, fbbits>(), BlockTripleOperator::REP, bt>
 quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
           const dbns<nbits, fbbits, bt, xtra...>& rhs) {
-	constexpr unsigned product_fbits = 2 * fbbits;
+	constexpr unsigned product_fbits = dbns_product_fbits<nbits, fbbits>();
 	using ResultBT = blocktriple<product_fbits, BlockTripleOperator::REP, bt>;
-	constexpr unsigned bt_radix = ResultBT::radix;  // = product_fbits
-	constexpr unsigned bfbits = ResultBT::bfbits;    // = product_fbits + 2
+	constexpr unsigned bt_radix = ResultBT::radix;  // = product_fbits: the leading bit's position
 
-	// The double bridge requires that dbns values fit within binary64 range.
-	// dbns value = 2^(-a) * 3^b. The second-base exponent b has sbbits bits,
-	// so max b = 2^sbbits - 1. Product max 3^b component: log2(3^(2*max_b))
-	// = 2 * max_b * log2(3) ~= 2 * max_b * 1.585 must be <= 1023.
+	// the product's binary range must fit the quire and a blocktriple's scale: 3^(2 MAX_B) within 2^1023
 	constexpr unsigned sbbits = nbits - fbbits - 1u;
 	constexpr unsigned max_b = (1u << sbbits) - 1u;
 	static_assert(static_cast<unsigned>(2.0 * max_b * 1.585) <= 1023u,
 		"quire_mul<dbns>: second-base exponent range exceeds binary64. "
 		"Reduce sbbits (= nbits - fbbits - 1) so 2 * (2^sbbits - 1) * log2(3) <= 1023.");
+	// and the first base: the quire holds every exact product, down to 2^-(2 MAX_A), only up to fbbits = 11
+	// (quire_traits<dbns>); past that a product would be dropped by the accumulator
+	static_assert(fbbits <= 11u, "quire_mul<dbns>: the first-base exponent range exceeds what a quire<dbns> holds exactly (fbbits <= 11)");
 
 	ResultBT product;
 
-	if (lhs.iszero() || rhs.iszero()) return product;
+	// NaN first: NaN * 0 is NaN
 	if (lhs.isnan() || rhs.isnan()) {
 		product.setnan();
 		return product;
 	}
+	if (lhs.iszero() || rhs.iszero()) return product;
 
-	// Convert to double and multiply -- safe because static_assert above
-	// guarantees the value range fits within binary64
-	double lhs_d = double(lhs);
-	double rhs_d = double(rhs);
-	double product_d = lhs_d * rhs_d;
-
-	if (product_d == 0.0) return product;
-
-	bool product_sign = (product_d < 0.0);
-	double abs_val = std::abs(product_d);
-
-	int exponent;
-	double mantissa = std::frexp(abs_val, &exponent);
-	int scale = exponent - 1;
-	double significand = mantissa * 2.0;  // [1.0, 2.0)
+	const uint64_t A = static_cast<uint64_t>(lhs.extractExponent(0)) + rhs.extractExponent(0);
+	const uint64_t B = static_cast<uint64_t>(lhs.extractExponent(1)) + rhs.extractExponent(1);
+	// N = 3^B, exactly, in 32-bit limbs
+	constexpr unsigned limbs = (product_fbits + 1u + 31u) / 32u + 1u;
+	uint32_t N[limbs] = {};
+	N[0] = 1u;
+	for (uint64_t i = 0; i < B; ++i) {
+		uint64_t carry = 0;
+		for (unsigned j = 0; j < limbs; ++j) {
+			const uint64_t t = static_cast<uint64_t>(N[j]) * 3u + carry;
+			N[j] = static_cast<uint32_t>(t);
+			carry = t >> 32;
+		}
+	}
+	int top = static_cast<int>(limbs) * 32 - 1;   // N's leading bit
+	auto bit = [&](int i) { return ((N[i / 32] >> (i % 32)) & 1u) != 0; };
+	while (top > 0 && !bit(top)) --top;
 
 	product.setnormal();
-	product.setsign(product_sign);
-	product.setscale(scale);
-
-	for (unsigned k = 0; k < bfbits && k <= bt_radix; ++k) {
-		if (significand >= 1.0) {
-			product.setbit(bt_radix - k, true);
-			significand -= 1.0;
-		}
-		significand *= 2.0;
+	product.setsign(lhs.sign() != rhs.sign());
+	product.setscale(top - static_cast<int>(A));   // N 2^-A, N in [2^top, 2^(top+1))
+	for (int k = 0; k <= top && k <= static_cast<int>(bt_radix); ++k) {
+		product.setbit(bt_radix - static_cast<unsigned>(k), bit(top - k));
 	}
-
 	return product;
 }
 
@@ -110,8 +116,21 @@ quire_resolve(const quire<dbns<nbits, fbbits, bt, xtra...>, capacity, LimbType>&
 		return result;
 	}
 
-	double value = q.template convert_to<double>();
-	return Scalar(value);
+	// from the accumulator's bits, not through double (#2151): the quire holds exact products down to
+	// 2^-(2 MAX_A), and a sum such as dbns<16,11>'s 2^-1500 underflowed double to zero. log2 of the sum is
+	// the leading bit's scale plus log2 of the next 52 bits as a significand in [1, 2), rounded once.
+	using Q = quire<Scalar, capacity, LimbType>;
+	const auto& acc = q.accumulator();
+	int msb = static_cast<int>(Q::qbits) - 1;
+	while (msb > 0 && !acc.test(static_cast<unsigned>(msb))) --msb;
+	double significand = 1.0, weight = 0.5;
+	for (int i = msb - 1; i >= 0 && i >= msb - 52; --i, weight *= 0.5) {
+		if (acc.test(static_cast<unsigned>(i))) significand += weight;
+	}
+	const double L = static_cast<double>(msb - static_cast<int>(Q::radix_point)) + std::log2(significand);
+	Scalar result;
+	result.setLog2(L, q.sign());
+	return result;
 }
 
 // ============================================================================
