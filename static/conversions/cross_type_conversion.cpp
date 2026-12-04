@@ -531,6 +531,16 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		up.setbit(122u - 60u);  // ... plus 2^-74: past the midpoint, rounds up
 		if (!(static_cast<double>(universal_cast<C58>(up)) == std::ldexp(1.0, -14) + std::ldexp(1.0, -66))) fail("cfloat<128,5>(2^-14 + 2^-67 + 2^-74) -> cfloat<58,5> is 2^-14 + 2^-66");
 	}
+	// limbs out of magnitude order: qd(2^-60, 1, 2^-24, 0) is 1 + 2^-24 + 2^-60, just past a cfloat<32,8>
+	// tie; adding zero ran qd's addition, which assumes the larger limb first, lost 2^-60, and the tie
+	// went to even, 1
+	{
+		const qd raw(std::ldexp(1.0, -60), 1.0, std::ldexp(1.0, -24), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(raw)) == 1.0 + std::ldexp(1.0, -23))) fail("qd limbs (2^-60, 1, 2^-24, 0) -> cfloat<32,8> is 1 + 2^-23");
+		cfloat<32, 8> assigned;
+		universal_assign(assigned, raw);
+		if (!(static_cast<double>(assigned) == 1.0 + std::ldexp(1.0, -23))) fail("universal_assign qd limbs (2^-60, 1, 2^-24, 0) -> cfloat<32,8> is 1 + 2^-23");
+	}
 	// a qd whose limb sum rounds twice: qd(1, 2^-53, 2^-60, 0) sums to 1 in double (1 + 2^-53 is a tie),
 	// while the value rounds to 1 + 2^-52; a double-precision target must get 1 + 2^-52
 	{

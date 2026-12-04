@@ -155,7 +155,7 @@ constexpr bool cast_via_double_expansion(const Source& src, Target& out) noexcep
 // The two I values around src, for rounding src once at I's precision. Every decision compares
 // values of the source type, never a residual: a no-subnormal cfloat flushes src - I(src) to zero
 // (cfloat<128,5> holding 1 + 2^-24 + 2^-60), and dd/qd compare limbs, so the source is first put in
-// canonical form by adding zero (qd(1, 2^-23, 2^-24, 0) is 1 + 2^-23 + 2^-24 in non-canonical limbs).
+// canonical form (qd(1, 2^-23, 2^-24, 0) is 1 + 2^-23 + 2^-24 in non-canonical limbs).
 // I(src) only needs to be faithful, one of the two I values around src: a qd's limb sum may round
 // twice. false for a zero, a value outside I's normal range, a NaN or an
 // infinity, which keep the plain path, the sign of a zero included.
@@ -166,13 +166,31 @@ struct intermediate_bracket {
 	bool exact = false;
 	bool beyondMid = false, atMid = false;   // where src lies against the midpoint of h and next
 };
+// the source's value in canonical form, so that its comparisons compare values. dd and qd compare
+// limbs, and their raw constructors take limbs unchecked: rebuild the value as the sum of its limbs,
+// each a valid one-limb value, which keeps every limb whatever their order (adding zero ran qd's
+// addition on qd(2^-60, 1, 2^-24, 0), whose first step requires the larger limb first, and lost
+// 2^-60). A cfloat is its value already.
+template<typename Source>
+Source canonical_value(const Source& src) noexcept {
+	if constexpr (std::is_same_v<Source, dd> || std::is_same_v<Source, qd>) {
+		constexpr int limbs = std::is_same_v<Source, qd> ? 4 : 2;
+		Source s(src[0]);
+		for (int i = 1; i < limbs; ++i) s += Source(src[i]);
+		return s;
+	}
+	else {
+		return src;
+	}
+}
+
 template<typename I, typename Source>
 bool bracket_in_intermediate(const Source& src, intermediate_bracket<I, Source>& b) noexcept {
 	// non-finite values keep the plain path before any source arithmetic: with
 	// CFLOAT_THROW_ARITHMETIC_EXCEPTION a signalling NaN operand throws, which would terminate here
 	const I h0 = static_cast<I>(src);
 	if (!(std::fabs(h0) <= std::numeric_limits<I>::max())) return false;
-	const Source s = src + Source(0.0);   // canonical limbs for dd and qd; a no-op for cfloat
+	const Source s = canonical_value(src);
 	const I h = static_cast<I>(s);
 	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) < std::numeric_limits<I>::max())) return false;
 	const Source hs(h);
