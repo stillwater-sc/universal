@@ -504,6 +504,25 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		const qd raw(1.0, std::ldexp(1.0, -23), std::ldexp(1.0, -24), 0.0);
 		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(raw)) == 1.0 + std::ldexp(1.0, -22))) fail("qd limbs (1, 2^-23, 2^-24, 0) -> cfloat<32,8> is the tie rounded to even, 1 + 2^-22");
 	}
+	// a no-subnormal cfloat source flushes the residual: cfloat<128,5> (min normal 2^-14) holding
+	// 1 + 2^-24 + 2^-60 gave src - double(src) = 2^-60 -> 0, read as exact, and the tie went to even, 1
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		C5 c(1.0);
+		c.setbit(122u - 24u);   // fraction bit for 2^-24 (122 fraction bits)
+		c.setbit(122u - 60u);   // fraction bit for 2^-60
+		if (!(static_cast<double>(c) == 1.0 + std::ldexp(1.0, -24))) fail("cfloat<128,5> 1 + 2^-24 + 2^-60 reads as 1 + 2^-24 in double (test premise)");
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(c)) == 1.0 + std::ldexp(1.0, -23))) fail("cfloat<128,5>(1 + 2^-24 + 2^-60) -> cfloat<32,8> is 1 + 2^-23");
+		cfloat<32, 8> assigned;
+		universal_assign(assigned, c);
+		if (!(static_cast<double>(assigned) == 1.0 + std::ldexp(1.0, -23))) fail("universal_assign cfloat<128,5>(1 + 2^-24 + 2^-60) -> cfloat<32,8> is 1 + 2^-23");
+	}
+	// a qd whose limb sum rounds twice: qd(1, 2^-53, 2^-60, 0) sums to 1 in double (1 + 2^-53 is a tie),
+	// while the value rounds to 1 + 2^-52; a double-precision target must get 1 + 2^-52
+	{
+		const qd raw(1.0, std::ldexp(1.0, -53), std::ldexp(1.0, -60), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(raw)) == 1.0 + std::ldexp(1.0, -52))) fail("qd limbs (1, 2^-53, 2^-60, 0) -> cfloat<64,11> is 1 + 2^-52");
+	}
 	// ties at both parities, both signs, both sides, three binades
 	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
 	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);

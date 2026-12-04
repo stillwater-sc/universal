@@ -152,29 +152,69 @@ constexpr bool cast_via_double_expansion(const Source& src, Target& out) noexcep
 	return true;
 }
 
-// src rounded to odd at the precision of the binary intermediate I: I(src) when that is exact,
-// otherwise whichever of the two I values around src has an odd last bit. A value rounded to odd
-// with at least two bits more than the target rounds to the target as src itself would, once, in
-// any rounding, ties included (Boldo and Melquiond, "Emulation of FMA and correctly rounded sums:
-// proved algorithms using rounding to odd", IEEE TC 2008). I(src) must be faithful (one of the two
-// I values around src) and Source(I(src)) exact, which holds for the binary expansion types wider
-// than I. false for a zero, a value outside I's normal range, a NaN or an infinity: the plain path
-// keeps those, the sign of a zero included.
+// The two I values around src, for rounding src once at I's precision. Every decision compares
+// values of the source type, never a residual: a no-subnormal cfloat flushes src - I(src) to zero
+// (cfloat<128,5> holding 1 + 2^-24 + 2^-60), and dd/qd compare limbs, so the source is first put in
+// canonical form by adding zero (qd(1, 2^-23, 2^-24, 0) is 1 + 2^-23 + 2^-24 in non-canonical limbs).
+// I(src) only needs to be faithful, one of the two I values around src: a qd's limb sum may round
+// twice. false for a zero, a value outside I's normal range, a NaN or an
+// infinity, which keep the plain path, the sign of a zero included.
 template<typename I, typename Source>
-bool round_to_odd_intermediate(const Source& src, I& out) noexcept {
-	const I h = static_cast<I>(src);
-	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) <= std::numeric_limits<I>::max())) return false;
+struct intermediate_bracket {
+	I h{};               // I(src)
+	I next{};            // the I neighbour of h on src's side; == h when src is exact
+	bool exact = false;
+	bool beyondMid = false, atMid = false;   // where src lies against the midpoint of h and next
+};
+template<typename I, typename Source>
+bool bracket_in_intermediate(const Source& src, intermediate_bracket<I, Source>& b) noexcept {
+	const Source s = src + Source(0.0);   // canonical limbs for dd and qd; a no-op for cfloat
+	const I h = static_cast<I>(s);
+	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) < std::numeric_limits<I>::max())) return false;
 	const Source hs(h);
 	if (static_cast<I>(hs) != h) return false;   // h is not a Source value: saturated or out of range
-	// compare by value through a difference, which the source's arithmetic normalizes: dd and qd
-	// compare limbs, so a qd with non-canonical limbs, (1, 2^-23, 2^-24, 0), read as unequal to its
-	// exact double and took the inexact branch
-	const Source diff = src - hs;
-	if (diff.iszero()) { out = h; return true; }   // exact
+	b.h = h;
+	if (hs == s) { b.next = h; b.exact = true; return true; }
+	const bool up = hs < s;
+	const I next = std::nextafter(h, up ? std::numeric_limits<I>::infinity() : -std::numeric_limits<I>::infinity());
+	if (!(std::fabs(next) < std::numeric_limits<I>::max())) return false;
+	// the midpoint as half of each end, not h + gap / 2: a no-subnormal cfloat flushes the half gap
+	// (2^-53 is below cfloat<128,5>'s min normal), and h + next could overflow at the source's top.
+	// Exact: one bit past I in a source wider than I.
+	const Source mid = hs * Source(0.5) + Source(next) * Source(0.5);
+	b.next = next;
+	b.atMid = (s == mid);
+	b.beyondMid = up ? (mid < s) : (s < mid);
+	return true;
+}
+template<typename I>
+bool last_bit_is_odd(I x) noexcept {
 	int e = 0;
-	const I scaled = std::ldexp(std::frexp(h, &e), std::numeric_limits<I>::digits);   // the significand as an integer
-	const bool odd = std::fmod(scaled, I(2)) != I(0);
-	out = odd ? h : std::nextafter(h, diff.isneg() ? -std::numeric_limits<I>::infinity() : std::numeric_limits<I>::infinity());
+	const I scaled = std::ldexp(std::frexp(x, &e), std::numeric_limits<I>::digits);   // the significand as an integer
+	return std::fmod(scaled, I(2)) != I(0);
+}
+
+// src rounded to odd at I's precision: I(src) when that is exact, otherwise whichever of the two I
+// values around src has an odd last bit. A value rounded to odd with at least two bits more than the
+// target rounds to the target as src itself would, once, in any rounding, ties included (Boldo and
+// Melquiond, "Emulation of FMA and correctly rounded sums: proved algorithms using rounding to odd",
+// IEEE TC 2008).
+template<typename I, typename Source>
+bool round_to_odd_intermediate(const Source& src, I& out) noexcept {
+	intermediate_bracket<I, Source> b;
+	if (!bracket_in_intermediate<I>(src, b)) return false;
+	out = (b.exact || last_bit_is_odd(b.h)) ? b.h : b.next;
+	return true;
+}
+
+// src rounded to nearest, ties to even, at I's precision, for a target of I's own precision
+template<typename I, typename Source>
+bool round_to_nearest_intermediate(const Source& src, I& out) noexcept {
+	intermediate_bracket<I, Source> b;
+	if (!bracket_in_intermediate<I>(src, b)) return false;
+	if (b.exact) out = b.h;
+	else if (b.atMid) out = last_bit_is_odd(b.h) ? b.next : b.h;
+	else out = b.beyondMid ? b.next : b.h;
 	return true;
 }
 
@@ -206,8 +246,8 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 		}
 	}
 	else if constexpr (tgtPrec == 52u) {   // double's own precision: one rounding to nearest
-		const double h = static_cast<double>(src);
-		if (std::fabs(h) >= std::numeric_limits<double>::min() && std::fabs(h) <= std::numeric_limits<double>::max()) {
+		double h = 0.0;
+		if (round_to_nearest_intermediate<double>(src, h)) {
 			const Target t(h);
 			if (static_cast<double>(t) == h) {   // the target holds h: it has double's range there
 				out = t;
