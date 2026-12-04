@@ -123,11 +123,11 @@ The RISC-V 64, POWER 64 LE and MinGW-w64 jobs in `.github/workflows/cmake.yml` b
 
 | Job | Image | Toolchain packages |
 |-----|-------|--------------------|
-| Linux RISC-V 64 (GCC cross) | `ghcr.io/stillwater-sc/universal-ci-cross:riscv64-<n>` | `g++-riscv64-linux-gnu`, `qemu-user-static` |
-| Linux POWER 64 LE (GCC cross) | `ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-<n>` | `g++-powerpc64le-linux-gnu`, `qemu-user-static` |
+| Linux RISC-V 64 (GCC cross) | `ghcr.io/stillwater-sc/universal-ci-cross:riscv64-<n>` | `g++-riscv64-linux-gnu`, `qemu-user` |
+| Linux POWER 64 LE (GCC cross) | `ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-<n>` | `g++-powerpc64le-linux-gnu`, `qemu-user` |
 | Windows x64 (MinGW GCC cross) | `ghcr.io/stillwater-sc/universal-ci-cross:mingw-<n>` | `g++-mingw-w64-x86-64`, `wine`, `wine64` |
 
-Every image is Ubuntu 24.04, the same release as the `ubuntu-latest` runners. Each also carries `git`, `ccache`, `cmake`, `make`, `zstd` and `gh`, which the job's steps need.
+Every image is Ubuntu 26.04, the same release as the `ubuntu-latest` runners. Each also carries `git`, `ccache`, `cmake`, `make`, `zstd` and `gh`, which the job's steps need. On 26.04 the QEMU emulators come from `qemu-user`: since QEMU 9.1 it ships them statically linked under their plain names (`qemu-riscv64`, `qemu-ppc64le`), and `qemu-user-static` no longer exists. The toolchain files find either name, so they also work on older hosts that install `qemu-user-static`. The MinGW job's runner stays on `ubuntu-24.04`: on an `ubuntu-26.04` runner Wine could not start inside the container (`wine: socket : Function not implemented`).
 
 **Where they come from.** `docker/ci-cross/Dockerfile` has one stage per target. The `CI images` workflow (`.github/workflows/ci-images.yml`) builds them and pushes them to GHCR:
 
@@ -149,8 +149,8 @@ A pull request from a fork cannot publish images. If it changes the Dockerfile, 
 **Reproducing a CI failure locally:**
 
 ```bash
-# use the tag cmake.yml names for the job, e.g. universal-ci-cross:ppc64le-2
-docker run --rm -it -v "$PWD":/src -w /src ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-2 bash
+# use the tag cmake.yml names for the job, e.g. universal-ci-cross:ppc64le-3
+docker run --rm -it -v "$PWD":/src -w /src ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-3 bash
 # inside the container
 cmake -B build -DUNIVERSAL_BUILD_CI_LITE=ON -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/ppc64le-linux-gnu.cmake
 cmake --build build -j4 && cd build && ctest -j4 --output-on-failure
