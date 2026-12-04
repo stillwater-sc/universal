@@ -59,7 +59,11 @@
 
 #include <universal/internal/bit_manipulation.hpp>
 #include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104, #2151)
-#include <universal/number/efloat/efloat.hpp>         // 3^b exactly, for conversions rounded once (#2151)
+// 3^b exactly, for conversions rounded once (#2151): efloat's arithmetic core and the two math headers
+// that carry floor and ldexp, not the efloat umbrella, which brings in the stream layer
+#include <universal/number/efloat/core.hpp>
+#include <universal/number/efloat/math/truncate.hpp>
+#include <universal/number/efloat/math/numerics.hpp>
 
 namespace sw { namespace universal {
 		
@@ -630,6 +634,29 @@ public:
 	// the encoding nearest 2^L, with the sign
 	constexpr dbns& setLog2(double L, bool negative) noexcept { return assign_log2(L, negative); }
 
+	// the smallest positive log2 of a value: m = b log2(3) - a with a = floor(b log2(3)) <= MAX_A, the
+	// least frac(b log2(3)) over b in [1, n), n = min(MAX_B + 1, the b whose a passes MAX_A). It is found
+	// with argmin_frac in O(log n) steps, as the conversion's search does: a scan of every b broke
+	// constant evaluation for dbns<64,32> (#2151). 0 when no value lies above 1.
+	static constexpr double epsilonLog2() noexcept {
+		const double bLimit = (static_cast<double>(MAX_A) + 1.0) / log2of3;   // b with floor(b log2(3)) <= MAX_A
+		long long n = static_cast<long long>(bLimit);
+		if (static_cast<double>(n) >= bLimit) --n;   // b < bLimit
+		if (n > static_cast<long long>(MAX_B)) n = static_cast<long long>(MAX_B);
+		if (n < 1) return 0.0;
+		const double gamma = frac_part(log2of3);
+		const long long x = argmin_frac(n, gamma, gamma);   // b = x + 1
+		double best = 2.0;
+		for (long long c = x - 1; c <= x + 1; ++c) {
+			const long long b = c + 1;
+			if (b < 1 || b > n) continue;
+			const long long a = floor_ll(static_cast<double>(b) * log2of3);
+			const double m = pair_log2(a, b);   // b log2(3) - a, with log2(3) split for precision
+			if (m > 0.0 && m < best) best = m;
+		}
+		return (best >= 2.0) ? 0.0 : best;
+	}
+
 	// normalize: decompose dbns value into a blocktriple<fbbits, REP> for quire accumulation.
 	// DBNS stores values as (-1)^sign * 2^a * 3^b; materializing to linear domain is inherently
 	// approximate, so the double intermediary is acceptable here.
@@ -673,7 +700,8 @@ protected:
 		const char* begin = str.c_str();
 		char* end = nullptr;
 		const double v = std::strtod(begin, &end);
-		if (end == begin) { setnan(); return *this; }
+		while (end != nullptr && (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r')) ++end;
+		if (end == begin || (end != nullptr && *end != '\0')) { setnan(); return *this; }   // "3junk" is not a number
 		return *this = v;
 	}
 
@@ -996,6 +1024,20 @@ protected:
 		return result;
 	}
 
+	// v rounded to nearest, ties to even, whatever efloat's thread-local rounding mode, and without touching
+	// efloat's status flags: a dbns conversion is not an efloat computation (#2151)
+	template<typename Target>
+	static constexpr Target roundToNearest(const efloat<72>& v) noexcept {
+		if (std::is_constant_evaluated()) return static_cast<Target>(v);   // constant evaluation: the default mode
+		const RoundingMode mode = efloat_rounding_mode;
+		const uint32_t flags = get_efloat_exceptions();
+		efloat_rounding_mode = RoundingMode::RoundToNearest;
+		const Target r = static_cast<Target>(v);
+		efloat_rounding_mode = mode;
+		set_efloat_exceptions(flags);
+		return r;
+	}
+
 	// 3^b exactly as an efloat, for b up to exactBMax: 3^1450 has 2299 bits, inside efloat<72>'s 2304
 	using ExactE = efloat<72>;
 	static constexpr uint64_t exactBMax = 1450;
@@ -1083,16 +1125,17 @@ protected:
 		if constexpr (!std::is_same_v<TargetFloat, long double>) {   // efloat's long double conversion is not constexpr
 			if (b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
 				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
-				const TargetFloat m = static_cast<TargetFloat>(v);
-				return static_cast<TargetFloat>(signValue) * m;
+				return static_cast<TargetFloat>(signValue) * roundToNearest<TargetFloat>(v);
 			}
 		}
-		else {
+#if LONG_DOUBLE_SUPPORT
+		else {   // efloat's long double conversion exists only with LONG_DOUBLE_SUPPORT (MSVC defaults it off)
 			if (!std::is_constant_evaluated() && b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
 				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
-				return static_cast<TargetFloat>(signValue) * static_cast<long double>(v);
+				return static_cast<TargetFloat>(signValue) * roundToNearest<long double>(v);
 			}
 		}
+#endif
 		if (a <= maxHalvings && b <= maxTriplings) {   // compile time, long double: the old product
 			TargetFloat dim1 = ipow(TargetFloat(base0), a);
 			TargetFloat dim2 = ipow(TargetFloat(base1), b);
@@ -1355,7 +1398,11 @@ dbns<nbits, fbbits, bt, xtra...> frexp(const dbns<nbits, fbbits, bt, xtra...>& x
 	const Dbns one(1), half(0.5);
 	if (!(abs(m) < one)) { ++ee; m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + ee, x.extractExponent(1), x.sign()); }
 	else if (abs(m) < half) { --ee; m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + ee, x.extractExponent(1), x.sign()); }
-	*exp = static_cast<int>(ee > std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (ee < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min() : ee));
+	// an exponent past int (a field wider than 31 bits): the clamped exponent, and the fraction for it, so
+	// that m 2^exp still describes x as nearly as the layout allows
+	const long long clamped = ee > std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (ee < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min() : ee);
+	if (clamped != ee) m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + clamped, x.extractExponent(1), x.sign());
+	*exp = static_cast<int>(clamped);
 	return m;
 }
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>

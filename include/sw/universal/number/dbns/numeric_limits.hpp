@@ -28,17 +28,9 @@ public:
 	// positive exponent over the encodable pairs, m = frac(b log2(3)) with a = floor(b log2(3)) <= MAX_A.
 	// This stepped the encoding, which is not ordered by value: dbns<8,3> gave 2.
 	static constexpr DBNS  epsilon() { // return smallest effective increment from 1.0
-		constexpr double log2of3 = DBNS::log2of3;
-		double best = 2.0;
-		for (unsigned long long b = 1; b <= DBNS::MAX_B; ++b) {
-			const double bl = static_cast<double>(b) * log2of3;
-			const unsigned long long a = static_cast<unsigned long long>(bl);   // floor, bl > 0
-			if (a > DBNS::MAX_A) break;
-			const double m = bl - static_cast<double>(a);
-			if (m > 0.0 && m < best) best = m;
-		}
-		if (best >= 2.0) return DBNS(sw::universal::SpecificValue::maxpos);   // no value above 1 but maxpos
-		return DBNS(sw::math::constexpr_math::exp2(best) - 1.0);
+		constexpr double m = DBNS::epsilonLog2();   // O(log MAX_B), within constant evaluation's limits
+		if constexpr (m <= 0.0) return DBNS(sw::universal::SpecificValue::maxpos);   // no value above 1 but maxpos
+		else return DBNS(sw::math::constexpr_math::exp2(m) - 1.0);
 	}
 	static constexpr DBNS  round_error() { // return largest rounding error
 		return DBNS(0.5);

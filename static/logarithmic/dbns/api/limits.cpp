@@ -53,7 +53,7 @@ namespace sw { namespace universal {
 		}
 
 		// the string constructor parses its text
-		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("abc")).isnan(), "string constructor");
+		check(Dbns(std::string("3")) == Dbns(3) && Dbns(std::string("3 ")) == Dbns(3) && Dbns(std::string("abc")).isnan() && Dbns(std::string("3junk")).isnan(), "string constructor rejects trailing text");
 		return nrOfFailedTestCases;
 	}
 
@@ -123,6 +123,28 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyStepping< dbns<24, 8, std::uint8_t> >(reportTestCases), "dbns<24,8,uint8_t>", "++/--");
 	nrOfFailedTestCases += ReportTestResult(VerifyStepping< dbns<7, 3, std::uint8_t> >(reportTestCases), "dbns<7,3>", "++/--");
 	nrOfFailedTestCases += ReportTestResult(VerifyStepping< dbns<40, 12, std::uint16_t> >(reportTestCases), "dbns<40,12,uint16_t>", "++/--");
+	{
+		// epsilon() in a constant expression for a layout with a million second exponents: the search is
+		// O(log MAX_B), where a scan of every b passed GCC's constexpr loop limit
+		constexpr dbns<53, 20, std::uint32_t> wideEps = std::numeric_limits< dbns<53, 20, std::uint32_t> >::epsilon();
+		if (!(double(wideEps) > 0.0 && double(wideEps) < 1.0e-3)) nrOfFailedTestCases += ReportTestResult(1, "dbns<53,20>", "constexpr epsilon");
+	}
+	{
+		// conversion to double rounds to nearest whatever efloat's rounding mode, and leaves efloat's flags
+		// alone: 3^41 is inexact in double and took the mode's direction
+		using D = dbns<16, 9, std::uint16_t>;
+		D x;
+		x.setExponentPair(0, 41, false);
+		const double nearest = double(x);
+		const RoundingMode saved = efloat_rounding_mode;
+		const uint32_t flags = get_efloat_exceptions();
+		efloat_rounding_mode = RoundingMode::RoundTowardPositive;
+		const double up = double(x);
+		efloat_rounding_mode = RoundingMode::RoundTowardNegative;
+		const double down = double(x);
+		efloat_rounding_mode = saved;
+		if (up != nearest || down != nearest || get_efloat_exceptions() != flags) nrOfFailedTestCases += ReportTestResult(1, "dbns<16,9>", "conversion independent of efloat's rounding mode");
+	}
 	{
 		// epsilon of dbns<8,3> is 9/8 - 1: 3^2 / 2^3 is the nearest value above 1
 		const double e = double(std::numeric_limits< dbns<8, 3> >::epsilon());

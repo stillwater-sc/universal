@@ -98,6 +98,12 @@ namespace sw { namespace universal {
 			D x;
 			x.setExponentPair(2147483648ll, 0, false);
 			check(double(x) == 0.0 && float(x) == 0.0f, "0.5^(2^31) converts to zero");
+			// frexp with an exponent past int: the fraction goes with the clamped exponent, so ldexp rebuilds x
+			D y;
+			y.setExponentPair(2147483650ll, 0, false);   // 2^-2147483650: floor(log2) + 1 is below INT_MIN
+			int e = 0;
+			const D m = frexp(y, &e);
+			check(e == std::numeric_limits<int>::min() && ldexp(m, e) == y, "frexp past int pairs the fraction with the clamped exponent");
 		}
 		{
 			// frexp keeps the fraction in [1/2, 1) after rounding: dbns<8,3>(243) = 3^5, 243/256 rounds to 1

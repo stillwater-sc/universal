@@ -89,7 +89,7 @@ namespace sw { namespace universal {
 				if (nan) {
 					// x / 0 throws in the throwing build, unless x is NaN, which returns before the test
 					const bool mustThrow = DBNS_THROW_ARITHMETIC_EXCEPTION && op == '/' && b.iszero() && !a.isnan();
-					if (!c.isnan() || (mustThrow && !thrown)) ++nrOfFailedTestCases;
+					if (!c.isnan() || mustThrow != thrown) ++nrOfFailedTestCases;   // and no throw where none is due
 					continue;
 				}
 				if (thrown) { ++nrOfFailedTestCases; continue; }

@@ -55,8 +55,9 @@ quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
 	static_assert(static_cast<unsigned>(2.0 * max_b * 1.585) <= 1023u,
 		"quire_mul<dbns>: second-base exponent range exceeds binary64. "
 		"Reduce sbbits (= nbits - fbbits - 1) so 2 * (2^sbbits - 1) * log2(3) <= 1023.");
-	// and the first base: the product's scale, down to -2 MAX_A, is a blocktriple int
-	static_assert(fbbits <= 29u, "quire_mul<dbns>: the first-base exponent range exceeds the product scale's int");
+	// and the first base: the quire holds every exact product, down to 2^-(2 MAX_A), only up to fbbits = 11
+	// (quire_traits<dbns>); past that a product would be dropped by the accumulator
+	static_assert(fbbits <= 11u, "quire_mul<dbns>: the first-base exponent range exceeds what a quire<dbns> holds exactly (fbbits <= 11)");
 
 	ResultBT product;
 

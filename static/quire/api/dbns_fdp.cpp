@@ -109,6 +109,19 @@ int TestQuireMul() {
 			std::cerr << "FAIL: quire_mul(3^7, 3^7) expected 4782969 exactly, got " << v << '\n';
 			++nrOfFailedTestCases;
 		}
+		// a product below the old fixed radix point 2^-128: dbns<16,10>'s 0.5^1000 squared is 2^-2000, which
+		// the quire dropped (or threw operand_too_small_for_quire); it now holds every exact product
+		{
+			using W = dbns<16, 10, std::uint16_t>;
+			W t;
+			t.setExponentPair(1000, 0, false);
+			quire<W> qw;
+			qw += quire_mul(t, t);
+			if (qw.iszero()) {
+				std::cerr << "FAIL: quire<dbns<16,10>> dropped the product 2^-2000\n";
+				++nrOfFailedTestCases;
+			}
+		}
 		D nan, zero;
 		nan.setnan();
 		zero.setzero();
