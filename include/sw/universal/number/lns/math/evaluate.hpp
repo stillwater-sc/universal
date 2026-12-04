@@ -45,10 +45,10 @@ namespace sw { namespace universal { namespace lns_math {
 
 	// the lns nearest y, where f(W) is y evaluated at about W bits
 	template<typename Lns, typename F>
-	Lns evaluate(F&& f) {
+	Lns evaluate(F&& f, unsigned startBits = 2u * Lns::rbits + 96u) {
 		constexpr unsigned rbits = Lns::rbits;
 		Lns result;
-		for (unsigned W = 2u * rbits + 96u; ; W = (2u * W < lns_rounding::zivCap ? 2u * W : lns_rounding::zivCap)) {
+		for (unsigned W = (startBits < lns_rounding::zivCap ? startBits : lns_rounding::zivCap); ; W = (2u * W < lns_rounding::zivCap ? 2u * W : lns_rounding::zivCap)) {
 			const E y = f(W);
 			if (y.isnan()) { result.setnan(); return result; }
 			if (y.iszero()) { result.setzero(); return result; }
@@ -90,15 +90,44 @@ namespace sw { namespace universal { namespace lns_math {
 		}
 	}
 
-	// f(x): libm when the layout fits a double, efloat past it
+	// floor(log2|x|) of a finite nonzero x, clamped to [-2^40, 2^40]
+	template<typename Lns>
+	int64_t argumentScale(const Lns& x) {
+		constexpr int64_t limit = int64_t(1) << 40;
+		int64_t k = 0;
+		int64_t s = 0;
+		if (lns_rounding::exponentInt64(x, k)) {
+			s = k >> Lns::rbits;
+		}
+		else {
+			const double d = double(floor(ldexp(lns_rounding::exponentOf(x), -static_cast<int>(Lns::rbits))));
+			s = (d > double(limit)) ? limit : ((d < -double(limit)) ? -limit : static_cast<int64_t>(d));
+		}
+		return (s > limit) ? limit : ((s < -limit) ? -limit : s);
+	}
+
+	// f(x): libm when the layout fits a double, efloat past it. A periodic f (sin, cos, tan and their
+	// reciprocals) needs the argument to carry its integer bits and the result's precision on top:
+	// x at W bits is off by |x| 2^-W, so W starts past log2|x| + 2 rbits + 96, and an argument whose
+	// requirement passes the 2048-bit cap has no correct bits there: NaN. Without it, the evaluations at
+	// W and W + 64 applied f to two unrelated roundings of a huge x, and could agree by chance.
 	template<typename Lns, typename Native, typename Wide>
-	Lns unary(const Lns& x, Native&& nf, Wide&& wf) {
+	Lns unary(const Lns& x, Native&& nf, Wide&& wf, bool periodic = false) {
 		if constexpr (fits_double<Lns>()) {
 			return Lns(nf(double(x)));
 		}
 		else {
 			if (x.isnan()) return x;
-			return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); });
+			unsigned start = 2u * Lns::rbits + 96u;
+			if (periodic && !x.iszero()) {
+				const int64_t s = argumentScale(x);
+				if (s > 0) {
+					const int64_t need = s + int64_t(start);
+					if (need + 64 > int64_t(lns_rounding::zivCap)) { Lns r; r.setnan(); return r; }
+					start = static_cast<unsigned>(need);
+				}
+			}
+			return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); }, start);
 		}
 	}
 

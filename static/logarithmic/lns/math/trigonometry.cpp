@@ -199,6 +199,17 @@ int VerifyTrigPastDouble(bool reportTestCases) {
 			if (reportTestCases) std::cerr << "FAIL " << type_tag(x) << " trig at " << d << '\n';
 		}
 	}
+	// huge arguments that the cap can still reduce: the argument carries its integer bits (W starts past
+	// log2|x| + 2 rbits + 96), so the result matches a 2240-bit evaluation of the same lns value
+	for (int j : { 100, 700, 1500 }) {
+		const Lns x = Lns(1.5) * ldexp(Lns(1), j);
+		Lns ref;
+		lns_rounding::encodeValue(sin(lns_math::valueOf(x, 2240)), ref);
+		if (!(sin(x) == ref)) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << type_tag(x) << " sin(1.5 2^" << j << ")\n";
+		}
+	}
 	const Lns huge = Lns(1.5) * ldexp(Lns(1), 5000);
 	if (!sin(huge).isnan()) {
 		++nrOfFailedTestCases;
