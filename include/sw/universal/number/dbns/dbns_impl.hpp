@@ -346,9 +346,12 @@ public:
 			*this = subtract ? x - y : x + y;   // saturation and rounding happen in the assignment
 			return *this;
 		}
-		const bool lhsLarger = (L1 >= L2);
+		// L1 - L2 from the exponent differences, as operator< forms it: two large L that round to the
+		// same double would pick the wrong operand and take log2(0) for a nonzero difference
+		const double dL = pair_log2(a1 - a2, b1 - b2);
+		const bool lhsLarger = (dL >= 0.0);
 		const double Lmax = lhsLarger ? L1 : L2;
-		const double d = (lhsLarger ? L2 : L1) - Lmax;   // <= 0
+		const double d = lhsLarger ? -dL : dL;   // <= 0
 		const bool negative = lhsLarger ? sa : sb;
 		const double u = sw::math::constexpr_math::exp2(d);
 		const double c = sw::math::constexpr_math::log2((sa == sb) ? 1.0 + u : 1.0 - u);
@@ -760,6 +763,11 @@ protected:
 	// scale is log2 of the magnitude; below half of minpos the result is zero, and beyond maxpos it
 	// saturates to maxpos.
 	constexpr dbns& assign_log2(double scale, bool negative) noexcept {
+		// out of the search's reach first: NaN, and a log past maxpos or far below minpos, whose window
+		// bounds would not fit a long long
+		if (scale != scale) { setnan(); return *this; }
+		if (scale > pair_log2(0, static_cast<long long>(MAX_B)) + 1.0) { maxpos(); if (negative) setbit(nbits - 1, true); return *this; }
+		if (scale < -static_cast<double>(MAX_A) - 2.0) { setzero(); return *this; }
 		// The search walks the second base exponents b and, for each, takes the first base
 		// exponent nearest scale - b*log2(3), clamped to the encodable range: the encoding
 		// stores 0.5^a with a in [0, MAX_A], so the base-2 exponent is -a. The pair nearest in
@@ -1063,6 +1071,9 @@ protected:
 		// exact 64-bit integer: it converts with one rounding and the power of two scales it exactly while
 		// the result is normal. Past that, 3^b is formed exactly in efloat and rounded once.
 		const double L = pair_log2(static_cast<long long>(a), static_cast<long long>(b));
+		// past the target's range either way before any exact path: ldexp takes an int exponent
+		if (L > static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) return static_cast<TargetFloat>(signValue) * std::numeric_limits<TargetFloat>::infinity();
+		if (L < static_cast<double>(std::numeric_limits<TargetFloat>::min_exponent - std::numeric_limits<TargetFloat>::digits - 2)) return static_cast<TargetFloat>(signValue) * TargetFloat(0);
 		const bool normalResult = L > static_cast<double>(std::numeric_limits<TargetFloat>::min_exponent);
 		if (a <= maxHalvings && b <= 40 && normalResult) {
 			uint64_t p = 1;
@@ -1335,8 +1346,17 @@ dbns<nbits, fbbits, bt, xtra...> frexp(const dbns<nbits, fbbits, bt, xtra...>& x
 	if (f > L) f -= 1.0;   // floor
 	const long long e = static_cast<long long>(f) + 1;
 	*exp = static_cast<int>(e > std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (e < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min() : e));
+	// the rounded fraction can land on 1 (dbns<8,3>(243): 243/256 rounds to 1) or below 1/2: move the
+	// binary exponent by one and round again, so that x ~ m 2^exp with |m| in [1/2, 1) whenever the
+	// layout has such a value near it
+	long long ee = e;
 	Dbns m;
-	return m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + e, x.extractExponent(1), x.sign());
+	m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + ee, x.extractExponent(1), x.sign());
+	const Dbns one(1), half(0.5);
+	if (!(abs(m) < one)) { ++ee; m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + ee, x.extractExponent(1), x.sign()); }
+	else if (abs(m) < half) { --ee; m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + ee, x.extractExponent(1), x.sign()); }
+	*exp = static_cast<int>(ee > std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (ee < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min() : ee));
+	return m;
 }
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 dbns<nbits, fbbits, bt, xtra...> ldexp(const dbns<nbits, fbbits, bt, xtra...>& x, int exp) {

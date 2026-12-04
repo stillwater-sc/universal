@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <limits>
 #include <universal/number/dbns/dbns.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -75,6 +76,48 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
+	// the edges the log-domain path and the conversions must handle (local CodeRabbit review of #2151)
+	inline int VerifyEdges(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		auto check = [&](bool ok, const char* what) {
+			if (!ok) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << what << '\n'; }
+		};
+		{
+			// two magnitudes whose log2 round to the same double: the difference comes from the exponent
+			// differences, 190537 log2(3) - 301994 ~ 3e-7, so x - y and y - x are finite with opposite signs
+			using D = dbns<53, 20, std::uint32_t>;
+			D x, y;
+			x.setExponentPair(301994, 4000190537ll, false);
+			y.setExponentPair(0, 4000000000ll, false);
+			const D d = x - y, e = y - x;
+			check(!d.isnan() && !d.iszero() && !e.isnan() && (d.sign() != e.sign()) && (d.sign() == (x < y)), "x - y of nearly equal huge magnitudes");
+		}
+		{
+			// far below double's range: 0.5^(2^31) converts to 0, without an int overflow in ldexp
+			using D = dbns<34, 32, std::uint64_t>;
+			D x;
+			x.setExponentPair(2147483648ll, 0, false);
+			check(double(x) == 0.0 && float(x) == 0.0f, "0.5^(2^31) converts to zero");
+		}
+		{
+			// frexp keeps the fraction in [1/2, 1) after rounding: dbns<8,3>(243) = 3^5, 243/256 rounds to 1
+			using D = dbns<8, 3>;
+			int e = 0;
+			const D m = frexp(D(243), &e);
+			check(double(m) >= 0.5 && double(m) < 1.0, "frexp(243) on dbns<8,3> keeps the fraction below 1");
+		}
+		{
+			// setLog2 outside the search's reach
+			using D = dbns<8, 3>;
+			D a, b, c;
+			a.setLog2(1.0e30, false);
+			b.setLog2(-1.0e30, false);
+			c.setLog2(std::numeric_limits<double>::quiet_NaN(), false);
+			check(a == D(SpecificValue::maxpos) && b.iszero() && c.isnan(), "setLog2 of +-1e30 and NaN");
+		}
+		return nrOfFailedTestCases;
+	}
+
 } }  // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -111,6 +154,7 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint16_t> >(reportTestCases), "dbns<16,5>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEdges(reportTestCases), "dbns", "edges");
 	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint8_t> >(reportTestCases), "dbns<16,5,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<12, 5, std::uint16_t> >(reportTestCases), "dbns<12,5>", "double rounded once");
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<16, 9, std::uint16_t> >(reportTestCases), "dbns<16,9>", "double rounded once");

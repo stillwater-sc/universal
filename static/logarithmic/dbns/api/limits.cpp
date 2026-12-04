@@ -32,7 +32,7 @@ namespace sw { namespace universal {
 		check(limits::round_style == std::round_to_nearest && limits::has_quiet_NaN && limits::quiet_NaN().isnan(), "round_style, has_quiet_NaN");
 
 		// ulp: never negative, positive at maxpos
-		check(ulp(maxpos) > zero && !(ulp(minpos) < zero) && ulp(nan).isnan(), "ulp");
+		check(ulp(maxpos) > zero && !ulp(minpos).isnan() && ulp(minpos) >= zero && ulp(nan).isnan(), "ulp");
 
 		// NaN: comparisons with a NaN double, abs, and no -0
 		const double dnan = std::numeric_limits<double>::quiet_NaN();

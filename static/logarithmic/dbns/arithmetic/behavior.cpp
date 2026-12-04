@@ -73,8 +73,18 @@ namespace sw { namespace universal {
 			for (uint64_t j = 0; j < (uint64_t(1) << nbits); ++j) {
 				S sb; W wb;
 				sb.setbits(j); wb.setbits(j);
-				const S s[4] = { sa + sb, sa - sb, sa * sb, sa / sb };
-				const W w[4] = { wa + wb, wa - wb, wa * wb, wa / wb };
+				S sq; W wq;
+#if DBNS_THROW_ARITHMETIC_EXCEPTION
+				bool sThrew = false, wThrew = false;
+				try { sq = sa / sb; } catch (const dbns_divide_by_zero&) { sThrew = true; sq.setnan(); }
+				try { wq = wa / wb; } catch (const dbns_divide_by_zero&) { wThrew = true; wq.setnan(); }
+				if (sThrew != wThrew) ++nrOfFailedTestCases;
+#else
+				sq = sa / sb;
+				wq = wa / wb;
+#endif
+				const S s[4] = { sa + sb, sa - sb, sa * sb, sq };
+				const W w[4] = { wa + wb, wa - wb, wa * wb, wq };
 				for (int k = 0; k < 4; ++k) {
 					for (unsigned bit = 0; bit < nbits; ++bit) {
 						if (s[k].at(bit) != w[k].at(bit)) { ++nrOfFailedTestCases; break; }

@@ -13,6 +13,7 @@
 // encoding at least as near to it, in the log domain, as the one the conversion's search picks for
 // that exact log2: the same nearest-encoding rule, applied to an exact value instead of a double.
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <universal/number/efloat/efloat.hpp>
 #include <universal/number/efloat/mathlib.hpp>
@@ -67,6 +68,7 @@ namespace sw { namespace universal {
 				b.setbits(j);
 				Dbns c;
 				E v;
+				bool thrown = false;
 				const bool nan = a.isnan() || b.isnan() || (op == '/' && b.iszero());
 #if DBNS_THROW_ARITHMETIC_EXCEPTION
 				try {
@@ -80,13 +82,17 @@ namespace sw { namespace universal {
 #if DBNS_THROW_ARITHMETIC_EXCEPTION
 				}
 				catch (const dbns_divide_by_zero&) {
-					c.setnan();   // the throwing build's x / 0: compared as the NaN of the default build
+					thrown = true;
+					c.setnan();
 				}
 #endif
 				if (nan) {
-					if (!c.isnan()) ++nrOfFailedTestCases;
+					// x / 0 throws in the throwing build, unless x is NaN, which returns before the test
+					const bool mustThrow = DBNS_THROW_ARITHMETIC_EXCEPTION && op == '/' && b.iszero() && !a.isnan();
+					if (!c.isnan() || (mustThrow && !thrown)) ++nrOfFailedTestCases;
 					continue;
 				}
+				if (thrown) { ++nrOfFailedTestCases; continue; }
 				const E x = exactValue(a), y = exactValue(b);
 				switch (op) {
 				case '+': v = x + y; break;

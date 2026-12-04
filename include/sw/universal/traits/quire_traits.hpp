@@ -281,7 +281,10 @@ struct quire_traits<dbns<nbits, fbbits, bt, xtra...>> {
 	static constexpr unsigned fbits         = fbbits;
 	// quire_mul's exact product: 3^(2 MAX_B) has floor(2 MAX_B log2(3)) + 1 bits, all but one fraction
 	// bits (dbns/fdp.hpp dbns_product_fbits, #2151)
-	static constexpr unsigned product_fbits = static_cast<unsigned>(2.0 * static_cast<double>((1ull << (nbits - fbbits - 1u)) - 1ull) * 1.5849625007211562);
+	// computed only for the layouts quire_mul supports (sbbits <= 9); a wider one keeps 2 fbbits
+	static constexpr unsigned product_fbits = (nbits - fbbits - 1u <= 9u)
+		? static_cast<unsigned>(2.0 * static_cast<double>((1ull << ((nbits - fbbits - 1u <= 9u) ? (nbits - fbbits - 1u) : 0u)) - 1ull) * 1.5849625007211562)
+		: 2u * fbbits;
 
 	static constexpr unsigned qbits         = range + capacity;
 };
