@@ -13,6 +13,7 @@
 //
 //   max(src_precision, tgt_precision) <= 52 bits              ->  double      (exact)
 //   max(src_precision, tgt_precision) <= long double fraction  ->  long double (80-bit on x86/x87)
+//   narrowing between dd/qd/cfloat past the intermediate        ->  round to odd in it, then once
 //   wider, floating-point Target                               ->  a double expansion of the source
 //   otherwise                                                  ->  long double, or double without it
 //
@@ -26,8 +27,10 @@
 // rounded remainder of the previous ones, with every step checked to reconstruct the source exactly,
 // and the target accumulates the parts with at most one rounding, at the last part, so the result is
 // the source rounded once in the target's own rounding. A target that holds the source's bits
-// receives them all, dd -> qd keeps its 106. A narrowing cast that would round more than once, as
-// qd -> dd usually does, declines to the plain path. A source the split cannot represent exactly (a residual its arithmetic rounds,
+// receives them all, dd -> qd keeps its 106. A narrowing cast to a target no wider than the
+// intermediate rounds to odd in the intermediate and then once to the target (#2149); a narrowing
+// cast to a wider target, as qd -> dd, accumulates the parts and is within one unit in the last place
+// of the target. A source the split cannot represent exactly (a residual its arithmetic rounds,
 // a value outside double's range or at the top of the source's, a NaN or infinity, a zero with its
 // sign, a part the target flushes to zero) takes the long double or double path as before, so no
 // conversion loses bits it used to keep. An integer or fixed-point target or source keeps that path
@@ -45,6 +48,7 @@
 #include <type_traits>
 #include <concepts>
 #include <limits>
+#include <cmath>
 #include <universal/utility/directives.hpp>   // LONG_DOUBLE_SUPPORT
 #include <universal/traits/cross_type_traits.hpp>
 
@@ -121,12 +125,14 @@ constexpr bool cast_via_double_expansion(const Source& src, Target& out) noexcep
 		rest = next;
 	}
 	if (n == 0 || !rest.iszero()) return false;   // a zero keeps its sign on the plain path
-	// At most one rounding, at the end: every part converts to the target exactly, and every addition
-	// but the last is exact, so the result is the exact sum of the first parts rounded once with the
-	// last, the source's value rounded once, in the target's own rounding (to nearest, or hfloat's
-	// truncation). Anything else declines: a part that overflows (dd(2^400, -2^340) -> hfloat<6,7>
-	// summed maxpos and maxneg to 0) or flushes to 0, or a rounding before the last part (qd(1, 2^-54,
-	// -2^-108) -> hfloat<14,7> truncated 1 + 2^-54 to 1, then subtracted, 1 - 2^-56 below the source).
+	// Every part converts to the target exactly, or the expansion declines: a part that overflows
+	// (dd(2^400, -2^340) -> hfloat<6,7> summed maxpos and maxneg to 0) or flushes to 0. When every
+	// addition but the last is exact, the result is the source's value rounded once, to nearest. A
+	// rounding before the last part leaves the result within one unit in the last place of the target
+	// (the parts that follow are each below the rounded sum's last place): it used to decline, but the
+	// plain path keeps only the intermediate's 64 or 53 bits, so qd -> dd lost 40 bits for two values
+	// in three (#2149). Narrowing casts to a target the intermediate can round once to never get here
+	// (cast_round_once), so this happens only for targets wider than the intermediate.
 	// a part within a factor of two of the target's max() is declined before it converts: saturation
 	// there can round back to h on the way to double
 	const double targetTop = static_cast<double>(std::numeric_limits<Target>::max()) * 0.5;
@@ -140,13 +146,78 @@ constexpr bool cast_via_double_expansion(const Source& src, Target& out) noexcep
 	for (int i = 1; i < n; ++i) {
 		Target part{};
 		if (!exactPart(parts[i], part)) return false;
-		const Target sum = t + part;
-		const bool exact = (sum - t == part);   // Fast2Sum: |part| <= |t|, so the difference is exact
-		if (!exact && i + 1 < n) return false;   // a rounding with parts still to come
-		t = sum;
+		t += part;
 	}
 	out = t;
 	return true;
+}
+
+// src rounded to odd at the precision of the binary intermediate I: I(src) when that is exact,
+// otherwise whichever of the two I values around src has an odd last bit. A value rounded to odd
+// with at least two bits more than the target rounds to the target as src itself would, once, in
+// any rounding, ties included (Boldo and Melquiond, "Emulation of FMA and correctly rounded sums:
+// proved algorithms using rounding to odd", IEEE TC 2008). I(src) must be faithful (one of the two
+// I values around src) and Source(I(src)) exact, which holds for the binary expansion types wider
+// than I. false for a zero, a value outside I's normal range, a NaN or an infinity: the plain path
+// keeps those, the sign of a zero included.
+template<typename I, typename Source>
+bool round_to_odd_intermediate(const Source& src, I& out) noexcept {
+	const I h = static_cast<I>(src);
+	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) <= std::numeric_limits<I>::max())) return false;
+	const Source hs(h);
+	if (static_cast<I>(hs) != h) return false;   // h is not a Source value: saturated or out of range
+	if (hs == src) { out = h; return true; }      // exact
+	int e = 0;
+	const I scaled = std::ldexp(std::frexp(h, &e), std::numeric_limits<I>::digits);   // the significand as an integer
+	const bool odd = std::fmod(scaled, I(2)) != I(0);
+	out = odd ? h : std::nextafter(h, (src < hs) ? -std::numeric_limits<I>::infinity() : std::numeric_limits<I>::infinity());
+	return true;
+}
+
+// A narrowing cast between binary expansion types that the double or long double intermediate would
+// round twice: the intermediate rounds the source to nearest, and the target rounds that again, so a
+// value just past a target tie lands on the tie and goes to even (#2149: dd(1 + 2^-24) + dd(2^-100)
+// -> cfloat<32,8> gave 1, not 1 + 2^-23). Rounding to odd in the intermediate removes the second
+// rounding error when the intermediate has two bits more than the target. A target as precise as
+// double that holds every double gets the source rounded to nearest in double, which is final.
+template<typename Target, typename Source>
+inline constexpr bool narrowing_round_once_v =
+	is_binary_expansion_type<Target>::value && is_binary_expansion_type<Source>::value &&
+	(precision_bits_v<Source> > 52u) && (precision_bits_v<Source> > precision_bits_v<Target>) &&
+	((precision_bits_v<Target> <= 52u)
+#if LONG_DOUBLE_SUPPORT
+	 || (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
+	     precision_bits_v<Target> + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits))
+#endif
+	);
+
+template<typename Target, typename Source>
+bool cast_round_once(const Source& src, Target& out) noexcept {
+	constexpr unsigned tgtPrec = precision_bits_v<Target>;
+	if constexpr (tgtPrec + 3u <= 53u) {   // two bits to spare in a double (53 significand bits)
+		double o = 0.0;
+		if (!round_to_odd_intermediate<double>(src, o)) return false;
+		out = Target(o);
+		return true;
+	}
+	else if constexpr (tgtPrec == 52u) {   // double's own precision: one rounding to nearest
+		const double h = static_cast<double>(src);
+		if (!(std::fabs(h) >= std::numeric_limits<double>::min() && std::fabs(h) <= std::numeric_limits<double>::max())) return false;
+		out = Target(h);
+		return static_cast<double>(out) == h;   // the target holds h: it has double's range at least
+	}
+#if LONG_DOUBLE_SUPPORT
+	else if constexpr (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
+	                   tgtPrec + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits)) {
+		long double o = 0.0L;
+		if (!round_to_odd_intermediate<long double>(src, o)) return false;
+		out = Target(o);
+		return true;
+	}
+#endif
+	else {
+		return false;   // a 51-bit target without a wider long double: the plain path
+	}
 }
 
 } // namespace detail
@@ -169,6 +240,14 @@ constexpr Target universal_cast(const Source& src) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
 	constexpr unsigned maxPrec = (srcPrec > tgtPrec) ? srcPrec : tgtPrec;
 
+	if constexpr (detail::narrowing_round_once_v<Target, Source>) {
+		// a narrowing cast the intermediate would round twice: round once through it (#2149). It comes
+		// before the double expansion, which declines for most such values and would cost the split
+		if (!std::is_constant_evaluated()) {
+			Target t{};
+			if (detail::cast_round_once<Target>(src, t)) return t;
+		}
+	}
 	if constexpr (maxPrec > detail::intermediate_fraction_bits && detail::double_expansion_castable<Target, Source>) {
 		// wider than the intermediate: the double expansion, when the split is exact
 		Target t{};
@@ -203,6 +282,15 @@ constexpr Target& universal_assign(Target& tgt, const Source& src) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
 	constexpr unsigned maxPrec = (srcPrec > tgtPrec) ? srcPrec : tgtPrec;
 
+	if constexpr (detail::narrowing_round_once_v<Target, Source>) {
+		if (!std::is_constant_evaluated()) {
+			Target t{};
+			if (detail::cast_round_once<Target>(src, t)) {
+				tgt = t;
+				return tgt;
+			}
+		}
+	}
 	if constexpr (maxPrec > detail::intermediate_fraction_bits && detail::double_expansion_castable<Target, Source>) {
 		Target t{};
 		if (detail::cast_via_double_expansion<Target>(src, t)) {

@@ -436,6 +436,96 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 	return nrOfFailures;
 }
 
+// Narrowing casts round once (#2149). Each case sits just off a target tie: the value is a target
+// number f plus half its unit in the last place, plus or minus a part far below the intermediate's
+// precision. Rounded once, the value goes to the neighbour on the side of that small part; the old
+// path rounded to the long double or double first, landed on the tie, and rounded it to even, which
+// is wrong for half of these cases.
+template<typename Target, typename Source>
+int VerifyNarrowingTies(const char* label, int targetFractionBits, int smallExponent, int binadeShift, bool reportTestCases) {
+	int nrOfFailures = 0;
+	const double unit = std::ldexp(1.0, -targetFractionBits);   // the unit in the last place of [1, 2)
+	// f = 1 + k * unit: an even and an odd last bit, in [1, 2) and scaled by 2^-binadeShift and
+	// 2^binadeShift, which stay inside the target's normal range
+	const int ks[] = { 0, 1, 2, 3, 6, 7 };
+	const int scales[] = { 0, -binadeShift, binadeShift };
+	for (int scale : scales) {
+		for (int k : ks) {
+			for (int sign : { +1, -1 }) {
+				for (int side : { +1, -1 }) {
+					const double f = sign * std::ldexp(1.0 + k * unit, scale);
+					const double half = sign * std::ldexp(0.5 * unit, scale);
+					const double tiny = side * sign * std::ldexp(1.0, smallExponent + scale);
+					const Source x = Source(f) + Source(half) + Source(tiny);   // exact in the source
+					const double expected = (side > 0) ? sign * std::ldexp(1.0 + (k + 1) * unit, scale) : f;
+					const Target viaCast = universal_cast<Target>(x);
+					Target viaAssign;
+					universal_assign(viaAssign, x);
+					if (static_cast<double>(viaCast) != expected || static_cast<double>(viaAssign) != expected) {
+						++nrOfFailures;
+						if (reportTestCases) {
+							std::cerr << "FAIL: " << label << " k " << k << " scale " << scale << " sign " << sign << " side " << side
+							          << " : " << std::setprecision(17) << static_cast<double>(viaCast) << " expected " << expected << '\n';
+						}
+					}
+				}
+			}
+		}
+	}
+	return nrOfFailures;
+}
+
+int VerifyNarrowingRoundsOnce(bool reportTestCases) {
+	int nrOfFailures = 0;
+	auto fail = [&](const char* what) { ++nrOfFailures; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	// the sweep's cases (#2147)
+	{
+		const dd x = dd(1.0 + std::ldexp(1.0, -24)) + dd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(x)) == 1.0 + std::ldexp(1.0, -23))) fail("dd(1 + 2^-24 + 2^-100) -> cfloat<32,8> is 1 + 2^-23");
+		const dd y = dd(1.0 + std::ldexp(1.0, -11)) + dd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<16, 5>>(y)) == 1.0 + std::ldexp(1.0, -10))) fail("dd(1 + 2^-11 + 2^-100) -> cfloat<16,5> is 1 + 2^-10");
+		const qd z = qd(1.0 + std::ldexp(1.0, -24)) + qd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(z)) == 1.0 + std::ldexp(1.0, -23))) fail("qd(1 + 2^-24 + 2^-100) -> cfloat<32,8> is 1 + 2^-23");
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		C128 c(1.0);
+		c += C128(std::ldexp(1.0, -53));
+		c += C128(std::ldexp(1.0, -112));
+		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(c)) == 1.0 + std::ldexp(1.0, -52))) fail("cfloat<128,15>(1 + 2^-53 + 2^-112) -> cfloat<64,11> is 1 + 2^-52");
+	}
+	// ties at both parities, both signs, both sides, three binades
+	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, qd>("qd -> cfloat<32,8>", 23, -150, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<64, 11, std::uint32_t, true, false, false>, cfloat<128, 15, std::uint32_t, true, false, false>>("cfloat<128,15> -> cfloat<64,11>", 52, -112, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<64, 11, std::uint32_t, true, false, false>, dd>("dd -> cfloat<64,11>", 52, -100, 40, reportTestCases);
+	// a zero and the non-finite values keep the plain path, the sign of a zero included
+	if (!std::signbit(static_cast<double>(universal_cast<cfloat<32, 8>>(-dd(0.0))))) fail("dd -0 -> cfloat<32,8> is -0");
+	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::infinity())).isinf()) fail("dd inf -> cfloat<32,8> inf");
+	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::quiet_NaN())).isnan()) fail("dd NaN -> cfloat<32,8> NaN");
+	// a narrowing cast to a target wider than the intermediate accumulates every part: qd(1, 2^-80,
+	// 2^-160, 2^-240) -> dd rounds at the third part with a fourth to come, and used to decline to the
+	// plain path, which kept 64 bits (53 without long double) and returned 1, dropping 2^-80
+	{
+		const qd q = qd(1.0) + qd(std::ldexp(1.0, -80)) + qd(std::ldexp(1.0, -160)) + qd(std::ldexp(1.0, -240));
+		const dd d = universal_cast<dd>(q);
+		if (!(d[0] == 1.0 && d[1] == std::ldexp(1.0, -80))) fail("qd(1 + 2^-80 + 2^-160 + 2^-240) -> dd keeps 2^-80");
+	}
+	// exactPart's read-back check: a part the target flushes to zero is not exact. cfloat<80,11> without
+	// subnormals has min() = 2^-1022, so the part 2^-1060 of dd(2^-1000 + 2^-1060) flushes; without the
+	// check it was summed as 0 and the cast returned 2^-1000. The expansion declines and the plain long
+	// double path holds the whole value, 2^-1000 (1 + 2^-60), in its 64 bits.
+#if LONG_DOUBLE_SUPPORT
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		using C80 = cfloat<80, 11, std::uint32_t, false, false, false>;
+		const dd x = dd(std::ldexp(1.0, -1000)) + dd(std::ldexp(1.0, -1060));
+		const C80 expected(std::ldexp(1.0L, -1000) + std::ldexp(1.0L, -1060));
+		if (!(expected != C80(std::ldexp(1.0, -1000)))) fail("cfloat<80,11> holds 2^-1000 + 2^-1060 (test premise)");
+		if (!(universal_cast<C80>(x) == expected)) fail("dd(2^-1000 + 2^-1060) -> cfloat<80,11> without subnormals keeps 2^-1060");
+	}
+#endif
+	return nrOfFailures;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -725,6 +815,7 @@ try {
 	////////////////////////////////////////////////////////////////////
 	// Section 7b: casts wider than the long double / double intermediate (#2133)
 	nrOfFailedTestCases += ReportTestResult(VerifyWidePrecisionCast(reportTestCases), "dd/qd/cfloat<128,15>", "wide precision cast");
+	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRoundsOnce(reportTestCases), "dd/qd/cfloat<128,15>", "narrowing cast rounds once");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

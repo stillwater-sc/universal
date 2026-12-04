@@ -40,7 +40,22 @@ namespace sw { namespace universal {
 #else 
 		if (a.isneg()) std::cerr << "integer_negative_sqrt_arg\n";
 #endif
-		if (a.iszero() || a.isone()) return a;
+		if (a.iszero() || a.isone()) return a;   // a NaNN argument is iszero() and returns NaNN
+
+		if constexpr (NumberType == NaturalNumber) {
+			// A NaturalNumber has no 0: the search's intermediate end - start reaches 0, which is NaNN,
+			// and NaNN then propagates through every step (#2149). Search in the WholeNumber twin, which
+			// holds the same encodings with 0 as a value, and copy the root back (it is >= 1 here).
+			using Whole = integer<nbits, BlockType, WholeNumber>;
+			Whole w;
+			w.clear();
+			for (unsigned i = 0; i < Whole::nrBlocks; ++i) w.setblock(i, a.block(i));
+			const Whole wr = floor_sqrt(w);
+			integer<nbits, BlockType, NumberType> r;
+			r.clear();
+			for (unsigned i = 0; i < Whole::nrBlocks; ++i) r.setblock(i, wr.block(i));
+			return r;
+		}
 
 		using Integer = integer<nbits, BlockType, NumberType>;
 		Integer start(1), end(a), v(a), root(0);

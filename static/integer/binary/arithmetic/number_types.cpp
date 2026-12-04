@@ -10,6 +10,9 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <limits>
+#include <type_traits>
+#include <utility>
 #include <universal/number/integer/integer.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -263,6 +266,86 @@ inline int VerifyReportedCases(bool reportTestCases) {
 	return fail.count;
 }
 
+// literal operands (#2149): x *= literal bound to the BlockType overload and truncated the literal
+// to one limb (integer<16,uint8_t>(1) *= 300 gave 44), and a comparison with a literal outside the
+// type's range compared the literal modulo 2^nbits (WholeNumber<8>(100) < 300 was false,
+// NaturalNumber<8>(5) == 261 true, integer<8>(5) < 200 false). Each comparison is checked against
+// std::cmp_less / std::cmp_equal on the values, which compare across signedness exactly.
+template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+int VerifyLiteralComparisons(const std::string& tag, bool reportTestCases) {
+	using Integer = integer<nbits, BlockType, NumberType>;
+	Failures fail(reportTestCases);
+	constexpr bool isSigned = (NumberType == IntegerNumber);
+	const long long lo = isSigned ? -(1ll << (nbits - 1)) : ((NumberType == NaturalNumber) ? 1 : 0);
+	const long long hi = isSigned ? (1ll << (nbits - 1)) - 1 : static_cast<long long>((1ull << nbits) - 1ull);
+	const long long values[] = { lo, lo + 1, (lo + hi) / 2, hi - 1, hi };
+	const long long literalsSigned[] = { std::numeric_limits<long long>::min(), -70000, -1000, -300, -200, -129, -128, -2, -1, 0, 1, 2, 5,
+	                                     100, 127, 128, 200, 255, 256, 261, 300, 4095, 4096, 65535, 65536, 70000, std::numeric_limits<long long>::max() };
+	for (long long v : values) {
+		Integer x;
+		x.setbits(static_cast<std::uint64_t>(v));
+		for (long long l : literalsSigned) {
+			if (std::is_unsigned_v<IntType> && l < 0) continue;
+			if (!std::in_range<IntType>(l)) continue;
+			const IntType lit = static_cast<IntType>(l);
+			const std::string what = tag + " " + std::to_string(v) + " vs " + std::to_string(l);
+			if ((x == lit) != std::cmp_equal(v, lit)) fail(what + " ==", std::to_string(x == lit), std::to_string(std::cmp_equal(v, lit)));
+			if ((x != lit) != !std::cmp_equal(v, lit)) fail(what + " !=", std::to_string(x != lit), std::to_string(!std::cmp_equal(v, lit)));
+			if ((x < lit) != std::cmp_less(v, lit)) fail(what + " <", std::to_string(x < lit), std::to_string(std::cmp_less(v, lit)));
+			if ((x > lit) != std::cmp_greater(v, lit)) fail(what + " >", std::to_string(x > lit), std::to_string(std::cmp_greater(v, lit)));
+			if ((x <= lit) != std::cmp_less_equal(v, lit)) fail(what + " <=", std::to_string(x <= lit), std::to_string(std::cmp_less_equal(v, lit)));
+			if ((x >= lit) != std::cmp_greater_equal(v, lit)) fail(what + " >=", std::to_string(x >= lit), std::to_string(std::cmp_greater_equal(v, lit)));
+			// and with the literal on the left
+			if ((lit < x) != std::cmp_less(lit, v)) fail(what + " (literal <)", std::to_string(lit < x), std::to_string(std::cmp_less(lit, v)));
+			if ((lit == x) != std::cmp_equal(lit, v)) fail(what + " (literal ==)", std::to_string(lit == x), std::to_string(std::cmp_equal(lit, v)));
+		}
+	}
+	return fail.count;
+}
+
+inline int VerifyLiteralOperands(bool reportTestCases) {
+	int nrOfFailures = 0;
+	{
+		Failures fail(reportTestCases);
+		integer<16, std::uint8_t> a(1);
+		a *= 300;
+		if (to_string(a) != "300") fail("integer<16,uint8_t>(1) *= 300", to_string(a), "300");
+		integer<32, std::uint16_t, WholeNumber> w(3);
+		w *= 70000;
+		if (to_string(w) != "210000") fail("WholeNumber<32,uint16_t>(3) *= 70000", to_string(w), "210000");
+		integer<32, std::uint8_t, NaturalNumber> n(7);
+		n *= 100000ll;
+		if (to_string(n) != "700000") fail("NaturalNumber<32,uint8_t>(7) *= 100000ll", to_string(n), "700000");
+		integer<24, std::uint8_t> m(-3);
+		m *= 1000;
+		if (to_string(m) != "-3000") fail("integer<24,uint8_t>(-3) *= 1000", to_string(m), "-3000");
+		integer<64, std::uint32_t> big(3);
+		big *= 0x1'0000'0001ull;
+		if (to_string(big) != "12884901891") fail("integer<64,uint32_t>(3) *= 2^32 + 1", to_string(big), "12884901891");
+		integer<8, std::uint8_t> exact(5);
+		exact *= std::uint8_t(7);   // the BlockType overload, a single limb by construction
+		if (to_string(exact) != "35") fail("integer<8,uint8_t>(5) *= uint8_t(7)", to_string(exact), "35");
+		integer<16, std::uint8_t, NaturalNumber> zero(9);
+		zero *= 0;   // a literal 0 is NaNN (USER, #2137)
+		if (!zero.isnan()) fail("NaturalNumber(9) *= 0", to_string(zero), "NaNN");
+		nrOfFailures += fail.count;
+	}
+	nrOfFailures += VerifyLiteralComparisons< 8, std::uint8_t , IntegerNumber, int>("integer<8,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons< 8, std::uint8_t , IntegerNumber, unsigned>("integer<8,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons< 8, std::uint8_t , WholeNumber  , int>("Whole<8,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons< 8, std::uint8_t , NaturalNumber, long long>("Natural<8,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons< 8, std::uint8_t , NaturalNumber, unsigned long long>("Natural<8,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<12, std::uint8_t , WholeNumber  , short>("Whole<12,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<12, std::uint16_t, IntegerNumber, long long>("integer<12,uint16_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<16, std::uint16_t, NaturalNumber, int>("Natural<16,uint16_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<16, std::uint8_t , IntegerNumber, unsigned long long>("integer<16,uint8_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<32, std::uint32_t, IntegerNumber, int>("integer<32,uint32_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<32, std::uint32_t, IntegerNumber, unsigned>("integer<32,uint32_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<32, std::uint16_t, WholeNumber  , int>("Whole<32,uint16_t>", reportTestCases);
+	nrOfFailures += VerifyLiteralComparisons<32, std::uint16_t, WholeNumber  , long long>("Whole<32,uint16_t>", reportTestCases);
+	return nrOfFailures;
+}
+
 } // namespace number_types
 
 }} // namespace sw::universal
@@ -307,6 +390,7 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyReportedCases(reportTestCases), "reported cases", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyLiteralOperands(reportTestCases), "literal operands", test_tag);
 	// exhaustive: one block (the native fast paths), and two blocks that do not fill the last
 	nrOfFailedTestCases += ReportTestResult(VerifyConfiguration<8, std::uint8_t>(true, 0, reportTestCases),
 	                                        "integer< 8, uint8_t >", test_tag);

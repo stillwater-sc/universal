@@ -8,6 +8,7 @@
 #include <iostream>
 #include <string>
 #include <cmath>
+#include <cstdint>
 // configure the integer arithmetic class
 #define INTEGER_THROW_ARITHMETIC_EXCEPTION 0
 #include <universal/number/integer/integer.hpp>
@@ -75,6 +76,37 @@ int VerifyIntegerCeilSqrt(bool bReportIndividualTestCases) {
 		if (result != ref) {
 			++nrOfTestFailures;
 			if (bReportIndividualTestCases) ReportUnaryArithmeticError("FAIL", "ceil_sqrt", a, result, Integer(ref));
+		}
+		if (nrOfTestFailures > 24) return nrOfTestFailures;
+	}
+	return nrOfTestFailures;
+}
+
+// WholeNumber and NaturalNumber, exhaustively: floor_sqrt, ceil_sqrt, sqrt and perfect_square. A
+// NaturalNumber has no 0, and its binary search used to produce NaNN from an intermediate end - start
+// of 0, so sqrt(2), sqrt(9) and sqrt(255) were all NaNN at 8 bits (#2149).
+template<unsigned nbits, typename BlockType, sw::universal::IntegerNumberType NumberType>
+int VerifyUnsignedKindSqrt(bool bReportIndividualTestCases) {
+	using Integer = sw::universal::integer<nbits, BlockType, NumberType>;
+	constexpr std::uint64_t first = (NumberType == sw::universal::IntegerNumberType::NaturalNumber) ? 1u : 0u;
+	constexpr std::uint64_t last = (std::uint64_t(1) << nbits) - 1u;
+	int nrOfTestFailures = 0;
+	for (std::uint64_t i = first; i <= last; ++i) {
+		const Integer a(i);
+		std::uint64_t fl = static_cast<std::uint64_t>(std::sqrt(static_cast<double>(i)));
+		while (fl * fl > i) --fl;
+		while ((fl + 1) * (fl + 1) <= i) ++fl;
+		const std::uint64_t ce = (fl * fl == i) ? fl : fl + 1;
+		const bool square = (fl * fl == i);
+		const Integer f = floor_sqrt(a), c = ceil_sqrt(a), r = sqrt(a);
+		const bool ok = (std::uint64_t(f) == fl) && (std::uint64_t(r) == fl) && (std::uint64_t(c) == ce) && (perfect_square(a) == square)
+		             && !f.isnan() && !c.isnan() && !r.isnan();
+		if (!ok) {
+			++nrOfTestFailures;
+			if (bReportIndividualTestCases) {
+				std::cerr << "FAIL: " << sw::universal::type_tag(a) << " sqrt(" << i << "): floor " << f << " ceil " << c << " sqrt " << r
+				          << " perfect_square " << perfect_square(a) << ", expected " << fl << ' ' << ce << ' ' << fl << ' ' << square << '\n';
+			}
 		}
 		if (nrOfTestFailures > 24) return nrOfTestFailures;
 	}
@@ -180,6 +212,18 @@ try {
 //	nrOfFailedTestCases += ReportTestResult(VerifyIntegerFloorSqrt<20, uint8_t >(bReportIndividualTestCases), "integer<20,uint8_t >", "floor_sqrt");
 //	nrOfFailedTestCases += ReportTestResult(VerifyIntegerFloorSqrt<20, uint16_t>(bReportIndividualTestCases), "integer<20,uint16_t>", "floor_sqrt");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerFloorSqrt<18, uint32_t>(bReportIndividualTestCases), "integer<18,uint32_t>", "floor_sqrt");
+#endif
+
+	std::cout << "WholeNumber and NaturalNumber sqrt tests\n";
+#if REGRESSION_LEVEL_1
+	{
+		using IT = IntegerNumberType;
+		nrOfFailedTestCases += ReportTestResult(VerifyUnsignedKindSqrt< 8, uint8_t , IT::NaturalNumber>(bReportIndividualTestCases), "integer< 8,uint8_t ,Natural>", "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyUnsignedKindSqrt< 8, uint8_t , IT::WholeNumber  >(bReportIndividualTestCases), "integer< 8,uint8_t ,Whole>", "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyUnsignedKindSqrt<12, uint8_t , IT::NaturalNumber>(bReportIndividualTestCases), "integer<12,uint8_t ,Natural>", "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyUnsignedKindSqrt<12, uint16_t, IT::WholeNumber  >(bReportIndividualTestCases), "integer<12,uint16_t,Whole>", "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyUnsignedKindSqrt<16, uint32_t, IT::NaturalNumber>(bReportIndividualTestCases), "integer<16,uint32_t,Natural>", "sqrt");
+	}
 #endif
 
 	std::cout << "ceil(sqrt(x)) tests\n";
