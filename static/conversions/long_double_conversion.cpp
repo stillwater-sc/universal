@@ -269,6 +269,15 @@ inline int VerifyWideLns(bool reportTestCases) {
 			if (!ok) f.fail("lns<80,60> = " + Hex(sign * v) + " gave " + to_binary(got) + " expected " + to_binary(ref));
 		}
 	}
+	// a fixed expectation, apart from the efloat(long double) constructor both sides use: 1 + 2^-55 has
+	// the exponent round(2^60 log2(1 + 2^-55)) = round(32 / ln 2) = 46; a dropped low bit gives 0
+	if constexpr (std::numeric_limits<long double>::digits >= 56) {
+		L got;
+		got = 1.0l + std::ldexp(1.0l, -55);
+		bool ok = !got.at(79);
+		for (unsigned i = 0; i < 79 && ok; ++i) ok = (got.at(i) == (i < 6u && ((46u >> i) & 1u) != 0));
+		if (!ok) f.fail("lns<80,60> = 1 + 2^-55 gave " + to_binary(got) + ", expected the exponent field 46");
+	}
 	return f.count;
 }
 

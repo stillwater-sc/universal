@@ -174,6 +174,12 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyClassifyAndLimits< lns<16, 8, std::uint16_t> >(reportTestCases), "lns<16,8>", "classify");
 	nrOfFailedTestCases += ReportTestResult(VerifyClassifyAndLimits< lns<32, 8, std::uint32_t> >(reportTestCases), "lns<32,8>", "classify");
 	nrOfFailedTestCases += ReportTestResult(VerifyClassifyAndLimits< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "classify");
+	{
+		// lns<2,0> holds 0, +-1 and NaN: minpos and minneg are +-1, not the zero and NaN patterns (#2150)
+		using L2 = lns<2, 0, std::uint8_t>;
+		const L2 mp(SpecificValue::minpos), mn(SpecificValue::minneg);
+		if (!(mp == L2(1)) || !(mn == L2(-1)) || mp.iszero() || mn.isnan()) nrOfFailedTestCases += ReportTestResult(1, "lns<2,0>", "minpos/minneg");
+	}
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

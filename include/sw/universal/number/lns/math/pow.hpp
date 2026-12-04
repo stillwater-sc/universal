@@ -13,7 +13,8 @@ namespace sw { namespace universal {
 // pow(x, y): libm when the layout fits a double, efloat past it (#2150)
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, lns<nbits, rbits, bt, xtra...> y) {
-	if (y.iszero()) return lns<nbits, rbits, bt, xtra...>(1);   // pow(x, 0) is 1, NaN included, as in libm
+	using Lns = lns<nbits, rbits, bt, xtra...>;
+	if (y.iszero() || x == Lns(1)) return Lns(1);   // pow(x, 0) and pow(1, y) are 1, NaN included, as in libm
 	return lns_math::binary(x, y, [](double a, double b) { return std::pow(a, b); },
 		[](const lns_math::E& a, const lns_math::E& b) { return pow(a, b); });
 }
@@ -50,7 +51,7 @@ lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, double y) {
 		return Lns(std::pow(double(x), y));
 	}
 	else {
-		if (y == 0.0) return Lns(1);   // pow(x, 0) is 1, NaN included, as in libm
+		if (y == 0.0 || x == Lns(1)) return Lns(1);   // pow(x, 0) and pow(1, y) are 1, NaN included, as in libm
 		if (x.isnan()) return x;
 		const lns_math::E e(y);   // y exactly: an lns(y) would round it (lns(3) is not 3)
 		return lns_math::evaluate<Lns>([&](unsigned W) { return pow(lns_math::valueOf(x, W), e); });

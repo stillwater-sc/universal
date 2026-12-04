@@ -221,6 +221,16 @@ int VerifyFrexpLdexpPastDouble(bool reportTestCases) {
 		const L65 m = frexp(L65(SpecificValue::maxpos), &e);
 		if (e != std::numeric_limits<int>::max() || m.isnan()) fail("frexp(lns<65,0> maxpos) clamps the exponent");
 	}
+	{
+		// a fraction-only layout: lns<8,7>'s smallest value is above 1/2, and frexp(1) wrapped its mantissa
+		// exponent -128 to 0, a mantissa of 1 (Wrapping) or zero (Saturating)
+		using F = lns<8, 7, std::uint8_t, Behavior::Wrapping>;
+		using FS = lns<8, 7, std::uint8_t>;
+		const F f = frexp(F(1), &e);
+		const FS fs = frexp(FS(1), &e);
+		// compared in double: 1/2 is past these layouts' range (F(0.5) wraps to 1)
+		if (!(double(f) >= 0.5) || !(double(f) < 1.0) || !(double(fs) >= 0.5) || !(double(fs) < 1.0)) fail("frexp of a fraction-only layout keeps the mantissa in [1/2, 1)");
+	}
 	// ldexp saturates past the range
 	if (!(ldexp(Lns(SpecificValue::maxpos), 1) == Lns(SpecificValue::maxpos))) fail("ldexp(maxpos, 1) saturates");
 	if (!ldexp(Lns(SpecificValue::minpos), -1).iszero()) fail("ldexp(minpos, -1) is zero");

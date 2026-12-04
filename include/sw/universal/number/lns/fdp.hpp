@@ -112,18 +112,19 @@ quire_mul(const lns<nbits, rbits, bt, xtra...>& lhs,
 		// Extract signed fixed-point exponents from each operand.
 		// The exponent field is (nbits-1) bits stored in 2's complement
 		// with rbits fractional bits.
-		double frac_a = std::ldexp(static_cast<double>(static_cast<unsigned long long>(lhs.fraction())), -static_cast<int>(rbits));
-		double frac_b = std::ldexp(static_cast<double>(static_cast<unsigned long long>(rhs.fraction())), -static_cast<int>(rbits));
-		double exp_a = double(lhs.scale()) + frac_a;
-		double exp_b = double(rhs.scale()) + frac_b;
-		double exp_sum = exp_a + exp_b;
-
-		// Split into integer and fractional parts
-		// scale = floor(exp_sum), frac in [0, 1)
-		double int_part;
-		double frac = std::modf(exp_sum, &int_part);
-		if (frac < 0.0) { frac += 1.0; int_part -= 1.0; }
-		scale = static_cast<int>(int_part);
+		// The sum is formed exactly from the full fixed-point exponents (#2150): it read them through
+		// scale(), an int that truncates an integer part of 2^31 or more, and summed them in double,
+		// which dropped the fraction bits of large exponents before they could cancel.
+		using lns_rounding::E;
+		const E one_r = ldexp(E(1.0), static_cast<int>(rbits));
+		const E sum = lns_rounding::exponentOf(lhs) + lns_rounding::exponentOf(rhs);
+		const E whole = floor(sum / one_r);                  // floor of the product's log2
+		const double frac = double((sum - whole * one_r) / one_r);   // in [0, 1)
+		const double wd = double(whole);
+		// a product past blocktriple's int scale: past the quire, as an overflow or an underflow
+		if (wd > double(std::numeric_limits<int>::max() - 2)) { product.setinf(product_sign); return product; }
+		if (wd < double(std::numeric_limits<int>::min() + 2)) return product;   // zero
+		scale = static_cast<int>(wd);
 
 		// significand = 2^frac, always in [1.0, 2.0) -- never overflows
 		significand = std::pow(2.0, frac);

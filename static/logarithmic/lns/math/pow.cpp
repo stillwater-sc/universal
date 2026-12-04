@@ -45,6 +45,13 @@ int VerifyIntegerPower(bool reportTestCases) {
 	nan.setnan();
 	check(pow(nan, 2).isnan() && pow(nan, 0.5).isnan(), "NaN");
 	check(pow(nan, 0) == one && pow(nan, 0.0) == one && pow(nan, zero) == one, "pow(NaN, 0) is 1, as in libm");
+	check(pow(one, nan) == one && pow(one, std::nan("")) == one, "pow(1, NaN) is 1, as in libm");
+	if constexpr (!lns_math::fits_double<Lns>() && Lns::rbits <= 40) {
+		// exact ties in efloat: pow(2, +-2^-(rbits + 1)) has z = +-1/2, rounded to even, 0, instead of by
+		// the evaluation's noise
+		const Lns t1 = ldexp(one, -static_cast<int>(Lns::rbits) - 1);
+		check(pow(two, t1) == one && pow(two, -t1) == one, "exact ties round to even");
+	}
 	return nrOfFailedTestCases;
 }
 

@@ -128,6 +128,14 @@ int VerifyRsqrt(bool reportTestCases) {
 	for (uint64_t i = 0; i < (uint64_t(1) << Lns::nbits); ++i) {
 		Lns a;
 		a.setbits(i);
+#if LNS_THROW_ARITHMETIC_EXCEPTION
+		if (a.sign() && !a.isnan() && !a.iszero()) {   // a negative argument throws: expect it, and go on
+			bool thrown = false;
+			try { (void)rsqrt(a); } catch (const lns_negative_sqrt_arg&) { thrown = true; }
+			if (!thrown) ++nrOfFailedTestCases;
+			continue;
+		}
+#endif
 		const Lns r = rsqrt(a);
 		Lns ref;
 		if (a.isnan() || (a.sign() && !a.iszero())) ref.setnan();

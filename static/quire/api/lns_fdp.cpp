@@ -145,6 +145,30 @@ int TestQuireMul() {
 			std::cerr << "FAIL: quire_mul on lns<64,8,uint64_t> expected the binade of 15, got scale " << product.scale() << '\n';
 			++nrOfFailedTestCases;
 		}
+		// integer exponent parts 2^31 and -2^31 + 1: past scale()'s int, and the product is exactly 2
+		Wide big, small;
+		big.setbits(uint64_t(1) << 39);                                                       // 2^31 2^8
+		small.setbits(static_cast<uint64_t>(-((int64_t(1) << 39) - (int64_t(1) << 8))) & ((uint64_t(1) << 63) - 1u));   // (-2^31 + 1) 2^8
+		auto two = quire_mul(big, small);
+		if (two.isnan() || two.iszero() || two.scale() != 1) {
+			std::cerr << "FAIL: quire_mul(2^(2^31), 2^(-2^31 + 1)) expected scale 1, got " << two.scale() << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
+	// exponents 2^30 + 2^-30 and -2^30 at rbits 30: the product is 2^(2^-30), not 1; the double sum
+	// lost the 2^-30 next to 2^30
+	{
+		using W65 = lns<65, 30, std::uint64_t>;
+		W65 a, b;
+		a.setbits((uint64_t(1) << 60) + 1u);
+		b.setbits(static_cast<uint64_t>(-(int64_t(1) << 60)));
+		auto p = quire_mul(a, b);
+		bool fraction = false;
+		for (unsigned i = 0; i < static_cast<unsigned>(decltype(p)::radix); ++i) fraction = fraction || p.at(i);
+		if (p.isnan() || p.scale() != 0 || !fraction) {
+			std::cerr << "FAIL: quire_mul(2^(2^30 + 2^-30), 2^(-2^30)) expected 2^(2^-30), scale 0 with a fraction\n";
+			++nrOfFailedTestCases;
+		}
 	}
 
 	// Accumulation of multiple products

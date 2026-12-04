@@ -177,7 +177,48 @@ void GenerateTestCase(Ty a) {
 	std::cout << std::setprecision(5);
 }
 
+// past double's range the trig functions evaluate in efloat (#2150): within one encoding of libm where
+// libm can be trusted, and NaN, not a finite guess, for an argument whose evaluations at the 2048-bit cap
+// still disagree (1.5 2^5000 is irrational in lns, so no precision up to the cap pins its sine)
+template<typename Lns>
+int VerifyTrigPastDouble(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto near = [](const Lns& got, double ref) {
+		const Lns r(ref);
+		Lns up(r), dn(r);
+		++up;
+		--dn;
+		return got == r || got == up || got == dn;
+	};
+	for (double v : { -3.0, -0.4, 0.001, 0.7, 1.2, 2.5, 6.0 }) {
+		const Lns x(v);
+		const double d = double(x);
+		if (!near(sin(x), std::sin(d)) || !near(cos(x), std::cos(d)) || !near(atan(x), std::atan(d))) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << type_tag(x) << " trig at " << d << '\n';
+		}
+	}
+	const Lns huge = Lns(1.5) * ldexp(Lns(1), 5000);
+	if (!sin(huge).isnan()) {
+		++nrOfFailedTestCases;
+		if (reportTestCases) std::cerr << "FAIL " << type_tag(huge) << " sin(1.5 2^5000) is not NaN\n";
+	}
+	return nrOfFailedTestCases;
+}
+
 #define MANUAL_TESTING 0
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
@@ -217,6 +258,8 @@ try {
 	return EXIT_SUCCESS;  // ignore failures in manual testing mode
 #else
 
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyTrigPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "lns<32,8>", "trig past double");
 	nrOfFailedTestCases += ReportTestResult(VerifySine   < lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "sin");
 	nrOfFailedTestCases += ReportTestResult(VerifyCosine < lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "cos");
 	nrOfFailedTestCases += ReportTestResult(VerifyTangent< lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "tan");
@@ -230,6 +273,16 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySine   < lns<16, 5> >(reportTestCases), "lns<16,5>", "sin");
 	nrOfFailedTestCases += ReportTestResult(VerifyCosine < lns<16, 5> >(reportTestCases), "lns<16,5>", "cos");
 	nrOfFailedTestCases += ReportTestResult(VerifyTangent< lns<16, 5> >(reportTestCases), "lns<16,5>", "tan");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

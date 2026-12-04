@@ -15,7 +15,8 @@
 // the nearest integer. A sound error bound for every function and argument would need interval
 // arithmetic; instead the result is evaluated at W and at W + 64 bits, and taken when both give the
 // same integer and that integer is clear of a tie by four times their difference. W doubles from
-// 2 rbits + 96 to the 2048-bit cap, where the last nearest integer is taken.
+// 2 rbits + 96 to the 2048-bit cap. There, two evaluations that still disagree give NaN (no correct
+// bits: a trig argument far past 2^2048), and an exact tie rounds to even.
 #include <cstdint>
 #include <universal/number/lns/lns_correct_rounding.hpp>
 
@@ -61,12 +62,29 @@ namespace sw { namespace universal { namespace lns_math {
 			const E z2 = ldexp(log2(a2), static_cast<int>(rbits));
 			const E n = floor(z2 + E(0.5));
 			const bool agree = !y2.isnan() && !y2.iszero() && !y2.isinf() && (y2.sign() < 0) == negative && floor(z + E(0.5)) == n;
-			if (agree && abs(z2 - n) + ldexp(abs(z2 - z), 2) < E(0.5)) {
+			// the difference of the two evaluations estimates the error, and a floor keeps two that err alike
+			// from accepting an exact tie (pow(2, 2^-(rbits + 1)) at rbits 40): z = 2^rbits log2|y| carries
+			// y's relative error 2^-W times 2^rbits, so the floor is (|z| + 2^rbits) 2^-(W - 16)
+			const E floorMargin = ldexp(abs(z2) + ldexp(E(1.0), static_cast<int>(rbits)), 16 - static_cast<int>(W));
+			if (agree && abs(z2 - n) + ldexp(abs(z2 - z), 2) + floorMargin < E(0.5)) {
 				lns_rounding::encode(n, negative, result);
 				return result;
 			}
 			if (W == lns_rounding::zivCap) {
-				lns_rounding::encode(n, (y2.sign() < 0), result);
+				// At the cap: evaluations that still disagree on the integer have no correct bits (an
+				// argument far past 2^2048 for the trig functions): NaN, not a finite guess. When they
+				// agree, a z within the evaluation's error of a half-integer is an exact tie (2^rbits
+				// times a dyadic, as pow(2, 2^-(rbits + 1))), rounded to even.
+				// The tie test comes first: across a tie the two evaluations may round to either side.
+				const E bound = floorMargin;
+				const E half = floor(z2) + E(0.5);
+				const bool sameSign = !y2.isnan() && !y2.iszero() && !y2.isinf() && (y2.sign() < 0) == negative;
+				if (sameSign && abs(z2 - half) < bound && abs(z - half) < bound) {
+					lns_rounding::encode(lns_rounding::nearestEven(half), negative, result);
+					return result;
+				}
+				if (!agree) { result.setnan(); return result; }
+				lns_rounding::encode(n, negative, result);
 				return result;
 			}
 		}

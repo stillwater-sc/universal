@@ -440,8 +440,14 @@ try {
 	{
 		// the exponent field of 2 in lns<70,63> is 2^63, past int64: the cast saturated it
 		using L = lns<70, 63, std::uint8_t>;
-		const long long g = (long long)(L(1.0e9));   // lns(1e9) is irrational: just below or just above 1e9
-		if (int(L(2.0)) != 2 || int(L(-3.5)) != -3 || (g != 999999999ll && g != 1000000000ll)) {
+		// exponent fields set directly: 30 2^63 is 2^30 exactly, 30 2^63 - 1 just below it
+		L at, below;
+		at.clear();
+		for (unsigned b = 64; b < 68; ++b) at.setbit(b);           // 30 2^63 = 15 2^64
+		below.clear();
+		for (unsigned b = 0; b < 64; ++b) below.setbit(b);         // 30 2^63 - 1 = 14 2^64 + (2^64 - 1)
+		for (unsigned b = 65; b < 68; ++b) below.setbit(b);
+		if (int(L(2.0)) != 2 || int(L(-3.5)) != -3 || (long long)(at) != (1ll << 30) || (long long)(below) != (1ll << 30) - 1) {
 			nrOfFailedTestCases += ReportTestResult(1, "lns<70,63>", "integer cast past an int64 exponent field");
 		}
 	}

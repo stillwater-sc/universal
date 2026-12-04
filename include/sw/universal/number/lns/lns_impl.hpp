@@ -388,6 +388,7 @@ public:
 	constexpr lns& minpos() noexcept {
 		// minimum positive value has this bit pattern: 0-100-00...01, that is, sign = 0, integer = 10..00, fraction = 00..01
 		clear();
+		if constexpr (nbits == 2) return *this;   // lns<2,0>: the exponent bit is the msb, so minpos is 1 (#2150)
 		setbit(nbits - 2, true);    // msb  = 1
 		setbit(0, true);            // lsb  = 1
 		return *this;
@@ -402,6 +403,7 @@ public:
 		// minimum negative value has this bit pattern: 1-100-00...01, that is, sign = 1, integer = 10..00, fraction = 00..01
 		clear();
 		setbit(nbits - 1ull, true); // sign = 1
+		if constexpr (nbits == 2) return *this;   // lns<2,0>: minneg is -1, as minpos (#2150)
 		setbit(nbits - 2, true);    // msb  = 1
 		setbit(0, true);            // lsb  = 1
 		return *this;
@@ -680,9 +682,15 @@ protected:
 		else {
 			// long double: exact in efloat at run time; at compile time efloat's long double constructor
 			// is not available, and a long double that is a double goes through the double path
-			const double d = static_cast<double>(v);
-			if (std::is_constant_evaluated() || static_cast<Real>(d) == v) {
-				lns_rounding::encodeDouble(d, *this);
+			// a value past binary64's range goes to efloat before any narrowing: the cast would overflow,
+			// which traps when overflow traps are enabled
+			const Real a = (v < Real(0)) ? -v : v;
+			const bool inDoubleRange = (a <= static_cast<Real>(std::numeric_limits<double>::max())) && (a >= static_cast<Real>(std::numeric_limits<double>::min()));
+			if (std::is_constant_evaluated()) {
+				lns_rounding::encodeDouble(static_cast<double>(v), *this);
+			}
+			else if (inDoubleRange && static_cast<Real>(static_cast<double>(v)) == v) {
+				lns_rounding::encodeDouble(static_cast<double>(v), *this);
 			}
 			else {
 				lns_rounding::encodeValue(lns_rounding::E(v), *this);
@@ -959,9 +967,9 @@ constexpr lns<nbits, rbits, bt, xtra...> abs(const lns<nbits, rbits, bt, xtra...
 // (ldexp(2^2000, -1500) on lns<32,8> gave maxpos, frexp(2^2000) gave (inf, 0)).
 
 // x = m 2^exp with |m| in [1/2, 1): exp = floor(log2|x|) + 1, m's exponent k - exp 2^rbits in [-2^rbits, 0).
-// exp saturates to the int range for layouts whose binary exponent passes it. A layout with no integer
-// bit beyond 1/2 (nbits - rbits == 2, e.g. lns<5,3>) cannot hold m = 1/2, whose pattern is zero: it
-// returns the next value up, 2^(-1 + 2^-rbits), and ldexp(m, exp) is then one unit above x.
+// exp saturates to the int range for layouts whose binary exponent passes it. A layout whose smallest
+// value is 1/2 or more (nbits - rbits <= 2: lns<5,3>, lns<8,7>) cannot hold every m in [1/2, 1): m is
+// clamped to the smallest value of the layout, and ldexp(m, exp) is then above x.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, int* exp) {
 	using Lns = lns<nbits, rbits, bt, xtra...>;
@@ -978,8 +986,13 @@ lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, in
 			const int64_t q = k >> rbits;                  // floor(log2|x|); + 1 below, clamped first
 			const int64_t e = (q >= intMax) ? intMax : q + 1;
 			int64_t km = static_cast<int64_t>(static_cast<uint64_t>(k) & ((uint64_t(1) << rbits) - 1u)) - (int64_t(1) << rbits);
-			// m = 1/2 is the zero pattern when the field has no integer bit beyond it: the next value up
-			if (ebits - 1u == rbits && km == -(int64_t(1) << rbits)) ++km;
+			// m below the field's smallest exponent kmin + 1 (1/2 is the zero pattern when the field has
+			// no integer bit beyond it, and fraction-only layouts such as lns<8,7> start above 1/2): the
+			// smallest representable m, which is in [1/2, 1)
+			if constexpr (ebits - 1u <= 62u) {   // a wider field holds every km >= -2^rbits
+				constexpr int64_t kminPlusOne = -(int64_t(1) << (ebits - 1u)) + 1;
+				if (km < kminPlusOne) km = kminPlusOne;
+			}
 			lns_rounding::encodeInt(km, negative, m);
 			*exp = static_cast<int>(e > intMax ? intMax : (e < intMin ? intMin : e));
 			return m;
@@ -989,7 +1002,8 @@ lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, in
 	const E kE = lns_rounding::exponentOf(x);
 	const E e = floor(kE / one_r) + E(1.0);
 	E km = kE - e * one_r;
-	if (ebits - 1u == rbits && km == -one_r) km += E(1.0);
+	const E kminPlusOne = E(1.0) - ldexp(E(1.0), static_cast<int>(ebits) - 1);
+	if (km < kminPlusOne) km = kminPlusOne;   // as above
 	lns_rounding::encode(km, negative, m);
 	const double ed = double(e);
 	*exp = (ed > double(intMax)) ? int(intMax) : ((ed < double(intMin)) ? int(intMin) : static_cast<int>(ed));
