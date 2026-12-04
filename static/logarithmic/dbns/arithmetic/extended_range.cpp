@@ -1,0 +1,152 @@
+// extended_range.cpp: dbns arithmetic past double's range, and the exponent-based math functions (#2151)
+//
+// Copyright (C) 2017 Stillwater Supercomputing, Inc.
+// SPDX-License-Identifier: MIT
+//
+// This file is part of the universal numbers project, which is released under an MIT Open Source license.
+#include <universal/utility/directives.hpp>
+#include <universal/number/dbns/dbns.hpp>
+#include <universal/verification/test_suite.hpp>
+
+namespace sw { namespace universal {
+
+	// The arithmetic goes through double inside its range and through the exponents past it (USER
+	// decision on #2151). Through double, on dbns<16,5> (range to 3^1023 ~ 2^1621): 3^700 / 3^600 and
+	// 3^700 * 0.5^30 saturated to maxpos, 3^700 - 3^700 was NaN, and sqrt(3^700) was maxpos.
+	template<typename Dbns>
+	int VerifyExtendedRange(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		auto check = [&](bool ok, const char* what) {
+			if (!ok) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(Dbns()) << ' ' << what << '\n'; }
+		};
+		auto pair = [](long long a, long long b, bool negative = false) { Dbns d; d.setExponentPair(a, b, negative); return d; };
+		const Dbns t700 = pair(0, 700), t600 = pair(0, 600), t100 = pair(0, 100);
+		check(t700 / t600 == t100, "3^700 / 3^600 == 3^100");
+		check(t700 * pair(30, 0) == pair(30, 700), "3^700 * 0.5^30 is exact");
+		check(t600 * t100 == t700, "3^600 * 3^100 == 3^700");
+		check((t700 - t700).iszero() && (pair(5, 700, true) + pair(5, 700)).iszero(), "x - x is zero past double's range");
+		{
+			Dbns twice;
+			twice.setLog2(700.0 * 1.5849625007211562 + 1.0, false);   // 2 3^700 = 0.5^-1 3^700, rounded
+			check(t700 + t700 == twice, "x + x is 2x");
+		}
+		check(sqrt(t700) == pair(0, 350) && sqrt(pair(2, 700)) == pair(1, 350), "sqrt from the exponents");
+		check(sqrt(pair(0, 701)) > pair(0, 350) && sqrt(pair(0, 701)) < pair(0, 351), "sqrt of an odd exponent rounds between");
+		// a sum past double's range: 3^700 + 3^699 = 3^699 * 4 = 0.5^-2 3^699, the nearest encoding to it
+		{
+			const Dbns s = t700 + pair(0, 699);
+			Dbns ref;
+			ref.setLog2(699.0 * 1.5849625007211562 + 2.0, false);
+			check(s == ref, "3^700 + 3^699 in the log domain");
+			check(s > t700 && s < pair(0, 702), "3^700 + 3^699 between 3^700 and 3^702");
+		}
+		// ldexp is an exponent add, frexp splits off the binary exponent
+		check(ldexp(pair(10, 700), 5) == pair(5, 700) && ldexp(pair(10, 3), -4) == pair(14, 3), "ldexp moves the first exponent");
+		int e = 0;
+		const Dbns m = frexp(t100, &e);
+		check(e == static_cast<int>(100 * 1.5849625007211562) + 1 && m >= Dbns(0.5) && m < Dbns(1.0), "frexp(3^100): exp and a fraction in [1/2, 1)");
+		// inside double's range the double path is unchanged
+		check(Dbns(3) * Dbns(9) == Dbns(27) && Dbns(27) / Dbns(3) == Dbns(9), "products inside double's range");
+		// conversion to double and float is rounded once
+		check(double(pair(0, 398)) == static_cast<double>(std::pow(3.0L, 398)) || std::numeric_limits<long double>::digits < 64, "double(3^398) correctly rounded");
+		check(float(pair(0, 58)) == static_cast<float>(std::pow(3.0L, 58)) || std::numeric_limits<long double>::digits < 64, "float(3^58) correctly rounded");
+		return nrOfFailedTestCases;
+	}
+
+	// float and double conversion of every encoding of a small layout against the exact value 3^b 2^-a
+	// rounded once (b <= 40: 3^b is an exact 64-bit integer, rounded to the target, then scaled)
+	template<typename Dbns>
+	int VerifyNativeConversionRoundedOnce(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		for (uint64_t i = 0; i < (uint64_t(1) << Dbns::nbits); ++i) {
+			Dbns d;
+			d.setbits(i);
+			if (d.isnan() || d.iszero()) continue;
+			const uint64_t a = d.extractExponent(0), b = d.extractExponent(1);
+			if (b > 40) continue;
+			uint64_t p = 1;
+			for (uint64_t k = 0; k < b; ++k) p *= 3u;
+			const double ref = std::ldexp(static_cast<double>(p), -static_cast<int>(a)) * (d.sign() ? -1.0 : 1.0);
+			if (double(d) != ref) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL double(" << to_binary(d) << ") = " << double(d) << " expected " << ref << '\n';
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+
+} }  // namespace sw::universal
+
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
+
+int main()
+try {
+	using namespace sw::universal;
+
+	std::string test_suite  = "dbns arithmetic past double's range";
+	std::string test_tag    = "extended range";
+	bool reportTestCases    = false;
+	int nrOfFailedTestCases = 0;
+
+	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+#if MANUAL_TESTING
+
+	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint16_t> >(true), "dbns<16,5>", test_tag);
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return EXIT_SUCCESS;
+
+#else
+
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint16_t> >(reportTestCases), "dbns<16,5>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint8_t> >(reportTestCases), "dbns<16,5,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<12, 5, std::uint16_t> >(reportTestCases), "dbns<12,5>", "double rounded once");
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<16, 9, std::uint16_t> >(reportTestCases), "dbns<16,9>", "double rounded once");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+
+#endif  // MANUAL_TESTING
+}
+catch (char const* msg) {
+	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;
+	return EXIT_FAILURE;
+}
+catch (const sw::universal::universal_arithmetic_exception& err) {
+	std::cerr << "Caught unexpected universal arithmetic exception : " << err.what() << std::endl;
+	return EXIT_FAILURE;
+}
+catch (const sw::universal::universal_internal_exception& err) {
+	std::cerr << "Caught unexpected universal internal exception: " << err.what() << std::endl;
+	return EXIT_FAILURE;
+}
+catch (const std::runtime_error& err) {
+	std::cerr << "Caught runtime exception: " << err.what() << std::endl;
+	return EXIT_FAILURE;
+}
+catch (...) {
+	std::cerr << "Caught unknown exception" << std::endl;
+	return EXIT_FAILURE;
+}

@@ -93,6 +93,31 @@ int TestQuireMul() {
 		}
 	}
 
+	// the product is exact (#2151): dbns<8,3> 2187 = 3^7, and 2187 * 2187 = 4782969 = 3^14 needs 23
+	// significand bits; packed into 2 fbbits = 6 fraction bits it came out 1.3% low. NaN * 0 is NaN.
+	{
+		using D = dbns<8, 3, std::uint8_t>;
+		D a;
+		a.setExponentPair(0, 7, false);   // 3^7
+		auto product = quire_mul(a, a);
+		// read the product's significand back: sum of the set bits at their weights
+		double v = 0.0;
+		for (int k = 0; k <= static_cast<int>(decltype(product)::radix); ++k) {
+			if (product.at(static_cast<unsigned>(decltype(product)::radix - k))) v += std::ldexp(1.0, product.scale() - k);
+		}
+		if (v != 4782969.0) {
+			std::cerr << "FAIL: quire_mul(3^7, 3^7) expected 4782969 exactly, got " << v << '\n';
+			++nrOfFailedTestCases;
+		}
+		D nan, zero;
+		nan.setnan();
+		zero.setzero();
+		if (!quire_mul(nan, zero).isnan() || !quire_mul(zero, nan).isnan()) {
+			std::cerr << "FAIL: quire_mul(NaN, 0) should be NaN\n";
+			++nrOfFailedTestCases;
+		}
+	}
+
 	// Accumulation of multiple products
 	{
 		quire<Scalar> q;

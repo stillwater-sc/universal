@@ -213,8 +213,30 @@ namespace sw { namespace universal {
 
 } }
 
+namespace sw { namespace universal {
+	// every encoding converts to float and double and back to itself: a dbns value is an exact rational,
+	// float and double hold the small layouts' values closely enough, and conversion picks the nearest
+	// encoding. Ran only in MANUAL_TESTING mode, which returned success whatever happened (#2151).
+	template<typename Dbns>
+	int VerifyRoundTrip(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		for (uint64_t i = 0; i < (uint64_t(1) << Dbns::nbits); ++i) {
+			Dbns d;
+			d.setbits(i);
+			if (d.isnan()) continue;
+			const Dbns viaDouble{ double(d) };
+			const Dbns viaFloat{ float(d) };
+			if (!(viaDouble == d) || (Dbns::sbbits <= 4 && !(viaFloat == d))) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL round trip of " << to_binary(d) << " : " << double(d) << '\n';
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+} }
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -267,7 +289,11 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-	
+	reportTestCases = false;
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip< dbns<5, 2, uint8_t> >(reportTestCases), "dbns<5,2>", "round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip< dbns<7, 3, uint8_t> >(reportTestCases), "dbns<7,3>", "round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip< dbns<8, 3, uint8_t> >(reportTestCases), "dbns<8,3>", "round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip< dbns<12, 6, uint16_t> >(reportTestCases), "dbns<12,6>", "round trip");
 #endif
 
 #if REGRESSION_LEVEL_2

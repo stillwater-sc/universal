@@ -10,6 +10,7 @@
 // configure the number system
 #define DBNS_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/dbns/dbns.hpp>
+#include <universal/verification/dbns_exact_reference.hpp>
 #include <universal/number/dbns/table.hpp>
 #include <universal/verification/test_reporters.hpp>
 //#include <universal/verification/test_suite.hpp>   // the generic VerifyMultiplication doesn't deal with the LNS special cases
@@ -23,54 +24,11 @@ namespace sw {
 			//	std::enable_if_t<is_dbns<DbnsType>, DbnsType> = 0
 			//>
 			template<typename DbnsType>
-			int VerifyMultiplication(bool reportTestCases) {
-				using std::abs;
-				constexpr size_t nbits = DbnsType::nbits;
-				//constexpr size_t fbbits = DbnsType::fbbits;
-				//constexpr Behavior behavior = DbnsType::behavior;
-				//using bt = typename DbnsType::BlockType;
-				constexpr size_t NR_ENCODINGS = (1ull << nbits);
-				int nrOfFailedTestCases = 0;
-
-				if constexpr (bCollectDbnsEventStatistics) dbnsStats.reset();
-
-				DbnsType a{}, b{}, c{}, cref{}, maxvalue(SpecificValue::maxpos);
-				double maxpos = double(maxvalue);
-				for (size_t i = 0; i < NR_ENCODINGS; ++i) {
-					a.setbits(i);
-					double da = double(a);
-					for (size_t j = 0; j < NR_ENCODINGS; ++j) {
-						b.setbits(j);
-						double db = double(b);
-
-						double ref = da * db;
-						//				if (reportTestCases && !isInRange<DbnsType>(ref)) {
-						//					std::cerr << da << " * " << db << " = " << ref << " which is not in range " << range(a) << '\n';
-						//				}
-						c = a * b;
-						cref = ref;
-						if (c != cref) {
-							if (!isInRange<DbnsType>(ref)) {
-								if (abs(ref) > maxpos) {
-									if (cref == maxvalue) continue;
-								}
-								else {
-									if (cref.iszero()) continue;
-								}
-							}
-							if (c.isnan() && cref.isnan()) continue; // NaN non-equivalence
-							++nrOfFailedTestCases;
-							if (reportTestCases) ReportBinaryArithmeticError("FAIL", "*", a, b, c, cref);
-						}
-						else {
-							//if (reportTestCases) ReportBinaryArithmeticSuccess("PASS", "*", a, b, c, ref);
-						}
-						if (nrOfFailedTestCases > 25) return nrOfFailedTestCases;
-					}
-				}
-				if constexpr (bCollectDbnsEventStatistics) if (reportTestCases) std::cout << dbnsStats << '\n';
-				return nrOfFailedTestCases;
-			}
+	int VerifyMultiplication(bool reportTestCases) {
+		// against the exact result in efloat (dbns_exact_reference.hpp, #2151): the reference was
+		// double(a) op double(b), the implementation's own path
+		return VerifyExactBinary<DbnsType>('*', reportTestCases);
+	}
 
 			template<typename DbnsType>
 			struct DbnsSample {

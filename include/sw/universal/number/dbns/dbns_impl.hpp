@@ -45,6 +45,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cassert>
 #include <cmath>      // std::exp2, std::log2
+#include <cstdlib>    // std::strtod
 #include <limits>
 #include <type_traits>
 
@@ -57,6 +58,8 @@
 #include <math/constexpr_math.hpp>
 
 #include <universal/internal/bit_manipulation.hpp>
+#include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104, #2151)
+#include <universal/number/efloat/efloat.hpp>         // 3^b exactly, for conversions rounded once (#2151)
 
 namespace sw { namespace universal {
 		
@@ -79,19 +82,8 @@ namespace sw { namespace universal {
 	std::ostream& operator<<(std::ostream& ostr, const DbnsArithmeticStatistics stats);
 	static DbnsArithmeticStatistics dbnsStats;
 
-// convert a floating-point value to a specific dbns configuration. Semantically, p = v, return reference to p
-template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
-inline dbns<nbits, fbbits, bt, xtra...>& convert(const triple<nbits, bt>& v, dbns<nbits, fbbits, bt, xtra...>& p) {
-	if (v.iszero()) {
-		p.setzero();
-		return p;
-	}
-	if (v.isnan() || v.isinf()) {
-		p.setnan();
-		return p;
-	}
-	return p;
-}
+// (the convert(triple, dbns) stub that only handled zero and NaN and returned every other value
+// unchanged is removed: nothing called it, and a call now fails to compile (#2151))
 
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 inline dbns<nbits, fbbits, bt, xtra...>& minpos(dbns<nbits, fbbits, bt, xtra...>& dbns_minpos) {
@@ -155,10 +147,6 @@ public:
 	static constexpr bool     SPECIAL_BITS_TOGETHER = (nbits > ((nrBlocks - 1) * bitsInBlock + 1));
 	static constexpr bt       MSU_ZERO = MSB_BIT_MASK;
 	static constexpr bt       MSU_NAN = SIGN_BIT_MASK | MSU_ZERO;  // only valid when special bits together is true
-	static constexpr int64_t  maxShift = nbits - fbbits - 2;
-	static constexpr unsigned leftShift = (maxShift < 0) ? 0 : maxShift;
-	static constexpr int64_t  min_exponent = (maxShift > 0) ? (-(1ll << leftShift)) : 0;
-	static constexpr int64_t  max_exponent = (maxShift > 0) ? (1ll << leftShift) - 1 : 0;
 	static constexpr int      rightShift = (fbbits == 0 ? 0 : (64 - fbbits));
 	static constexpr uint64_t MAX_A = (rightShift > 0 ? (0xFFFF'FFFF'FFFF'FFFFull >> rightShift) : 0ull);
 	static constexpr uint64_t FB_MASK = (MAX_A << sbbits);
@@ -170,11 +158,17 @@ public:
 	static constexpr double   base1   = 3.0;
 	static constexpr double   log2of3 = 1.5849625007211561814537389439478;
 
+	// numeric_limits' exponents, from the range (#2151): minpos is 0.5^(MAX_A - 1) = 2^(min_exponent - 1)
+	// and maxpos 3^MAX_B < 2^max_exponent. They came from the second field's width (dbns<8,3> reported
+	// -8 and 7 for a range of 2^-6 to 2^23.8).
+	static constexpr int64_t  min_exponent = 2 - static_cast<int64_t>(MAX_A);
+	static constexpr int64_t  max_exponent = static_cast<int64_t>(static_cast<double>(MAX_B) * log2of3) + 1;
+
 	/// trivial constructor
 	dbns() = default;
 
 	// decorated/converting constructors
-	constexpr dbns(const std::string& stringRep) {
+	dbns(const std::string& stringRep) {
 		assign(stringRep);
 	}
 
@@ -217,7 +211,12 @@ public:
 	constexpr dbns(int initial_value)                noexcept { *this = initial_value; }
 	constexpr dbns(long initial_value)               noexcept { *this = initial_value; }
 	constexpr dbns(long long initial_value)          noexcept { *this = initial_value; }
-	constexpr dbns(unsigned long long initial_value) noexcept { *this = initial_value; }
+	constexpr dbns(char initial_value)               noexcept { *this = initial_value; }
+	constexpr dbns(unsigned char initial_value)      noexcept { *this = initial_value; }
+	constexpr dbns(unsigned short initial_value)     noexcept { *this = initial_value; }
+	constexpr dbns(unsigned int initial_value)       noexcept { *this = initial_value; }
+	constexpr dbns(unsigned long initial_value)      noexcept { *this = initial_value; }
+	constexpr dbns(unsigned long long initial_value) noexcept { *this = initial_value; }   // dbns(5u) was ambiguous (#2151)
 	constexpr dbns(float initial_value)              noexcept { *this = initial_value; }
 	constexpr dbns(double initial_value)             noexcept { *this = initial_value; }
 
@@ -227,6 +226,11 @@ public:
 	constexpr dbns& operator=(int rhs)                noexcept { return convert_signed(rhs); }
 	constexpr dbns& operator=(long rhs)               noexcept { return convert_signed(rhs); }
 	constexpr dbns& operator=(long long rhs)          noexcept { return convert_signed(rhs); }
+	constexpr dbns& operator=(char rhs)               noexcept { return convert_signed(static_cast<int>(rhs)); }
+	constexpr dbns& operator=(unsigned char rhs)      noexcept { return convert_unsigned(rhs); }
+	constexpr dbns& operator=(unsigned short rhs)     noexcept { return convert_unsigned(rhs); }
+	constexpr dbns& operator=(unsigned int rhs)       noexcept { return convert_unsigned(rhs); }
+	constexpr dbns& operator=(unsigned long rhs)      noexcept { return convert_unsigned(rhs); }
 	constexpr dbns& operator=(unsigned long long rhs) noexcept { return convert_unsigned(rhs); }
 	CONSTEXPRESSION dbns& operator=(float rhs)        noexcept { return convert_ieee754(rhs); }
 	CONSTEXPRESSION dbns& operator=(double rhs)       noexcept { return convert_ieee754(rhs); }
@@ -241,29 +245,20 @@ public:
 	}
 
 	// in-place arithmetic assignment operators
-	CONSTEXPRESSION dbns& operator+=(const dbns& rhs) {
-		double sum{ 0.0 };
-		if constexpr (behavior == Behavior::Saturating) {
-			sum = double(*this) + double(rhs);  // TODO: native implementation
-		}
-		else {
-			sum = double(*this) + double(rhs);  // TODO: native implementation
-		}
-		return *this = sum; // <-- saturation happens in the assignment
-	}
+	//
+	// The arithmetic goes through double while the operands sit inside double's range, and through
+	// the exponents past it (USER decision on #2151). dbns<16,5> reaches 3^1023 ~ 2^1621: through
+	// double, 3^700 / 3^600 saturated to maxpos and 3^700 - 3^700 was NaN.
+	//   * and /: the exact pair (a1 +- a2, b1 +- b2), rounded to the nearest encoding when it is not one
+	//   + and -: in the log domain, log2|x +- y| = Lmax + log2(1 +- 2^(Lmin - Lmax)), rounded by the
+	//            conversion's rule; x - x is zero and x + x is 2x exactly, on every path
+	// Saturating and Wrapping coincide: a dbns value has two exponents and no modular reading of
+	// either, so both saturate at maxpos and round to zero below half of minpos.
+	CONSTEXPRESSION dbns& operator+=(const dbns& rhs) { return addsub(rhs, false); }
 	CONSTEXPRESSION dbns& operator+=(double rhs) {
 		return operator+=(dbns(rhs));
 	}
-	CONSTEXPRESSION dbns& operator-=(const dbns& rhs) {
-		double diff{ 0.0 };
-		if constexpr (behavior == Behavior::Saturating) {
-			diff = double(*this) - double(rhs);  // TODO: native implementation
-		}
-		else {
-			diff = double(*this) - double(rhs);  // TODO: native implementation
-		}
-		return *this = diff; // <-- saturation happens in the assignment
-	}
+	CONSTEXPRESSION dbns& operator-=(const dbns& rhs) { return addsub(rhs, true); }
 	CONSTEXPRESSION dbns& operator-=(double rhs) {
 		return operator-=(dbns(rhs));
 	}
@@ -278,18 +273,18 @@ public:
 			setzero();
 			return *this;
 		}
-#if defined(NATIVE_DBNS_ARITHMETIC)
+#if !defined(NATIVE_DBNS_ARITHMETIC)
+		if (inDoubleRange(log2abs()) && inDoubleRange(rhs.log2abs())) {   // the product too: |L| < 1000 each
+			*this = double(*this) * double(rhs);
+			return *this;
+		}
+#endif
 		// The exact product is (-1)^(s1^s2) * 0.5^(a1+a2) * 3^(b1+b2). It is stored as is when that
 		// pair is an encoding, and rounded to the nearest one otherwise, by the same rule as a
-		// conversion (#1940). This used to project an out-of-range pair back with approximations
-		// of unity, which changed the value by up to 11%.
+		// conversion (#1940).
 		assign_pair(static_cast<long long>(extractExponent(0)) + static_cast<long long>(rhs.extractExponent(0)),
 		            static_cast<long long>(extractExponent(1)) + static_cast<long long>(rhs.extractExponent(1)),
 		            sign() != rhs.sign());
-#else
-		// marshall through double value
-		* this = double(*this) * double(rhs);
-#endif
 		return *this;
 	}
 	CONSTEXPRESSION dbns& operator*=(double rhs) { return operator*=(dbns(rhs)); }
@@ -308,41 +303,70 @@ public:
 #endif
 		}
 		if (iszero()) return *this;
-
-#if defined(NATIVE_DBNS_ARITHMETIC)
+#if !defined(NATIVE_DBNS_ARITHMETIC)
+		if (inDoubleRange(log2abs()) && inDoubleRange(rhs.log2abs())) {
+			*this = double(*this) / double(rhs);
+			return *this;
+		}
+#endif
 		// The exact quotient is (-1)^(s1^s2) * 0.5^(a1-a2) * 3^(b1-b2), in signed arithmetic: a
-		// divisor with the larger exponents gives a negative one, which wrapped in uint32_t and
-		// has no encoding anyway, so such a quotient rounds to the nearest encoding (#1940).
+		// divisor with the larger exponents gives a negative one, which has no encoding, so such a
+		// quotient rounds to the nearest encoding (#1940).
 		assign_pair(static_cast<long long>(extractExponent(0)) - static_cast<long long>(rhs.extractExponent(0)),
 		            static_cast<long long>(extractExponent(1)) - static_cast<long long>(rhs.extractExponent(1)),
 		            sign() != rhs.sign());
-#else
-		// marshall through double value
-		* this = double(*this) / double(rhs);
-#endif
 		return *this;
 	}
 	CONSTEXPRESSION dbns& operator/=(double rhs) { return operator/=(dbns(rhs)); }
 
+	// log2|x| = -a + b log2(3) of a finite nonzero value
+	constexpr double log2abs() const noexcept {
+		return pair_log2(static_cast<long long>(extractExponent(0)), static_cast<long long>(extractExponent(1)));
+	}
+	// a value whose log2 is inside this bound is a normal double, and so is its product or quotient
+	// with another such value
+	static constexpr bool inDoubleRange(double L) noexcept { return L > -500.0 && L < 500.0; }
+
+	// lhs + rhs, or lhs - rhs when subtract
+	constexpr dbns& addsub(const dbns& rhs, bool subtract) noexcept {
+		if (isnan() || rhs.isnan()) { setnan(); return *this; }
+		if (rhs.iszero()) return *this;
+		const bool sb = subtract ? !rhs.sign() : rhs.sign();
+		if (iszero()) { *this = rhs; if (sb != rhs.sign()) *this = -*this; return *this; }
+		const bool sa = sign();
+		const long long a1 = extractExponent(0), b1 = extractExponent(1);
+		const long long a2 = rhs.extractExponent(0), b2 = rhs.extractExponent(1);
+		if (a1 == a2 && b1 == b2) {   // equal magnitudes, exactly
+			if (sa != sb) { setzero(); return *this; }   // x - x is zero on every path
+			return assign_pair(a1 - 1, b1, sa);           // x + x = 0.5^(a - 1) 3^b
+		}
+		const double L1 = pair_log2(a1, b1), L2 = pair_log2(a2, b2);
+		if (inDoubleRange(L1) && inDoubleRange(L2)) {
+			const double x = double(*this), y = double(rhs);
+			*this = subtract ? x - y : x + y;   // saturation and rounding happen in the assignment
+			return *this;
+		}
+		const bool lhsLarger = (L1 >= L2);
+		const double Lmax = lhsLarger ? L1 : L2;
+		const double d = (lhsLarger ? L2 : L1) - Lmax;   // <= 0
+		const bool negative = lhsLarger ? sa : sb;
+		const double u = sw::math::constexpr_math::exp2(d);
+		const double c = sw::math::constexpr_math::log2((sa == sb) ? 1.0 + u : 1.0 - u);
+		return assign_log2(Lmax + c, negative);
+	}
+
 	// prefix/postfix operators
+	// ++ and -- step the encoding as an nbits-wide unsigned integer, wrapping within nbits: dbns
+	// values are not ordered by their encodings, so these enumerate encodings. The carry used to stop
+	// at a full block that was not the first (dbns<24,8,uint8_t> 0x00FFFF + 1 gave 0x01FF00), and a
+	// single block was not masked to nbits (#2151).
 	constexpr dbns& operator++() {
-		if constexpr (1 == nrBlocks) {
-			++_block[0];
+		bool carry = true;
+		for (unsigned i = 0; i < nrBlocks && carry; ++i) {
+			_block[i] = bt((_block[i] + 1u) & storageMask);
+			carry = (_block[i] == 0);
 		}
-		else {
-			if (_block[0] == storageMask) {
-				_block[0] = 0;
-				for (unsigned i = 1; i < nrBlocks; ++i) {
-					if (_block[i] < storageMask) {
-						++_block[i];
-						break;
-					}
-				}
-			}
-			else {
-				++_block[0];
-			}
-		}
+		_block[MSU] = bt(_block[MSU] & MSU_MASK);
 		return *this;
 	}
 	constexpr dbns operator++(int) {
@@ -351,26 +375,12 @@ public:
 		return tmp;
 	}
 	constexpr dbns& operator--() {
-		if constexpr (1 == nrBlocks) {
-			--_block[0];
+		bool borrow = true;
+		for (unsigned i = 0; i < nrBlocks && borrow; ++i) {
+			borrow = (_block[i] == 0);
+			_block[i] = bt((_block[i] - 1u) & storageMask);
 		}
-		else {
-			if (_block[0] == 0) {
-				_block[0] = storageMask;
-				for (unsigned i = 1; i < nrBlocks; ++i) {
-					if (_block[i] > 0) { // execute the borrow
-						--_block[i];
-						break;
-					}
-					else {
-						_block[i] = storageMask;
-					}
-				}
-			}
-			else {
-				--_block[0];
-			}
-		}
+		_block[MSU] = bt(_block[MSU] & MSU_MASK);
 		return *this;
 	}
 	constexpr dbns operator--(int) {
@@ -396,7 +406,8 @@ public:
 	constexpr void setzero()                       noexcept { zero(); }
 	constexpr void setnan(bool sign = true)        noexcept { zero(); setbit(nbits - 1, sign); } // to be consistent with IEEE-754 to have either quiet or signalling NaNs
 	constexpr void setinf(bool sign = false)       noexcept { (sign ? maxneg() : maxpos()); } // TODO: is that what we want?
-	constexpr void setsign(bool s = true)          noexcept { setbit(nbits - 1, s); }
+	// dbns has no -0: the zero pattern with the sign set is NaN, so zero keeps its sign, and NaN too (#2151)
+	constexpr void setsign(bool s = true)          noexcept { if (iszero() || isnan()) return; setbit(nbits - 1, s); }
 	constexpr void setbit(unsigned i, bool v = true) noexcept {
 		unsigned blockIndex = i / bitsInBlock;
 		if (i < nbits) {
@@ -415,42 +426,25 @@ public:
 		else if constexpr (1 < nrBlocks) {
 			for (unsigned i = 0; i < nrBlocks; ++i) {
 				_block[i] = value & storageMask;
-				value >>= bitsInBlock;
+				// a shift by the full width of value is UB: 64-bit blocks past the first get zero (#2151)
+				if constexpr (bitsInBlock < 64u) value >>= bitsInBlock; else value = 0;
 			}
 		}
 		_block[MSU] &= MSU_MASK; // enforce precondition for fast comparison by properly nulling bits that are outside of nbits
 	}
 	constexpr void setexponent(int base, uint32_t exponentBits) noexcept {
-		if constexpr (1 == nrBlocks) {
-			if (base == 0) {
-				_block[MSU] &= ~FB_MASK;
-				// in 64 bits: a single uint64_t block holds fields wider than 32 bits together, and
-				// shifting a uint32_t by sbbits lost the top of the field, or was undefined at a
-				// 32-bit second field (CodeRabbit on PR #1939)
-				uint64_t field = static_cast<uint64_t>(exponentBits) & MAX_A;   // lob off any bits outside the field width
-				field <<= sbbits;                                                  // shift them in place
-				_block[MSU] |= static_cast<bt>(field & FB_MASK);
-			}
-			else if (base == 1) {
-				_block[MSU] &= ~SB_MASK;
-				_block[MSU] |= (exponentBits & SB_MASK);
-			}
+		// on the bits below 64, which hold both fields (fbbits + sbbits = nbits - 1 <= 64): a whole-field
+		// write, where the multi-block path used to set the field bit by bit (#2151)
+		uint64_t low = rawLow();
+		if (base == 0) {
+			low &= ~FB_MASK;
+			low |= ((static_cast<uint64_t>(exponentBits) & MAX_A) << sbbits) & FB_MASK;
 		}
-		else {
-			uint32_t mask = 0x1;
-			if (0 == base) {
-				for (unsigned i = sbbits; i < nbits - 1; ++i) {
-					setbit(i, (mask & exponentBits) != 0);
-					mask <<= 1;
-				}
-			}
-			else {
-				for (unsigned i = 0; i < sbbits; ++i) {
-					setbit(i, (mask & exponentBits) != 0);
-					mask <<= 1;
-				}
-			}
+		else if (base == 1) {
+			low &= ~SB_MASK;
+			low |= (static_cast<uint64_t>(exponentBits) & SB_MASK);
 		}
+		setRawLow(low);
 	}
 	// create specific number system values of interest
 	constexpr dbns& maxpos() noexcept {
@@ -501,34 +495,16 @@ public:
 	}
 
 	// selectors
-	constexpr bool iszero() const noexcept { // special encoding: 0.11..11.0000
-		if constexpr (1 == nrBlocks) {
-			if (!at(nbits - 1) && ((_block[MSU] & FB_MASK) == FB_MASK) && ((_block[MSU] & SB_MASK) == 0)) return true; else return false;
-		}
-		else {
-			for (unsigned i = 0; i < sbbits; ++i) {
-				if (at(i)) return false;
-			}
-			for (unsigned i = sbbits; i < nbits - 1; ++i) {
-				if (!at(i)) return false;
-			}
-			// zero is sign bit is off, nan is sign bit is on
-			return !at(nbits - 1);
-		}
+	// zero is the pattern 0.11..11.00..00 and NaN 1.11..11.00..00: tested on the fields, which this
+	// read bit by bit for every multi-block layout (#2151)
+	constexpr bool iszero() const noexcept {
+		return !sign() && extractExponent(0) == MAX_A && extractExponent(1) == 0;
 	}
 	constexpr bool isneg()  const noexcept { return sign(); }
 	constexpr bool ispos()  const noexcept { return !sign(); }
-	constexpr bool isinf()  const noexcept { return false; }  // TODO: no inf in dbns: shall we set it to maxpos?
-	constexpr bool isnan()  const noexcept { // special encoding
-		// 1.1111.0000 is NaN
-		for (unsigned i = 0; i < sbbits; ++i) {
-			if (at(i)) return false;
-		}
-		for (unsigned i = sbbits; i < nbits - 1; ++i) {
-			if (!at(i)) return false;
-		}
-		// zero is sign bit is off, nan is sign bit is on
-		return at(nbits - 1);
+	constexpr bool isinf()  const noexcept { return false; }  // no inf in dbns: an infinity maps to maxpos/maxneg
+	constexpr bool isnan()  const noexcept {
+		return sign() && extractExponent(0) == MAX_A && extractExponent(1) == 0;
 	}
 	constexpr bool sign()   const noexcept { 
 		return (SIGN_BIT_MASK & _block[MSU]) != 0;
@@ -601,35 +577,33 @@ public:
 		return false;
 	}
 	constexpr uint32_t extractExponent(int base) const noexcept { // we return a 32bit exponent
-		if constexpr (1 == nrBlocks) {
-			uint64_t bits = static_cast<uint64_t>(_block[MSU]);
-			if (base == 0) {
-				bits &= FB_MASK;
-				bits >>= sbbits; // normalize the value
-			}
-			else if (base == 1) {
-				bits &= SB_MASK; // value is already normalized
-			}
-			return static_cast<uint32_t>(bits);
-		}
-		else {
-			uint64_t bits{ 0 };
-			if (0 == base) {
-				for (unsigned i = sbbits; i < nbits - 1; ++i) {
-					bits |= (at(i) ? (1ull << (i - sbbits)) : 0ull);
-				}
-			}
-			else {
-				for (unsigned i = 0; i < sbbits; ++i) {
-					bits |= (at(i) ? (1ull << i) : 0ull);
-				}
-			}
-			return static_cast<uint32_t>(bits);
-		}
+		const uint64_t low = rawLow();   // both fields, whole (#2151)
+		if (base == 0) return static_cast<uint32_t>((low & FB_MASK) >> sbbits);
+		return static_cast<uint32_t>(low & SB_MASK);
 	}
-	explicit CONSTEXPRESSION operator int()       const noexcept { return to_signed<int>(); }
-	explicit CONSTEXPRESSION operator long()      const noexcept { return to_signed<long>(); }
-	explicit CONSTEXPRESSION operator long long() const noexcept { return to_signed<long long>(); }
+	// the encoding's bits below 64, gathered from the blocks
+	constexpr uint64_t rawLow() const noexcept {
+		uint64_t r = 0;
+		for (unsigned i = 0; i < nrBlocks; ++i) {
+			const unsigned shift = i * bitsInBlock;
+			if (shift < 64u) r |= static_cast<uint64_t>(_block[i]) << shift;
+		}
+		return r;
+	}
+	// write the encoding's bits below 64 back into the blocks; a bit 64 (the sign of a 65-bit layout) stays
+	constexpr void setRawLow(uint64_t r) noexcept {
+		for (unsigned i = 0; i < nrBlocks; ++i) {
+			const unsigned shift = i * bitsInBlock;
+			if (shift < 64u) _block[i] = bt((r >> shift) & storageMask);
+		}
+		_block[MSU] = bt(_block[MSU] & MSU_MASK);
+	}
+	explicit CONSTEXPRESSION operator int()       const noexcept { return to_integer<int>(); }
+	explicit CONSTEXPRESSION operator long()      const noexcept { return to_integer<long>(); }
+	explicit CONSTEXPRESSION operator long long() const noexcept { return to_integer<long long>(); }
+	explicit CONSTEXPRESSION operator unsigned int()       const noexcept { return to_integer<unsigned int>(); }
+	explicit CONSTEXPRESSION operator unsigned long()      const noexcept { return to_integer<unsigned long>(); }
+	explicit CONSTEXPRESSION operator unsigned long long() const noexcept { return to_integer<unsigned long long>(); }
 	explicit CONSTEXPRESSION operator float()     const noexcept { return to_ieee754<float>(); }
 	explicit CONSTEXPRESSION operator double()    const noexcept { return to_ieee754<double>(); }
 
@@ -646,6 +620,12 @@ public:
 	// is a link error naming the missing function. Same shape as blocktriple's
 	// constexprClassParameters() in #1388.
 	void debugConstexprParameters();
+
+	// the value (-1)^negative * 0.5^a * 3^b for any integer exponents, rounded to the nearest encoding
+	// when (a, b) is not one; for the math functions, which work on the exponents (#2151)
+	constexpr dbns& setExponentPair(long long a, long long b, bool negative) noexcept { return assign_pair(a, b, negative); }
+	// the encoding nearest 2^L, with the sign
+	constexpr dbns& setLog2(double L, bool negative) noexcept { return assign_log2(L, negative); }
 
 	// normalize: decompose dbns value into a blocktriple<fbbits, REP> for quire accumulation.
 	// DBNS stores values as (-1)^sign * 2^a * 3^b; materializing to linear domain is inherently
@@ -683,15 +663,15 @@ protected:
 		return *this;
 	}
 
-	/// <summary>
-	/// string assignment is not implemented yet: the dbns is cleared to zero and the string is ignored
-	/// </summary>
-	/// <param name="str">ignored</param>
-	/// <returns>reference to this dbns, now zero</returns>
-	/// Clang doesn't support constexpr yet on string manipulations, so we need to make it conditional
-	CONSTEXPRESSION dbns& assign(const std::string& str) noexcept {
-		clear();
-		return *this;
+	// string assignment: the text is read as a double (strtod's grammar, so "nan" and "inf" too) and
+	// converted. It was a stub that ignored the text and left the value cleared (#2151). Text that is not
+	// a number gives NaN.
+	dbns& assign(const std::string& str) noexcept {
+		const char* begin = str.c_str();
+		char* end = nullptr;
+		const double v = std::strtod(begin, &end);
+		if (end == begin) { setnan(); return *this; }
+		return *this = v;
 	}
 
 	//////////////////////////////////////////////////////
@@ -891,7 +871,7 @@ protected:
 	}
 
 	// windows of b up to this size are scanned; wider ones are searched with argmin_frac
-	static constexpr long long exhaustive_search_limit = 4096;
+	static constexpr long long exhaustive_search_limit = 64;   // was 4096: up to ~11 us per conversion (#2151)
 
 	// floor and fractional part of a finite double well inside long long's range, constexpr
 	static constexpr long long floor_ll(double x) noexcept {
@@ -1008,18 +988,61 @@ protected:
 		return result;
 	}
 
+	// 3^b exactly as an efloat, for b up to exactBMax: 3^1450 has 2299 bits, inside efloat<72>'s 2304
+	using ExactE = efloat<72>;
+	static constexpr uint64_t exactBMax = 1450;
+	static constexpr ExactE threeToThe(uint64_t b) noexcept {
+		ExactE r(1.0), base(3.0);
+		r.set_precision(2304);
+		base.set_precision(2304);
+		while (b != 0) {
+			if (b & 1u) r *= base;
+			b >>= 1;
+			if (b != 0) base *= base;
+		}
+		return r;
+	}
+
+	// Integer casts follow the library's integer-cast rule (shared/integer_cast.hpp, #2104, USER
+	// decision on #2151): truncate toward zero, exactly; a value past the range saturates to +/-max()
+	// (unsigned: [0, max() - 1]); NaN gives the integer NaR, min() for a signed type and max() for an
+	// unsigned one. They went through double, so NaN and out-of-range values were undefined behaviour.
+	template<typename Integer>
+	constexpr Integer to_integer() const noexcept {
+		static_assert(std::is_integral_v<Integer> && sizeof(Integer) <= 8, "to_integer: an integer type of at most 64 bits");
+		if (isnan()) return integer_nar<Integer>();
+		if (iszero()) return Integer(0);
+		const bool negative = sign();
+		const uint64_t a = extractExponent(0), b = extractExponent(1);
+		const double L = pair_log2(static_cast<long long>(a), static_cast<long long>(b));
+		if (b == 0 && a == 0) return integer_from_magnitude<Integer>(negative, false, 1);   // 1
+		if (L < 0.0) return Integer(0);   // |x| < 1: L is irrational unless b = 0, where it is -a <= 0
+		constexpr int digits = std::numeric_limits<Integer>::digits;   // magnitude bits
+		if (L >= static_cast<double>(digits)) return integer_saturate<Integer>(negative);
+		uint64_t magnitude = 0;
+		if (b <= 40) {   // 3^40 < 2^64: floor(3^b / 2^a) is a shift
+			uint64_t p = 1;
+			for (uint64_t i = 0; i < b; ++i) p *= 3u;
+			magnitude = (a >= 64) ? 0 : (p >> a);
+		}
+		else if (b <= exactBMax) {
+			const ExactE v = floor(ldexp(threeToThe(b), -static_cast<int>(a)));   // < 2^64
+			const ExactE two32 = ldexp(ExactE(1.0), 32);
+			const ExactE hi = floor(v / two32);
+			magnitude = (static_cast<uint64_t>(double(hi)) << 32) | static_cast<uint64_t>(double(v - hi * two32));
+		}
+		else {
+			// 3^b past efloat<72>'s exact range with |x| < 2^64 needs a > 2234: the double estimate
+			magnitude = static_cast<uint64_t>(to_ieee754<double>() * (negative ? -1.0 : 1.0));
+		}
+		return integer_from_magnitude<Integer>(negative, false, magnitude);
+	}
 	template<typename SignedInt>
-	CONSTEXPRESSION typename std::enable_if< std::is_integral<SignedInt>::value&& std::is_signed<SignedInt>::value, SignedInt>::type
-		to_signed() const {
-		return SignedInt(to_ieee754<double>());
-	}
+	constexpr SignedInt to_signed() const noexcept { return to_integer<SignedInt>(); }
 	template<typename UnsignedInt>
-	CONSTEXPRESSION typename std::enable_if< std::is_integral<UnsignedInt>::value&& std::is_unsigned<UnsignedInt>::value, UnsignedInt>::type
-		to_unsigned() const {
-		return UnsignedInt(to_ieee754<double>());
-	}
+	constexpr UnsignedInt to_unsigned() const noexcept { return to_integer<UnsignedInt>(); }
 	template<typename TargetFloat>
-	CONSTEXPRESSION TargetFloat to_ieee754() const noexcept {   // TODO: don't use bit math, use proper limb math to speed this up
+	CONSTEXPRESSION TargetFloat to_ieee754() const noexcept {
 		// special case handling
 		if (isnan()) return TargetFloat(NAN);
 		if (iszero()) return TargetFloat(0.0f);
@@ -1035,7 +1058,31 @@ protected:
 		// once, as it always has
 		constexpr uint64_t maxHalvings  = static_cast<uint64_t>(-(std::numeric_limits<TargetFloat>::min_exponent - 1));
 		constexpr uint64_t maxTriplings = static_cast<uint64_t>(static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent - 1) / log2of3);
-		if (a <= maxHalvings && b <= maxTriplings) {
+		// Rounded once (#2151). ipow squared 3 repeatedly, rounding at every step past 3^20 for a
+		// float or 3^33 for a double, so the product picked up several roundings. 3^b for b <= 40 is an
+		// exact 64-bit integer: it converts with one rounding and the power of two scales it exactly while
+		// the result is normal. Past that, 3^b is formed exactly in efloat and rounded once.
+		const double L = pair_log2(static_cast<long long>(a), static_cast<long long>(b));
+		const bool normalResult = L > static_cast<double>(std::numeric_limits<TargetFloat>::min_exponent);
+		if (a <= maxHalvings && b <= 40 && normalResult) {
+			uint64_t p = 1;
+			for (uint64_t i = 0; i < b; ++i) p *= 3u;
+			return static_cast<TargetFloat>(signValue) * (static_cast<TargetFloat>(p) * ipow(TargetFloat(base0), a));
+		}
+		if constexpr (!std::is_same_v<TargetFloat, long double>) {   // efloat's long double conversion is not constexpr
+			if (b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
+				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
+				const TargetFloat m = static_cast<TargetFloat>(v);
+				return static_cast<TargetFloat>(signValue) * m;
+			}
+		}
+		else {
+			if (!std::is_constant_evaluated() && b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
+				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
+				return static_cast<TargetFloat>(signValue) * static_cast<long double>(v);
+			}
+		}
+		if (a <= maxHalvings && b <= maxTriplings) {   // compile time, long double: the old product
 			TargetFloat dim1 = ipow(TargetFloat(base0), a);
 			TargetFloat dim2 = ipow(TargetFloat(base1), b);
 			return static_cast<TargetFloat>(signValue) * dim1 * dim2;
@@ -1045,9 +1092,7 @@ protected:
 		// with both fields wide 0.5^a * 3^b came out 0 * inf = NaN (#1933). So the value is taken
 		// as 2^L, L = b * log2(3) - a. log2(3) is split into a 20-bit head, whose product with a
 		// 32-bit b is exact, and a tail, so that L keeps its fraction when b * log2(3) is large.
-		constexpr double log2of3hi = 1.5849609375;                           // 0x1.95c0p+0, 20 bits
-		constexpr double log2of3lo = log2of3 - log2of3hi;                      // the rest
-		const double L = (static_cast<double>(b) * log2of3hi - static_cast<double>(a)) + static_cast<double>(b) * log2of3lo;
+		// (L, above, is pair_log2(a, b): log2(3) split into a 20-bit head and a tail)
 		TargetFloat magnitude;
 		if (L > static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent)) {
 			magnitude = std::numeric_limits<TargetFloat>::infinity();
@@ -1127,13 +1172,17 @@ private:
 		if (lhs_zero && rhs_zero) return false;
 		if (lhs_zero) return !rhs_neg;                  // 0 < positive
 		if (rhs_zero) return lhs_neg;                   // negative < 0
-		const double ma = -static_cast<double>(lhs.extractExponent(0))
-		                + static_cast<double>(lhs.extractExponent(1)) * log2of3;
-		const double mb = -static_cast<double>(rhs.extractExponent(0))
-		                + static_cast<double>(rhs.extractExponent(1)) * log2of3;
+		// M(x) - M(y) = (b1 - b2) log2(3) - (a1 - a2), formed with log2(3) split into a 20-bit head,
+		// whose product with a 33-bit difference is exact, and a tail (#2151): two M near 2^32 each
+		// computed in double could misorder values closer than their rounding
+		const long long da = static_cast<long long>(lhs.extractExponent(0)) - static_cast<long long>(rhs.extractExponent(0));
+		const long long db = static_cast<long long>(lhs.extractExponent(1)) - static_cast<long long>(rhs.extractExponent(1));
+		constexpr double hi = 1.5849609375;
+		constexpr double lo = log2of3 - hi;
+		const double diff = (static_cast<double>(db) * hi - static_cast<double>(da)) + static_cast<double>(db) * lo;
 		// for positives x < y iff M(x) < M(y); for negatives, larger magnitude
 		// is smaller, so x < y iff M(x) > M(y).
-		return lhs_neg ? (ma > mb) : (ma < mb);
+		return lhs_neg ? (diff > 0.0) : (diff < 0.0);
 	}
 
 	friend constexpr bool operator!=(const dbns& lhs, const dbns& rhs) {
@@ -1156,8 +1205,9 @@ private:
 	friend constexpr bool operator!=(const dbns& lhs, double rhs) { return !operator==(lhs, rhs); }
 	friend constexpr bool operator< (const dbns& lhs, double rhs) { return lhs < dbns(rhs); }
 	friend constexpr bool operator> (const dbns& lhs, double rhs) { return  operator< (rhs, lhs); }
-	friend constexpr bool operator<=(const dbns& lhs, double rhs) { return !operator> (lhs, rhs); }
-	friend constexpr bool operator>=(const dbns& lhs, double rhs) { return !operator< (lhs, rhs); }
+	// through the dbns overloads, which return false for a NaN: !(lhs > NaN) was true (#2151)
+	friend constexpr bool operator<=(const dbns& lhs, double rhs) { return lhs <= dbns(rhs); }
+	friend constexpr bool operator>=(const dbns& lhs, double rhs) { return lhs >= dbns(rhs); }
 
 	// dbns - dbns binary arithmetic operators
 
@@ -1187,6 +1237,7 @@ private:
 	friend constexpr dbns operator+(const dbns& lhs, double rhs) {
 		dbns sum(lhs);
 		sum += rhs;
+		return sum;   // was missing: dbns + double did not compile when used (#2151)
 	}
 	friend constexpr dbns operator-(const dbns& lhs, double rhs) {
 		dbns diff(lhs);
@@ -1228,11 +1279,17 @@ private:
 	}
 };
 
-// return the Unit in the Last Position
+// return the Unit in the Last Position: |a| epsilon(), the spacing at 1 scaled to |a|, never negative.
+// dbns values are not evenly spaced and their encodings are not ordered by value, so the encoding
+// step ++b - a this used to return had no meaning, and was negative at maxpos (#2151).
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 inline dbns<nbits, fbbits, bt, xtra...> ulp(const dbns<nbits, fbbits, bt, xtra...>& a) {
-	dbns<nbits, fbbits, bt, xtra...> b(a);
-	return ++b - a;
+	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
+	if (a.isnan()) return a;
+	Dbns m(a);
+	m.setsign(false);
+	if (m.iszero()) return Dbns(SpecificValue::minpos);
+	return m * std::numeric_limits<Dbns>::epsilon();
 }
 
 // to_binary() moved to manipulators.hpp in #1334: it formats through a std::stringstream,
@@ -1241,27 +1298,52 @@ inline dbns<nbits, fbbits, bt, xtra...> ulp(const dbns<nbits, fbbits, bt, xtra..
 // standard library functions for floating point
 
 /// Magnitude of a scientific notation value (equivalent to turning the sign bit off).
+/// NaN stays NaN: its pattern carries the sign bit, and clearing it gave zero (#2151)
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 constexpr dbns<nbits, fbbits, bt, xtra...> abs(const dbns<nbits, fbbits, bt, xtra...>& v) {
 	dbns<nbits, fbbits, bt, xtra...> magnitude(v);
-	magnitude.setsign(false);
+	magnitude.setsign(false);   // a no-op on zero and NaN
 	return magnitude;
 }
-/// Square root via double conversion (native implementation TODO)
+
+/// Square root: through double inside its range, and past it from the exponents (#2151):
+/// sqrt(0.5^a 3^b) = 0.5^(a/2) 3^(b/2), exact when both are even and rounded from log2 / 2 otherwise.
+/// sqrt(3^700) on dbns<16,5> saturated to maxpos through double.
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 dbns<nbits, fbbits, bt, xtra...> sqrt(const dbns<nbits, fbbits, bt, xtra...>& v) {
-	return dbns<nbits, fbbits, bt, xtra...>(std::sqrt(double(v)));
+	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
+	if (v.isnan() || v.iszero()) return v;
+	Dbns r;
+	if (v.sign()) { r.setnan(); return r; }
+	const double L = v.log2abs();
+	if (Dbns::inDoubleRange(L)) return Dbns(std::sqrt(double(v)));
+	const long long a = v.extractExponent(0), b = v.extractExponent(1);
+	if (a % 2 == 0 && b % 2 == 0) return r.setExponentPair(a / 2, b / 2, false);
+	return r.setLog2(L / 2.0, false);
 }
 
-// ToDo constexpt frexp
+// frexp and ldexp work on the exponents (#2151): ldexp(x, e) = 0.5^(a - e) 3^b, exact whenever that pair
+// is an encoding; frexp splits off exp = floor(log2|x|) + 1. They went through double, which lost every
+// value past its range.
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 dbns<nbits, fbbits, bt, xtra...> frexp(const dbns<nbits, fbbits, bt, xtra...>& x, int* exp) {
-	return dbns<nbits, fbbits, bt, xtra...>(std::frexp(double(x), exp));
+	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
+	*exp = 0;
+	if (x.isnan() || x.iszero()) return x;
+	const double L = x.log2abs();
+	double f = static_cast<double>(static_cast<long long>(L));
+	if (f > L) f -= 1.0;   // floor
+	const long long e = static_cast<long long>(f) + 1;
+	*exp = static_cast<int>(e > std::numeric_limits<int>::max() ? std::numeric_limits<int>::max() : (e < std::numeric_limits<int>::min() ? std::numeric_limits<int>::min() : e));
+	Dbns m;
+	return m.setExponentPair(static_cast<long long>(x.extractExponent(0)) + e, x.extractExponent(1), x.sign());
 }
-// ToDo constexpr ldexp
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
 dbns<nbits, fbbits, bt, xtra...> ldexp(const dbns<nbits, fbbits, bt, xtra...>& x, int exp) {
-		return dbns<nbits, fbbits, bt, xtra...>(std::ldexp(double(x), exp));
+	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
+	if (x.isnan() || x.iszero() || exp == 0) return x;
+	Dbns r;
+	return r.setExponentPair(static_cast<long long>(x.extractExponent(0)) - exp, x.extractExponent(1), x.sign());
 }
 
 }} // namespace sw::universal
