@@ -497,6 +497,13 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		c += C128(std::ldexp(1.0, -112));
 		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(c)) == 1.0 + std::ldexp(1.0, -52))) fail("cfloat<128,15>(1 + 2^-53 + 2^-112) -> cfloat<64,11> is 1 + 2^-52");
 	}
+	// an exact source with non-canonical qd limbs: (1, 2^-23, 2^-24, 0) is 1 + 2^-23 + 2^-24 exactly, a
+	// cfloat<32,8> tie that goes to even, 1 + 2^-22. The exactness test compared limbs and took the
+	// inexact branch, which rounded to 1 + 2^-23
+	{
+		const qd raw(1.0, std::ldexp(1.0, -23), std::ldexp(1.0, -24), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(raw)) == 1.0 + std::ldexp(1.0, -22))) fail("qd limbs (1, 2^-23, 2^-24, 0) -> cfloat<32,8> is the tie rounded to even, 1 + 2^-22");
+	}
 	// ties at both parities, both signs, both sides, three binades
 	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
 	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);

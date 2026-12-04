@@ -166,11 +166,15 @@ bool round_to_odd_intermediate(const Source& src, I& out) noexcept {
 	if (!(std::fabs(h) >= std::numeric_limits<I>::min() && std::fabs(h) <= std::numeric_limits<I>::max())) return false;
 	const Source hs(h);
 	if (static_cast<I>(hs) != h) return false;   // h is not a Source value: saturated or out of range
-	if (hs == src) { out = h; return true; }      // exact
+	// compare by value through a difference, which the source's arithmetic normalizes: dd and qd
+	// compare limbs, so a qd with non-canonical limbs, (1, 2^-23, 2^-24, 0), read as unequal to its
+	// exact double and took the inexact branch
+	const Source diff = src - hs;
+	if (diff.iszero()) { out = h; return true; }   // exact
 	int e = 0;
 	const I scaled = std::ldexp(std::frexp(h, &e), std::numeric_limits<I>::digits);   // the significand as an integer
 	const bool odd = std::fmod(scaled, I(2)) != I(0);
-	out = odd ? h : std::nextafter(h, (src < hs) ? -std::numeric_limits<I>::infinity() : std::numeric_limits<I>::infinity());
+	out = odd ? h : std::nextafter(h, diff.isneg() ? -std::numeric_limits<I>::infinity() : std::numeric_limits<I>::infinity());
 	return true;
 }
 
