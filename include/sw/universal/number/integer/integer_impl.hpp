@@ -458,7 +458,8 @@ public:
 	constexpr integer& operator*=(const integer& rhs) {
 		if constexpr (NumberType == IntegerNumberType::IntegerNumber) {
 			if constexpr (nrBlocks == 1) {
-				_block[0] = static_cast<bt>(_block[0] * rhs.block(0));
+				// in 64 bits: uint16_t limbs promote to int, and 65535 * 65535 overflows it (#2149)
+				_block[0] = static_cast<bt>(static_cast<std::uint64_t>(_block[0]) * static_cast<std::uint64_t>(rhs.block(0)));
 			}
 			else if constexpr (bitsInBlock == 64) {
 				// uint64_t limbs: mul128/addcarry use platform intrinsics that are
@@ -592,7 +593,8 @@ public:
 		}
 		else {  // whole and natural numbers are closed under multiplication (modulo)
 			if constexpr (nrBlocks == 1) {
-				_block[0] = static_cast<bt>(_block[0] * rhs.block(0));
+				// in 64 bits: uint16_t limbs promote to int, and 65535 * 65535 overflows it (#2149)
+				_block[0] = static_cast<bt>(static_cast<std::uint64_t>(_block[0]) * static_cast<std::uint64_t>(rhs.block(0)));
 			}
 			else if constexpr (bitsInBlock == 64) {
 				// Same is_constant_evaluated dispatch as the IntegerNumber branch
@@ -988,7 +990,16 @@ public:
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
 	constexpr integer& operator-=(IntType rhs) { return *this -= native_operand(rhs); }
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
-	constexpr integer& operator*=(IntType rhs) { return *this *= native_operand(rhs); }
+	constexpr integer& operator*=(IntType rhs) {
+		// a factor that fits one limb takes the linear limb-by-scalar loop; a wider or negative one
+		// takes the full multiply. A 0 is the zero encoding either way (NaNN for a NaturalNumber).
+		bool fitsLimb = true;
+		if constexpr (std::is_signed_v<IntType>) fitsLimb = (rhs >= IntType(0));
+		if (fitsLimb && static_cast<std::make_unsigned_t<IntType>>(rhs) <= std::numeric_limits<BlockType>::max()) {
+			return *this *= static_cast<BlockType>(rhs);
+		}
+		return *this *= native_operand(rhs);
+	}
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
 	constexpr integer& operator/=(IntType rhs) { return *this /= native_operand(rhs); }
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
@@ -2130,33 +2141,41 @@ constexpr integer<nbits, BlockType, NumberType> literal_operand(IntType v) noexc
 // WholeNumber and NaturalNumber, and a literal past the largest value is above every value of any kind.
 template<unsigned nbits, IntegerNumberType NumberType, typename IntType>
 constexpr int literal_range_side(IntType v) noexcept {
-	constexpr bool signedLiteral = std::is_signed_v<IntType>;
-	constexpr unsigned literalBits = static_cast<unsigned>(sizeof(IntType) * 8u);
-	if constexpr (NumberType == IntegerNumberType::IntegerNumber) {
-		// every literal fits when the integer is at least as wide as the literal's value bits
-		constexpr bool fits = signedLiteral ? (nbits >= literalBits) : (nbits > literalBits);
-		if constexpr (fits) return 0;
-		else {   // here nbits < 64
-			constexpr long long hi = static_cast<long long>((1ull << (nbits - 1u)) - 1ull);
-			if constexpr (signedLiteral) {
-				constexpr long long lo = -hi - 1;
-				const long long w = static_cast<long long>(v);
-				return (w < lo) ? -1 : ((w > hi) ? 1 : 0);
-			}
-			else {
-				return (static_cast<unsigned long long>(v) > static_cast<unsigned long long>(hi)) ? 1 : 0;
-			}
-		}
+	if constexpr (!std::is_integral_v<IntType>) {
+		// a floating-point operand keeps literal_operand's saturating conversion; only its sign is
+		// classified here, as before (a negative value is below every WholeNumber and NaturalNumber)
+		if constexpr (NumberType != IntegerNumberType::IntegerNumber) return (v < IntType(0)) ? -1 : 0;
+		else return 0;
 	}
 	else {
-		if constexpr (signedLiteral) {
-			if (v < IntType(0)) return -1;
+		constexpr bool signedLiteral = std::is_signed_v<IntType>;
+		constexpr unsigned literalBits = static_cast<unsigned>(sizeof(IntType) * 8u);
+		if constexpr (NumberType == IntegerNumberType::IntegerNumber) {
+			// every literal fits when the integer is at least as wide as the literal's value bits
+			constexpr bool fits = signedLiteral ? (nbits >= literalBits) : (nbits > literalBits);
+			if constexpr (fits) return 0;
+			else {   // here nbits < 64
+				constexpr long long hi = static_cast<long long>((1ull << (nbits - 1u)) - 1ull);
+				if constexpr (signedLiteral) {
+					constexpr long long lo = -hi - 1;
+					const long long w = static_cast<long long>(v);
+					return (w < lo) ? -1 : ((w > hi) ? 1 : 0);
+				}
+				else {
+					return (static_cast<unsigned long long>(v) > static_cast<unsigned long long>(hi)) ? 1 : 0;
+				}
+			}
 		}
-		constexpr bool fits = nbits >= (signedLiteral ? literalBits - 1u : literalBits);
-		if constexpr (fits) return 0;
-		else {   // here nbits < 64
-			constexpr unsigned long long hi = (1ull << nbits) - 1ull;
-			return (static_cast<unsigned long long>(v) > hi) ? 1 : 0;
+		else {
+			if constexpr (signedLiteral) {
+				if (v < IntType(0)) return -1;
+			}
+			constexpr bool fits = nbits >= (signedLiteral ? literalBits - 1u : literalBits);
+			if constexpr (fits) return 0;
+			else {   // here nbits < 64
+				constexpr unsigned long long hi = (1ull << nbits) - 1ull;
+				return (static_cast<unsigned long long>(v) > hi) ? 1 : 0;
+			}
 		}
 	}
 }

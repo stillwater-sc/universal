@@ -325,6 +325,20 @@ inline int VerifyLiteralOperands(bool reportTestCases) {
 		integer<8, std::uint8_t> exact(5);
 		exact *= std::uint8_t(7);   // the BlockType overload, a single limb by construction
 		if (to_string(exact) != "35") fail("integer<8,uint8_t>(5) *= uint8_t(7)", to_string(exact), "35");
+		integer<16, std::uint16_t, WholeNumber> top(65535);
+		top *= integer<16, std::uint16_t, WholeNumber>(65535);   // single uint16_t limb: promoted to int, it overflowed
+		if (to_string(top) != "1") fail("WholeNumber<16,uint16_t>(65535) *= 65535 (integer operand)", to_string(top), "1");
+		integer<16, std::uint16_t, WholeNumber> top2(65535);
+		top2 *= 65535;
+		if (to_string(top2) != "1") fail("WholeNumber<16,uint16_t>(65535) *= 65535 (literal)", to_string(top2), "1");
+		integer<16, std::uint16_t> stop(-1);
+		stop *= integer<16, std::uint16_t>(-1);
+		if (to_string(stop) != "1") fail("integer<16,uint16_t>(-1) *= -1", to_string(stop), "1");
+		// a floating-point operand keeps the saturating conversion: no cast of 1e300 to long long
+		const integer<8, std::uint8_t> five(5);
+		if (!(five < 1e300) || (five == 1e300) || !(five > -1e300)) fail("integer<8>(5) vs +-1e300", "wrong order", "5 < 1e300, 5 > -1e300");
+		const integer<8, std::uint8_t, WholeNumber> wfive(5);
+		if (!(wfive > -1.5) || (wfive == -1.5)) fail("WholeNumber<8>(5) vs -1.5", "wrong order", "5 > -1.5");
 		integer<16, std::uint8_t, NaturalNumber> zero(9);
 		zero *= 0;   // a literal 0 is NaNN (USER, #2137)
 		if (!zero.isnan()) fail("NaturalNumber(9) *= 0", to_string(zero), "NaNN");
