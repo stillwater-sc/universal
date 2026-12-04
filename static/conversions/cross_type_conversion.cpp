@@ -610,6 +610,25 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		double r = 0.0;
 		if (detail::round_to_nearest_bits(top, 52, r)) fail("round_to_nearest_bits declines when a grid point is past the source's max()");
 	}
+	// a target without subnormals flushes a value below its min normal before rounding: cfloat<128,15>
+	// 2^-14 - 2^-69 -> cfloat<58,5> or cfloat<57,5> (no subnormals, min normal 2^-14) is 0, and the
+	// round-to-nearest shortcuts rounded it up to 2^-14 first; 2^-14 itself stays 2^-14
+	{
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		using C58 = cfloat<58, 5, std::uint32_t, false, false, false>;
+		using C57 = cfloat<57, 5, std::uint32_t, false, false, false>;
+		for (int sign : { +1, -1 }) {
+			C128 below(sign * std::ldexp(1.0, -14));
+			below -= C128(sign * std::ldexp(1.0, -69));
+			C58 a58;
+			universal_assign(a58, below);
+			if (!universal_cast<C58>(below).iszero() || !a58.iszero()) fail("cfloat<128,15>(+-(2^-14 - 2^-69)) -> cfloat<58,5> without subnormals flushes to 0");
+			if (!universal_cast<C57>(below).iszero()) fail("cfloat<128,15>(+-(2^-14 - 2^-69)) -> cfloat<57,5> without subnormals flushes to 0");
+			const C128 exact(sign * std::ldexp(1.0, -14));
+			if (!(static_cast<double>(universal_cast<C58>(exact)) == sign * std::ldexp(1.0, -14))) fail("cfloat<128,15>(+-2^-14) -> cfloat<58,5> is +-2^-14");
+			if (!(static_cast<double>(universal_cast<C57>(exact)) == sign * std::ldexp(1.0, -14))) fail("cfloat<128,15>(+-2^-14) -> cfloat<57,5> is +-2^-14");
+		}
+	}
 	// ties at both parities, both signs, both sides, three binades
 	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
 	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);

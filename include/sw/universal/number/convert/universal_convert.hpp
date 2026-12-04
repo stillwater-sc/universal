@@ -337,6 +337,23 @@ bool round_to_nearest_bits(const Source& src, int p, double& out) noexcept {
 	return true;
 }
 
+// A target without subnormals flushes a value below its min normal to zero before rounding, so a
+// source just below min() must not round up to it: cfloat<128,15>(2^-14 - 2^-69) -> cfloat<58,5>
+// without subnormals is 0, not 2^-14. The round-to-nearest results r are checked against that rule;
+// the round to odd keeps such a value below min() by itself (min() is even, its odd neighbour below).
+// true, with out set to the target's own flush of the value, when the rule applies.
+template<typename Target, typename Source>
+bool flushed_below_target_min(const Source& src, double r, Target& out) noexcept {
+	const double dmin = static_cast<double>(std::numeric_limits<Target>::min());
+	if (std::fabs(r) != dmin) return false;
+	if (!Target(dmin * 0.5).iszero()) return false;   // the target has subnormals there: r stands
+	const Source s = canonical_value(src);
+	const Source a = (s < Source(0.0)) ? -s : s;
+	if (!(a < Source(dmin))) return false;
+	out = Target(r * 0.5);   // below min(): the target's flush, sign included
+	return true;
+}
+
 template<typename Target, typename Source>
 bool cast_round_once(const Source& src, Target& out) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
@@ -350,6 +367,7 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 	else if constexpr (tgtPrec == 52u) {   // double's own precision: one rounding to nearest
 		double h = 0.0;
 		if (round_to_nearest_intermediate<double>(src, h)) {
+			if (flushed_below_target_min(src, h, out)) return true;
 			const Target t(h);
 			if (static_cast<double>(t) == h) {   // the target holds h: it has double's range there
 				out = t;
@@ -363,6 +381,7 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 		// long double, but it is a double, with no bits to spare either
 		double r = 0.0;
 		if (round_to_nearest_bits(src, static_cast<int>(tgtPrec) + 1, r)) {
+			if (flushed_below_target_min(src, r, out)) return true;
 			const Target t(r);
 			if (static_cast<double>(t) == r) {   // the target holds r: it is a normal target value
 				out = t;
