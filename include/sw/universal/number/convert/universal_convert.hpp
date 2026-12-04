@@ -285,7 +285,7 @@ inline constexpr bool narrowing_round_once_v =
 
 // src rounded to nearest, ties to even, on the grid of p-bit significands (p <= 52), as a double: for
 // a target with one bit less than double, where a double round to odd has one spare bit and needs
-// two, and no long double helps (MSVC, or the IBM double-double on POWER). The bracket comes from
+// two. The bracket comes from
 // value comparisons in the source type, as in bracket_in_intermediate. false outside
 // [2^-1000, 2^1000], where the grid's binade or the target's range could end: the plain path.
 template<typename Source>
@@ -352,8 +352,10 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 			}
 		}
 	}
-	else if constexpr (tgtPrec == 51u && !(LONG_DOUBLE_SUPPORT && long_double_rounds_to_odd)) {
-		// one bit less than double and no long double to round to odd in: round onto the target's grid
+	else if constexpr (tgtPrec == 51u) {
+		// one bit less than double: a double round to odd lacks a spare bit, so round onto the target's
+		// grid directly. On every platform, not only where long double is missing: Apple arm64 has a
+		// long double, but it is a double, with no bits to spare either
 		double r = 0.0;
 		if (round_to_nearest_bits(src, static_cast<int>(tgtPrec) + 1, r)) {
 			const Target t(r);

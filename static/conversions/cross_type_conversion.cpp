@@ -548,7 +548,7 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(raw)) == 1.0 + std::ldexp(1.0, -52))) fail("qd limbs (1, 2^-53, 2^-60, 0) -> cfloat<64,11> is 1 + 2^-52");
 	}
 	// a 51-fraction-bit target has one bit less than double: a double round to odd lacks a spare bit,
-	// and without a usable long double (MSVC, POWER) it rounded twice. cfloat<128,15>(1 + 2^-52 + 2^-112)
+	// and where long double is double as well (MSVC, Apple arm64) it rounded twice. cfloat<128,15>(1 + 2^-52 + 2^-112)
 	// -> cfloat<63,11> is just past the midpoint 1 + 2^-52 and rounds up to 1 + 2^-51, not to 1
 	{
 		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
@@ -570,8 +570,7 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 			C128 tie(sign * 1.0);
 			tie += C128(sign * std::ldexp(1.0, -52));
 			if (!(static_cast<double>(universal_cast<C63>(tie)) == sign * 1.0)) fail("cfloat<128,15>(+-(1 + 2^-52)) -> cfloat<63,11> ties to even, +-1");
-			// the grid rounding itself, which only builds without a usable long double take: check it
-			// on every platform, including a tie to the odd neighbour's other side (1 + 3 * 2^-52 -> 1 + 2^-50)
+			// the grid rounding itself, directly: a tie to the odd neighbour's other side (1 + 3 * 2^-52 -> 1 + 2^-50)
 			// and the step down at a power of two (2 - 2^-60 lies below h = 2)
 			double r = 0.0;
 			if (!detail::round_to_nearest_bits(c, 52, r) || r != expected) fail("round_to_nearest_bits(1 + 2^-52 + 2^-112, 52)");
