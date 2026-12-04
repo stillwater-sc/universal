@@ -25,8 +25,57 @@ void GenerateTestCase(Ty a) {
 	std::cout << std::setprecision(5);
 }
 
-#define MANUAL_TESTING 1
+// log2|x| = k 2^-rbits is exact from the exponent, and log and log10 evaluate in efloat past double's
+// range (#2150): log2(maxpos) on lns<32,8> was inf through double
+template<typename Lns>
+int VerifyLogarithmsPastDouble(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto fail = [&](const char* what) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(Lns()) << ' ' << what << '\n'; };
+	const Lns maxpos(SpecificValue::maxpos), minpos(SpecificValue::minpos);
+	// log2 of a power of two is its exponent, at and beyond double's range
+	for (int j : { -3000, -1500, -1, 1, 7, 1500, 3000 }) {
+		if (!(log2(ldexp(Lns(1), j)) == Lns(j))) fail("log2(2^j) == j");
+	}
+	// log2 at the extremes: finite, and log2(maxpos) = 2^(nbits - rbits - 2) - 2^-rbits rounded once
+	if (log2(maxpos).isnan() || log2(maxpos) == maxpos) fail("log2(maxpos) is finite and not maxpos");
+	if (!(log2(maxpos) > Lns(0)) || !(log2(minpos) < Lns(0))) fail("log2 signs at the extremes");
+	if (!(log2(Lns(1)).iszero()) || !log2(-Lns(1)).isnan() || !(log2(Lns(0)) == Lns(SpecificValue::maxneg))) fail("log2 special values");
+	// log and log10 against libm, within one encoding: x in double's range, the result evaluated in efloat
+	for (double v : { 0.001, 0.37, 1.5, 3.0, 10.0, 1234.5, 1.0e100 }) {
+		const Lns x(v), l = log(x), r(std::log(double(x)));
+		Lns up(r), dn(r);
+		++up;
+		--dn;
+		if (!(l == r || l == up || l == dn)) fail("log within one encoding of libm");
+		const Lns l10 = log10(x), r10(std::log10(double(x)));
+		Lns up10(r10), dn10(r10);
+		++up10;
+		--dn10;
+		if (!(l10 == r10 || l10 == up10 || l10 == dn10)) fail("log10 within one encoding of libm");
+	}
+	// log(2^3000) = 3000 ln 2, past double's range for the argument
+	const Lns big = log(ldexp(Lns(1), 3000)), ref(3000.0 * 0.69314718055994530942);
+	Lns up(ref), dn(ref);
+	++up;
+	--dn;
+	if (!(big == ref || big == up || big == dn)) fail("log(2^3000) == 3000 ln 2");
+	return nrOfFailedTestCases;
+}
+
+#define MANUAL_TESTING 0
 #define GENERATE_LOG_TABLES 0
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
@@ -66,17 +115,28 @@ try {
 	return EXIT_SUCCESS; // ignore failures
 #else
 
-	// nbits=64 requires long double compiler support
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 2>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "lns<64,2>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 3>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "lns<64,3>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 4>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "lns<64,4>", "log");
+#if REGRESSION_LEVEL_1
+	// exhaustive against libm: these layouts fit a double, so log and log10 take libm, and log2 is exact
+	nrOfFailedTestCases += ReportTestResult(VerifyLog< lns<8, 4, uint8_t> >(reportTestCases), "lns<8,4>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2< lns<8, 4, uint8_t> >(reportTestCases), "lns<8,4>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< lns<8, 4, uint8_t> >(reportTestCases), "lns<8,4>", "log10");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog< lns<10, 6, uint16_t> >(reportTestCases), "lns<10,6>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2< lns<12, 7, uint16_t> >(reportTestCases), "lns<12,7>", "log2");
 
+	// past double's range
+	nrOfFailedTestCases += ReportTestResult(VerifyLogarithmsPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "lns<32,8>", "log past double");
+	nrOfFailedTestCases += ReportTestResult(VerifyLogarithmsPastDouble< lns<80, 40, uint32_t> >(reportTestCases), "lns<80,40>", "log past double");
+#endif
 
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<10, 1>(bReportIndividualTestCases), "lns<10,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<12, 1>(bReportIndividualTestCases), "lns<12,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<14, 1>(bReportIndividualTestCases), "lns<14,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<16, 1>(bReportIndividualTestCases), "lns<16,1>", "log");
-	
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 

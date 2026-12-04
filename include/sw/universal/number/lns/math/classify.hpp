@@ -11,7 +11,11 @@ namespace sw { namespace universal {
 // Categorizes floating point value arg into the following categories: zero, subnormal, normal, infinite, NAN, or implementation-defined category.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 int fpclassify(const lns<nbits, rbits, bt, xtra...>& a) {
-	return std::fpclassify(double(a));
+	// from the encoding (#2150): through double, maxpos of lns<32,8> was FP_INFINITE and minpos FP_ZERO.
+	// An lns has no infinity and no subnormals: every other value is normal.
+	if (a.isnan()) return FP_NAN;
+	if (a.iszero()) return FP_ZERO;
+	return FP_NORMAL;
 }
 	
 // Determines if the given logarithmic number number arg has finite value i.e. it is normal, subnormal or zero, but not infinite or NaN.
@@ -41,7 +45,7 @@ inline bool iszero(const lns<nbits, rbits, bt, xtra...>& a) {
 // Determines if the given logarithmic number number arg is normal, i.e. is neither zero, subnormal, infinite, nor NaN.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 inline bool isnormal(const lns<nbits, rbits, bt, xtra...>& a) {
-	return std::isnormal(double(a));
+	return !a.isnan() && !a.iszero();
 }
 
 #ifdef NOW

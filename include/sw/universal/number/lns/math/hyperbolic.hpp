@@ -5,47 +5,41 @@
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// libm when the layout fits a double, efloat past it (lns_math::unary, #2150)
+#include <cmath>
+#include <universal/number/lns/math/evaluate.hpp>
 
 namespace sw { namespace universal {
 
-// value representing an angle expressed in radians
-// One radian is equivalent to 180/PI degrees
-
-// hyperbolic sine of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> sinh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::sinh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::sinh(v); }, [](const lns_math::E& v) { return sinh(v); });
 }
 
-// hyperbolic cosine of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> cosh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::cosh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::cosh(v); }, [](const lns_math::E& v) { return cosh(v); });
 }
 
-// hyperbolic tangent of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> tanh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::tanh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::tanh(v); }, [](const lns_math::E& v) { return tanh(v); });
 }
 
-// hyperbolic cotangent of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> atanh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::atanh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::atanh(v); }, [](const lns_math::E& v) { return atanh(v); });
 }
 
-// hyperbolic cosecant of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> acosh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::acosh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::acosh(v); }, [](const lns_math::E& v) { return acosh(v); });
 }
 
-// hyperbolic secant of an angle of x radians
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> asinh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns<nbits, rbits, bt, xtra...>(std::asinh(double(x)));
+	return lns_math::unary(x, [](double v) { return std::asinh(v); }, [](const lns_math::E& v) { return asinh(v); });
 }
-
 
 }} // namespace sw::universal

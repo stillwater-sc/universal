@@ -21,6 +21,7 @@
 #include <universal/verification/lns_test_suite.hpp>
 #include <universal/verification/test_status.hpp>
 #include <universal/verification/test_reporters.hpp>
+#include <universal/number/lns/lns_addsub_cordic_datapath.hpp>
 
 namespace sw { namespace universal {
 
@@ -315,6 +316,47 @@ namespace sw { namespace universal {
 
 } }  // namespace sw::universal
 
+// x + x == 2x exactly, for every add/sub policy, at rbits 0 and 1 (#2150): 2x is an exact exponent step,
+// log2(1 + 1) = 1, so any policy whose error is under half a unit gets it. CORDICAddSub with its old
+// default iteration count (rbits) ran no iterations at rbits 0 (lns<8,0>: 1 + 1 = 1, 4 + 4 = 4) and too
+// few at rbits 1 (lns<8,1>: 1 + 1 = 2.83), and a 4-log-unit error bound let tolerance checks pass it.
+// Compared encoding for encoding, not with lns_eq_within_alg_tolerance.
+template<typename Lns, typename Policy>
+int VerifyDoubling(bool reportTestCases, const char* name) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	for (uint64_t i = 0; i < (uint64_t(1) << Lns::nbits); ++i) {
+		Lns x;
+		x.setbits(i);
+		if (x.isnan() || x.iszero()) continue;
+		Lns sum(x);
+		Policy::add_assign(sum, x);
+		const Lns twice = x * Lns(2);   // an exact exponent step, saturating at maxpos
+		bool same = true;
+		for (unsigned b = 0; b < Lns::nbits; ++b) same = same && (sum.at(b) == twice.at(b));
+		if (!same) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 5) std::cerr << "FAIL " << name << ' ' << type_tag(x) << ' ' << x << " + itself = " << sum << " != " << twice << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+template<typename Lns>
+int VerifyDoublingAllPolicies(bool reportTestCases) {
+	using namespace sw::universal;
+	int n = 0;
+	n += VerifyDoubling<Lns, DoubleTripAddSub<Lns>>(reportTestCases, "DoubleTrip");
+	n += VerifyDoubling<Lns, DirectEvaluationAddSub<Lns>>(reportTestCases, "DirectEvaluation");
+	n += VerifyDoubling<Lns, LookupAddSub<Lns>>(reportTestCases, "Lookup");
+	n += VerifyDoubling<Lns, PolynomialAddSub<Lns>>(reportTestCases, "Polynomial");
+	n += VerifyDoubling<Lns, ArnoldBaileyAddSub<Lns>>(reportTestCases, "ArnoldBailey");
+	n += VerifyDoubling<Lns, CORDICAddSub<Lns>>(reportTestCases, "CORDIC");
+	n += VerifyDoubling<Lns, ArnoldCotransformationAddSub<Lns>>(reportTestCases, "ArnoldCotransformation");
+	n += VerifyDoubling<Lns, CORDICDatapathAddSub<Lns>>(reportTestCases, "CORDICDatapath");
+	return n;
+}
+
 // Regression testing guards
 #define MANUAL_TESTING 0
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -350,6 +392,10 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyDoublingAllPolicies< lns<8, 0, std::uint8_t> >(reportTestCases), "lns<8,0>", "x + x == 2x, every policy");
+	nrOfFailedTestCases += ReportTestResult(VerifyDoublingAllPolicies< lns<8, 1, std::uint8_t> >(reportTestCases), "lns<8,1>", "x + x == 2x, every policy");
+	nrOfFailedTestCases += ReportTestResult(VerifyDoublingAllPolicies< lns<10, 1, std::uint16_t> >(reportTestCases), "lns<10,1>", "x + x == 2x, every policy");
+
 	using LNS5_2_sat = lns<5, 2, std::uint8_t>;
 	using LNS6_2_sat = lns<6, 2, std::uint8_t>;
 	using LNS8_2_sat = lns<8, 2, std::uint8_t>;

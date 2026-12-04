@@ -36,7 +36,7 @@ int VerifyLog(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::log(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log", a, result, ref);
 		}
@@ -61,7 +61,7 @@ int VerifyLog2(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::log2(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log2", a, result, ref);
 		}
@@ -87,7 +87,7 @@ int VerifyLog10(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::log10(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log10", a, result, ref);
 		}
@@ -116,7 +116,7 @@ int VerifyExp(bool reportTestCases) {
 		// reference lns(std::exp(double(a))) rounds twice and breaks exact ties by noise (#2128).
 		// no reference (undecided or unreachable): counted by the oracle and reported after the loop
 		if (!exact_rounding<TestType>::function('e', a, ref)) continue;
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			// against the exact reference every mismatch counts, also where double underflows;
 			// only two NaNs agree
 			if (result.isnan() && ref.isnan()) {
@@ -160,7 +160,7 @@ int VerifyExp2(bool reportTestCases) {
 		// ties exp2(+-2^-(rbits+1)), z = +-1/2, by the noise in double's log2 (#2128)
 		// no reference (undecided or unreachable): counted by the oracle and reported after the loop
 		if (!exact_rounding<TestType>::function('2', a, ref)) continue;
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			// against the exact reference every mismatch counts, also where double underflows;
 			// only two NaNs agree
 			if (result.isnan() && ref.isnan()) {
@@ -218,7 +218,7 @@ int VerifyPowerFunction(bool reportTestCases, unsigned int maxSamples = 10000) {
 			result = pow(a, b);
 #endif
 			ref = std::pow(da, db);
-			if (result != ref) {
+			if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 				if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 				nrOfFailedTests++;
 				if (reportTestCases)	ReportTwoInputFunctionError("FAIL", "pow", a, b, result, ref);
@@ -251,7 +251,7 @@ int VerifySine(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::sin(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "sin", a, result, ref);
@@ -277,7 +277,7 @@ int VerifyCosine(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::cos(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "cos", a, result, ref);
@@ -303,7 +303,7 @@ int VerifyTangent(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::tan(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "tan", a, result, ref);
@@ -329,7 +329,7 @@ int VerifyAtan(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::atan(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "atan", a, result, ref);
@@ -355,7 +355,7 @@ int VerifyAsin(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::asin(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "asin", a, result, ref);
@@ -381,7 +381,7 @@ int VerifyAcos(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::acos(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "acos", a, result, ref);
@@ -407,7 +407,7 @@ int VerifySinh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::sinh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "sinh", a, result, ref);
@@ -433,7 +433,7 @@ int VerifyCosh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::cosh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "cosh", a, result, ref);
@@ -459,7 +459,7 @@ int VerifyTanh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::tanh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "tanh", a, result, ref);
@@ -485,7 +485,7 @@ int VerifyAtanh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::atanh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "atanh", a, result, ref);
@@ -511,7 +511,7 @@ int VerifyAsinh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::asinh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "asinh", a, result, ref);
@@ -537,7 +537,7 @@ int VerifyAcosh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		ref = std::acosh(da);
-		if (result != ref) {
+		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "acosh", a, result, ref);
@@ -566,7 +566,7 @@ int VerifyHypot(bool reportTestCases) {
 			// generate reference
 			double db = double(b);
 			ref = std::hypot(da, db);
-			if (result != ref) {
+			if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 				if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 				nrOfFailedTests++;
 				if (reportTestCases)	ReportTwoInputFunctionError("FAIL", "hypot", a, b, result, ref);

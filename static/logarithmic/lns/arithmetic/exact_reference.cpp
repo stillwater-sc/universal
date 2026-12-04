@@ -374,6 +374,87 @@ int VerifyWidePathAgainst64(int trials, bool reportTestCases) {
 }  // namespace lns_exact_reference
 }}  // namespace sw::universal
 
+// An independent check in the value domain (#2150). The exact reference (lns_rounding_oracle.hpp) and the
+// implementation share a margin formula, efloat's exp2 and log2, and the log-domain formulation
+// z = ka + 2^rbits log2(1 +- 2^-d), so a defect in that formulation would be invisible to both. This
+// check forms the operands' values 2^(k 2^-rbits) in efloat at 600 bits, adds them, and rounds
+// 2^rbits log2|a + b|: another formula, at a precision far past both, with a crude margin. It skips
+// the rare pair whose z falls within 2^-100 of a tie.
+template<typename Lns>
+int VerifyValueDomain(int trials, bool reportTestCases) {
+	using E = sw::universal::lns_rounding::E;
+	int nrOfFailedTestCases = 0;
+	std::mt19937_64 rng(0x2150u + Lns::nbits);
+	auto valueOf = [](const Lns& x) {
+		E t = sw::universal::lns_rounding::exponentOf(x);
+		t.set_precision(600);
+		E v = exp2(ldexp(t, -static_cast<int>(Lns::rbits)));
+		return x.sign() ? -v : v;
+	};
+	for (int t = 0; t < trials; ++t) {
+		Lns a, b;
+		a.setbits(rng());
+		b.setbits(rng());
+		if (t % 2 == 0) b = a * Lns(1.0 + std::ldexp(1.0, -3 - t % 7));   // close operands: cancellation
+		if (a.isnan() || b.isnan() || a.iszero() || b.iszero()) continue;
+		for (bool subtract : { false, true }) {
+			const Lns c = subtract ? a - b : a + b;
+			const E s = subtract ? valueOf(a) - valueOf(b) : valueOf(a) + valueOf(b);
+			Lns ref;
+			if (s.iszero()) {
+				ref.setzero();
+			}
+			else {
+				E m = abs(s);
+				m.set_precision(600);
+				const E z = ldexp(log2(m), static_cast<int>(Lns::rbits));
+				const E n = floor(z + E(0.5));
+				const E distance = abs(z - n);
+				if (!(distance < E(0.5) - ldexp(E(1.0), -100))) continue;   // too close to a tie to judge here
+				sw::universal::lns_rounding::encode(n, s.sign() < 0, ref);
+			}
+			bool same = true;
+			for (unsigned i = 0; i < Lns::nbits; ++i) same = same && (ref.at(i) == c.at(i));
+			if (!same) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL value domain " << type_tag(a) << ' ' << to_binary(a) << (subtract ? " - " : " + ") << to_binary(b) << " = " << to_binary(c) << " ref " << to_binary(ref) << '\n';
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+// exp2 past 64 bits, in the value domain: log2(exp2(x)) = x, so z = 2^rbits x with x = 2^(k 2^-rbits)
+// evaluated at 600 bits, rounded, and the range rule. The wide layouts' exp and exp2 had no test.
+template<typename Lns>
+int VerifyWideExp2(int trials, bool reportTestCases) {
+	using E = sw::universal::lns_rounding::E;
+	int nrOfFailedTestCases = 0;
+	std::mt19937_64 rng(0x2150u);
+	std::uniform_real_distribution<double> dist(-200.0, 200.0);
+	for (int t = 0; t < trials; ++t) {
+		const Lns x(dist(rng));
+		if (x.iszero()) continue;
+		const Lns c = exp2(x);
+		E k = sw::universal::lns_rounding::exponentOf(x);
+		k.set_precision(600);
+		E v = exp2(ldexp(k, -static_cast<int>(Lns::rbits)));
+		if (x.sign()) v = -v;
+		const E z = ldexp(v, static_cast<int>(Lns::rbits));
+		const E n = floor(z + E(0.5));
+		if (!(abs(z - n) < E(0.5) - ldexp(E(1.0), -100))) continue;
+		Lns ref;
+		sw::universal::lns_rounding::encode(n, false, ref);
+		bool same = true;
+		for (unsigned i = 0; i < Lns::nbits; ++i) same = same && (ref.at(i) == c.at(i));
+		if (!same) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL exp2 " << type_tag(x) << ' ' << double(x) << " = " << to_binary(c) << " ref " << to_binary(ref) << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
@@ -437,6 +518,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomExponentials<lns<16, 8, std::uint16_t>>(2000, reportTestCases), "lns<16,8>", "exp, exp2");
 	nrOfFailedTestCases += ReportTestResult(VerifyExpUnderflowMonotone<lns<16, 8, std::uint16_t>>(reportTestCases), "lns<16,8>", "exp underflow");
 	nrOfFailedTestCases += ReportTestResult(VerifyWidePathAgainst64(2000, reportTestCases), "lns<80,16>", "wide path");
+	nrOfFailedTestCases += ReportTestResult(VerifyValueDomain<lns<16, 10, std::uint16_t>>(3000, reportTestCases), "lns<16,10>", "value domain + -");
+	nrOfFailedTestCases += ReportTestResult(VerifyValueDomain<lns<40, 30, std::uint32_t, Behavior::Wrapping>>(1000, reportTestCases), "lns<40,30,wrap>", "value domain + -");
+	nrOfFailedTestCases += ReportTestResult(VerifyValueDomain<lns<80, 40, std::uint16_t>>(300, reportTestCases), "lns<80,40>", "value domain + -");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExp2<lns<80, 40, std::uint32_t>>(200, reportTestCases), "lns<80,40>", "exp2 past 64 bits");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExp2<lns<72, 20, std::uint8_t, Behavior::Wrapping>>(200, reportTestCases), "lns<72,20,wrap>", "exp2 past 64 bits");
 
 	// the verifiers with their default reference, exact for lns<64,59>
 	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperatorThroughRandoms<lnsWide>(false, RandomsOp::OPCODE_MUL, 1000), "lns<64,59>", "multiplication");

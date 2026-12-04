@@ -37,6 +37,7 @@
 #include <universal/number/lns/lns_addsub_algorithms.hpp>
 
 #include <universal/internal/bit_manipulation.hpp>
+#include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104, #2150)
 
 namespace sw { namespace universal {
 		
@@ -114,8 +115,10 @@ public:
 	static constexpr bt       MSU_NAN = SIGN_BIT_MASK | MSU_ZERO;  // only valid when special bits together is true
 	static constexpr int64_t  maxShift = static_cast<int64_t>(nbits) - static_cast<int64_t>(rbits) - 2;
 	static constexpr unsigned leftShift = (maxShift < 0) ? 0 : maxShift;
-	static constexpr int64_t  min_exponent = (maxShift > 0) ? (-(1ll << leftShift)) : 0;
-	static constexpr int64_t  max_exponent = (maxShift > 0) ? (1ll << leftShift) - 1 : 0;
+	// at leftShift = 63 (lns<65,0>) 2^63 - 1 is INT64_MAX: (1ll << 63) - 1 overflows, which MSVC
+	// rejects in a constant expression (#2150)
+	static constexpr int64_t  min_exponent = (maxShift > 0) ? (leftShift >= 63u ? std::numeric_limits<int64_t>::min() : -(1ll << leftShift)) : 0;
+	static constexpr int64_t  max_exponent = (maxShift > 0) ? (leftShift >= 63u ? std::numeric_limits<int64_t>::max() : (1ll << leftShift) - 1) : 0;
 
 	using BlockBinary = blockbinary<nbits, bt, BinaryNumberType::Signed>; // sign + lns exponent
 	using ExponentBlockBinary = blockbinary<nbits-1, bt, BinaryNumberType::Signed>;  // just the lns exponent
@@ -128,9 +131,10 @@ public:
 		assign(stringRep);
 	}
 
+	// another lns layout: exponent to exponent, rounded once (#2150); it went through double
 	template<unsigned srcnbits, unsigned srcrbits, typename srcbt, auto... srcxtra>
-	constexpr lns(const lns<srcnbits, srcrbits, srcbt, srcxtra...>& rhs) {
-		*this = double(rhs);
+	constexpr lns(const lns<srcnbits, srcrbits, srcbt, srcxtra...>& rhs) : _block{} {
+		lns_rounding::convertLns(rhs, *this);
 	}
 
 	// specific value constructor
@@ -253,6 +257,9 @@ public:
 		}
 		else {
 			lexp += rexp;
+			// a wrapped exponent on kmin, the zero/NaN pattern, gives zero (#2150)
+			constexpr ExponentBlockBinary reserved(SpecificValue::maxneg);
+			if (lexp == reserved) { setzero(); return *this; }
 			_block.assign(lexp);
 		}
 		setsign(negative);
@@ -298,6 +305,8 @@ public:
 		}
 		else {
 			lexp -= rexp;
+			constexpr ExponentBlockBinary reserved(SpecificValue::maxneg);   // as in *=
+			if (lexp == reserved) { setzero(); return *this; }
 			_block.assign(lexp);
 		}
 		setsign(negative);
@@ -306,8 +315,15 @@ public:
 	constexpr lns& operator/=(double rhs) { return operator/=(lns(rhs)); }
 
 	// prefix/postfix operators
+	// ++ is the next value up and -- the next value down, in value order (#2150). The encoding is
+	// sign-magnitude with a two's complement exponent, so a raw ++ on it stepped a negative value
+	// away from zero and walked onto the zero and NaN patterns. A step moves the exponent by one,
+	// passes through zero between minneg and minpos, and stays at maxpos or maxneg (no infinity).
+	// NaN stays NaN.
 	constexpr lns& operator++() {
-		++_block;
+		if (isnan()) return *this;
+		if (iszero()) { minpos(); return *this; }
+		if (sign()) magnitudeDown(); else magnitudeUp();
 		return *this;
 	}
 	constexpr lns operator++(int) {
@@ -316,7 +332,9 @@ public:
 		return tmp;
 	}
 	constexpr lns& operator--() {
-		--_block;
+		if (isnan()) return *this;
+		if (iszero()) { minneg(); return *this; }
+		if (sign()) magnitudeUp(); else magnitudeDown();
 		return *this;
 	}
 	constexpr lns operator--(int) {
@@ -351,7 +369,8 @@ public:
 		else if constexpr (1 < nrBlocks) {
 			for (unsigned i = 0; i < nrBlocks; ++i) {
 				_block.setblock(i, value & storageMask);
-				value >>= bitsInBlock;
+				// a shift by the full width of value is UB: 64-bit blocks past the first get zero (#2150)
+				if constexpr (bitsInBlock < 64u) value >>= bitsInBlock; else value = 0;
 			}
 		}
 		_block.setblock(MSU, static_cast<bt>(_block[MSU] & MSU_MASK)); // enforce precondition for fast comparison by properly nulling bits that are outside of nbits
@@ -369,6 +388,7 @@ public:
 	constexpr lns& minpos() noexcept {
 		// minimum positive value has this bit pattern: 0-100-00...01, that is, sign = 0, integer = 10..00, fraction = 00..01
 		clear();
+		if constexpr (nbits == 2) return *this;   // lns<2,0>: the exponent bit is the msb, so minpos is 1 (#2150)
 		setbit(nbits - 2, true);    // msb  = 1
 		setbit(0, true);            // lsb  = 1
 		return *this;
@@ -383,6 +403,7 @@ public:
 		// minimum negative value has this bit pattern: 1-100-00...01, that is, sign = 1, integer = 10..00, fraction = 00..01
 		clear();
 		setbit(nbits - 1ull, true); // sign = 1
+		if constexpr (nbits == 2) return *this;   // lns<2,0>: minneg is -1, as minpos (#2150)
 		setbit(nbits - 2, true);    // msb  = 1
 		setbit(0, true);            // lsb  = 1
 		return *this;
@@ -512,9 +533,12 @@ public:
 #pragma GCC diagnostic pop
 #endif
 
-	explicit constexpr operator int()       const noexcept { return to_signed<int>(); }
-	explicit constexpr operator long()      const noexcept { return to_signed<long>(); }
-	explicit constexpr operator long long() const noexcept { return to_signed<long long>(); }
+	explicit constexpr operator int()       const noexcept { return to_integer<int>(); }
+	explicit constexpr operator long()      const noexcept { return to_integer<long>(); }
+	explicit constexpr operator long long() const noexcept { return to_integer<long long>(); }
+	explicit constexpr operator unsigned int()       const noexcept { return to_integer<unsigned int>(); }
+	explicit constexpr operator unsigned long()      const noexcept { return to_integer<unsigned long>(); }
+	explicit constexpr operator unsigned long long() const noexcept { return to_integer<unsigned long long>(); }
 	explicit constexpr operator float()     const noexcept { return to_ieee754<float>(); }
 	explicit constexpr operator double()    const noexcept { return to_ieee754<double>(); }
 	
@@ -553,6 +577,27 @@ public:
 
 protected:
 
+	// the next larger magnitude: the exponent up by one, maxpos's exponent stays
+	constexpr void magnitudeUp() noexcept {
+		const bool s = sign();
+		ExponentBlockBinary e(_block);
+		constexpr ExponentBlockBinary top(SpecificValue::maxpos);
+		if (e == top) return;
+		++e;
+		_block.assign(e);
+		setsign(s);
+	}
+	// the next smaller magnitude: the exponent down by one, minpos's goes to zero
+	constexpr void magnitudeDown() noexcept {
+		const bool s = sign();
+		ExponentBlockBinary e(_block);
+		--e;
+		constexpr ExponentBlockBinary reserved(SpecificValue::maxneg);
+		if (e == reserved) { setzero(); return; }
+		_block.assign(e);
+		setsign(s);
+	}
+
 	/// <summary>
 	/// 1's complement of the encoding. Used internally to create specific bit patterns
 	/// </summary>
@@ -581,56 +626,28 @@ protected:
 	//////////////////////////////////////////////////////
 	/// convertion routines from native types
 
+	// an integer past 2^53 goes through efloat exactly; through double it lost its low bits
 	template<typename SignedInt>
 	CONSTEXPRESSION lns& convert_signed(SignedInt v) noexcept {
-		return convert_ieee754(double(v));
+		constexpr long long exactInDouble = 1ll << 53;
+		if (v > -exactInDouble && v < exactInDouble) return convert_ieee754(double(v));
+		lns_rounding::encodeValue(lns_rounding::E(static_cast<long long>(v)), *this);
+		return *this;
 	}
 	template<typename UnsignedInt>
 	CONSTEXPRESSION lns& convert_unsigned(UnsignedInt v) noexcept {
-		return convert_ieee754(double(v));
+		constexpr unsigned long long exactInDouble = 1ull << 53;
+		if (v == 0 || v < exactInDouble) return convert_ieee754(double(v));
+		lns_rounding::encodeValue(lns_rounding::E(static_cast<unsigned long long>(v)), *this);
+		return *this;
 	}
-#if LONG_DOUBLE_SUPPORT
-	// The log2 of a long double as the exponent of an lns wider than 63 bits, from every bit of its
-	// significand: the 64 extractFields() gives end in a round-to-odd sticky on IEEE binary128 and
-	// double-double (#1517). The exponent is a two's complement fixed-point number with rbits
-	// fraction bits: bit j of the significand, the leading one j = 0, lands at position
-	// scale + rbits - j; positions from nbits - 1 up wrap away, below 0 the first is the guard bit and
-	// the rest sticky. Rounded to nearest even on the magnitude, then negated.
-	static ExponentBlockBinary log_exponent_from_long_double(long double logv) {
-		ExponentBlockBinary e;
-		e.clear();
-		long_double_significand sig(logv);
-		int  position = sig.scale() + static_cast<int>(rbits);
-		bool lsb = false, guard = false, sticky = false;
-		while (!sig.empty() && position >= -1) {
-			const uint64_t word = sig.next();
-			for (int k = 63; k >= 0; --k, --position) {
-				if (((word >> k) & 1ull) == 0) continue;
-				if (position >= static_cast<int>(nbits - 1u)) continue;  // wraps away
-				if (position >= 0) {
-					e.setbit(static_cast<unsigned>(position));
-					if (position == 0) lsb = true;
-				}
-				else if (position == -1) {
-					guard = true;
-				}
-				else {
-					sticky = true;
-				}
-			}
-		}
-		if (!sig.empty()) sticky = true;
-		if (guard && (sticky || lsb)) {
-			ExponentBlockBinary ulp;
-			ulp.clear();
-			ulp.setbit(0);
-			e += ulp;
-		}
-		if (sig.negative()) e.twosComplement();
-		return e;
-	}
-#endif
-
+	// A native value converts to the lns whose exponent is z = 2^rbits * log2|v| rounded to the
+	// nearest integer once, ties to even, then the Behavior's range rule (lns_rounding::encodeValue,
+	// #2150). The conversion used to round the double log2(v) a second time (float input disagreed
+	// with double(f) input for 3% of lns<24,16> values and every lns<64,50> one), dropped the sign of
+	// a negative exponent past 64 bits (lns<80,40>(0.5) was inf), applied no range rule under
+	// Wrapping (a finite value could land on the zero/NaN pattern), and built a wider lns for the
+	// saturating range check, which made lns<70,63> unconstructible from any native value.
 	template<typename Real>
 	CONSTEXPRESSION lns& convert_ieee754(Real v) noexcept {
 		if constexpr (bCollectLnsEventStatistics) ++lnsStats.conversionEvents;
@@ -659,168 +676,80 @@ protected:
 			setzero();
 			return *this;
 		}
-
-		// check if the value is in the representable range
-		// NOTE: this is required to protect the rounding code below, which only works for values between [minpos, maxpos]
-		// TODO: this is all incredibly slow as we are creating special values and converting them to Real to compare
-		if constexpr (behavior == Behavior::Saturating) {
-			constexpr lns maxpos(SpecificValue::maxpos);
-			constexpr lns maxneg(SpecificValue::maxneg);
-			Real absoluteValue = (v < Real(0)) ? -v : v;  // constexpr-safe
-			//std::cout << "maxpos : " << to_binary(maxpos) << " : " << maxpos << '\n';
-			if (v > 0 && v >= Real(maxpos)) {
-				return *this = maxpos;
-			}
-			if (v < 0 && v <= Real(maxneg)) {
-				return *this = maxneg;
-			}
-			constexpr lns minpos(SpecificValue::minpos);
-			constexpr lns<nbits + 1, rbits + 1, bt, xtra...> halfMinpos(SpecificValue::minpos); // in log space
-			//std::cout << "minpos     : " << minpos << '\n';
-			//std::cout << "halfMinpos : " << halfMinpos << '\n';
-			if (absoluteValue <= Real(halfMinpos)) {
-				setzero();
-				return *this;
-			}
-			else if (absoluteValue <= Real(minpos)) {
-				return *this = (v > 0 ? minpos : -minpos);
-			}
-		}
-
-		bool negative = (v < Real(0.0f));
-		v = (negative ? -v : v);
-		// Use sw::math::constexpr_math::log2 (not std::log2 which isn't
-		// constexpr until C++26) so this whole conversion is evaluable at
-		// compile time. cm::log2 has matching ~1 ulp accuracy vs std::log2.
-		// cm only has float/double overloads; for long double:
-		//   - At compile time, we route through double. Constexpr literal
-		//     long-double inputs in user code are bounded to values the
-		//     literal grammar can actually represent, almost always within
-		//     the double range, so the routing-through-double is safe.
-		//   - At runtime, we use std::log2 directly to preserve long-double
-		//     range -- on x86 long double has max exponent ~16383 vs
-		//     double's ~1024, so casting to double would silently overflow
-		//     finite long-double values in [1.8e308, 1e4932] to +inf.
-		Real logv;
 		if constexpr (std::is_same_v<Real, float> || std::is_same_v<Real, double>) {
-			logv = sw::math::constexpr_math::log2(v);
-		} else {
-			if (std::is_constant_evaluated()) {
-				logv = static_cast<Real>(sw::math::constexpr_math::log2(static_cast<double>(v)));
-			} else {
-				logv = std::log2(v);
-			}
-		}
-		if (logv == 0.0) {
-			_block.clear();
-			_block.setbit(nbits - 1, negative);
-			return *this;
-		}
-
-#if LONG_DOUBLE_SUPPORT
-		if constexpr (std::is_same_v<Real, long double> && (nbits - 1u) > 62u) {
-			if (!std::is_constant_evaluated()) {
-				_block = log_exponent_from_long_double(logv);
-				setsign(negative);
-				return *this;
-			}
-		}
-#endif
-		ExponentBlockBinary lnsExponent{ 0 };
-
-		extractFields(logv, s, unbiasedExponent, rawFraction, bits); // use native conversion
-		if (unbiasedExponent > 0) rawFraction |= (1ull << ieee754_parameter<Real>::fbits);
-		int radixPoint = ieee754_parameter<Real>::fbits - (static_cast<int>(unbiasedExponent) - ieee754_parameter<Real>::bias);
-
-		// our fixed-point has its radixPoint at rbits
-		int shiftRight = radixPoint - int(rbits);
-		if (shiftRight > 0) {
-			if (shiftRight > 63) {
-				// this shift degree would be undefined behavior, but the intended transformation is that we have no bits
-				rawFraction = 0;
-			}
-			else {
-				// we need to round the raw bits
-				// collect guard, round, and sticky bits
-				// this same logic will work for the case where 
-				// we only have a guard bit and no round and/or sticky bits
-				// because the mask logic will make round and sticky both 0
-				// so no need to special case it
-				uint64_t mask = (1ull << (shiftRight - 1));
-				bool guard = (mask & rawFraction);
-				mask >>= 1;
-				bool round = (mask & rawFraction);
-				if (shiftRight > 1) {
-					mask = (0xFFFF'FFFF'FFFF'FFFFull << (shiftRight - 2));
-					mask = ~mask;
-				}
-				else {
-					mask = 0;
-				}
-				bool sticky = (mask & rawFraction);
-
-				rawFraction >>= shiftRight;  // shift out the bits we are rounding away
-				bool lsb = (rawFraction & 0x1ul);
-				//  ... lsb | guard  round sticky   round
-				//       x     0       x     x       down
-				//       0     1       0     0       down  round to even
-				//       1     1       0     0        up   round to even
-				//       x     1       0     1        up
-				//       x     1       1     0        up
-				//       x     1       1     1        up
-				if (guard) {
-					if (lsb && (!round && !sticky)) ++rawFraction; // round to even
-					if (round || sticky) ++rawFraction;
-				}
-				rawFraction = (s ? (~rawFraction + 1) : rawFraction); // if negative, map to two's complement
-			}
-			lnsExponent.setbits(rawFraction);
+			lns_rounding::encodeDouble(static_cast<double>(v), *this);   // a float is exact as a double
 		}
 		else {
-			int shiftLeft = -shiftRight;
-			if (shiftLeft < (64 - ieee754_parameter<Real>::fbits)) {  // what is the distance between the MSB and 64?
-				// no need to round, just shift the bits in place
-				rawFraction <<= shiftLeft;
-				rawFraction = (s ? (~rawFraction + 1) : rawFraction); // if negative, map to two's complement
-				lnsExponent.setbits(rawFraction);
+			// long double: exact in efloat at run time; at compile time efloat's long double constructor
+			// is not available, and a long double that is a double goes through the double path
+			// a value past binary64's range goes to efloat before any narrowing: the cast would overflow,
+			// which traps when overflow traps are enabled
+			const Real a = (v < Real(0)) ? -v : v;
+			const bool inDoubleRange = (a <= static_cast<Real>(std::numeric_limits<double>::max())) && (a >= static_cast<Real>(std::numeric_limits<double>::min()));
+			if (std::is_constant_evaluated()) {
+				lns_rounding::encodeDouble(static_cast<double>(v), *this);
+			}
+			else if (inDoubleRange && static_cast<Real>(static_cast<double>(v)) == v) {
+				lns_rounding::encodeDouble(static_cast<double>(v), *this);
 			}
 			else {
-				// we need to project the bits we have on the fixpnt
-				for (unsigned i = 0; i < ieee754_parameter<Real>::fbits + 1; ++i) {
-					if (rawFraction & 0x01) {
-						lnsExponent.setbit(i + static_cast<unsigned>(shiftLeft));
-					}
-					rawFraction >>= 1;
-				}
-				if (s) lnsExponent.twosComplement();
+				lns_rounding::encodeValue(lns_rounding::E(v), *this);
 			}
 		}
-
-		_block = lnsExponent;
-		setsign(negative);
-
 		return *this;
 	}
 
 	//////////////////////////////////////////////////////
 	/// convertion routines to native types
 
+	// Integer casts follow the library's integer-cast rule (shared/integer_cast.hpp, #2104, USER
+	// decision on #2150): truncate toward zero, exactly at any width; a value past the range
+	// saturates to +/-max() (unsigned: [0, max() - 1]); NaN gives the integer NaR, min() for a
+	// signed type and max() for an unsigned one. They went through double: NaN and out-of-range
+	// values were undefined behaviour, and wide values lost their low bits.
+	template<typename Integer>
+	constexpr Integer to_integer() const noexcept {
+		static_assert(std::is_integral_v<Integer> && sizeof(Integer) <= 8, "to_integer: an integer type of at most 64 bits");
+		if (isnan()) return integer_nar<Integer>();
+		if (iszero()) return Integer(0);
+		const bool negative = sign();
+		const bool belowOne = at(nbits - 2u);   // a negative exponent: |x| < 1
+		if (belowOne) return Integer(0);
+		constexpr int digits = std::numeric_limits<Integer>::digits;   // magnitude bits
+		// |x| >= 2^digits, past every value of the type: the exponent's integer part reaches digits
+		if (lns_rounding::log2AtLeast(*this, digits)) return integer_saturate<Integer>(negative);
+		const uint64_t magnitude = lns_rounding::toUint64(lns_rounding::integerPart(*this, false).n);
+		return integer_from_magnitude<Integer>(negative, false, magnitude);
+	}
 	template<typename SignedInt>
-	typename std::enable_if< std::is_integral<SignedInt>::value&& std::is_signed<SignedInt>::value, SignedInt>::type
-		to_signed() const {
-		return SignedInt(to_ieee754<double>());
-	}
+	constexpr SignedInt to_signed() const noexcept { return to_integer<SignedInt>(); }
 	template<typename UnsignedInt>
-	typename std::enable_if< std::is_integral<UnsignedInt>::value&& std::is_unsigned<UnsignedInt>::value, UnsignedInt>::type
-		to_unsigned() const {
-		return UnsignedInt(to_ieee754<double>());
-	}
+	constexpr UnsignedInt to_unsigned() const noexcept { return to_integer<UnsignedInt>(); }
 	template<typename TargetFloat>
-	CONSTEXPRESSION TargetFloat to_ieee754() const noexcept {   // TODO: don't use bit math, use proper limb math to speed this up
+	CONSTEXPRESSION TargetFloat to_ieee754() const noexcept {
 		// special case handling
 		if (isnan()) return TargetFloat(NAN);
 		if (iszero()) return TargetFloat(0.0f);
 		bool negative = sign(); // cache for later decision
+		// an exponent that fits an int64 (every layout up to 64 bits): k * 2^-rbits is exact in one
+		// operation, instead of a bit-by-bit sum (#2150). A float result is evaluated in double.
+		{
+			int64_t k = 0;
+			if (lns_rounding::exponentInt64(*this, k)) {
+				using Acc = std::conditional_t<std::is_same_v<TargetFloat, float>, double, TargetFloat>;
+				const Acc e = static_cast<Acc>(k) / static_cast<Acc>(1ull << rbits);
+				Acc v{};
+				if constexpr (std::is_same_v<Acc, double>) {
+					v = sw::math::constexpr_math::exp2(e);
+				}
+				else {
+					if (std::is_constant_evaluated()) v = static_cast<Acc>(sw::math::constexpr_math::exp2(static_cast<double>(e)));
+					else v = std::exp2(e);
+				}
+				const TargetFloat r = static_cast<TargetFloat>(v);
+				return negative ? -r : r;
+			}
+		}
 		// pick up the absolute value of the minimum normal and subnormal exponents 
 		constexpr unsigned minNormalExponent = static_cast<unsigned>(-ieee754_parameter<TargetFloat > ::minNormalExp);
 		constexpr unsigned minSubnormalExponent = static_cast<unsigned>(-ieee754_parameter<TargetFloat>::minSubnormalExp);
@@ -929,8 +858,9 @@ private:
 	friend constexpr bool operator!=(const lns& lhs, double rhs) { return !operator==(lhs, rhs); }
 	friend constexpr bool operator< (const lns& lhs, double rhs) { return lhs < lns(rhs); }
 	friend constexpr bool operator> (const lns& lhs, double rhs) { return  operator< (rhs, lhs); }
-	friend constexpr bool operator<=(const lns& lhs, double rhs) { return !operator> (lhs, rhs); }
-	friend constexpr bool operator>=(const lns& lhs, double rhs) { return !operator< (lhs, rhs); }
+	// through the lns overloads, which return false for a NaN: !(lhs > NaN) was true (#2150)
+	friend constexpr bool operator<=(const lns& lhs, double rhs) { return lhs <= lns(rhs); }
+	friend constexpr bool operator>=(const lns& lhs, double rhs) { return lhs >= lns(rhs); }
 
 	// lns - lns binary arithmetic operators
 
@@ -1002,31 +932,101 @@ private:
 	}
 };
 
-// return the Unit in the Last Position
+// return the Unit in the Last Position: the gap from |a| to the next larger magnitude, or to the next
+// smaller one at maxpos, positive either way (#2150: ulp(maxpos) was negative)
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 inline lns<nbits, rbits, bt, xtra...> ulp(const lns<nbits, rbits, bt, xtra...>& a) {
-	lns<nbits, rbits, bt, xtra...> b(a);
-	return ++b - a;
+	using Lns = lns<nbits, rbits, bt, xtra...>;
+	if (a.isnan()) return a;
+	Lns m(a);
+	m.setsign(false);
+	if (m.iszero()) return Lns(SpecificValue::minpos);
+	Lns next(m);
+	++next;
+	if (next == m) {   // maxpos
+		--next;
+		return m - next;
+	}
+	return next - m;
 }
 
 // standard library functions for floating point
 
 /// Magnitude of a scientific notation value (equivalent to turning the sign bit off).
+/// The NaN pattern carries the sign bit: clearing it gave zero (#2150)
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 constexpr lns<nbits, rbits, bt, xtra...> abs(const lns<nbits, rbits, bt, xtra...>& v) {
+	if (v.isnan()) return v;
 	lns<nbits, rbits, bt, xtra...> magnitude(v);
 	magnitude.setsign(false);
 	return magnitude;
 }
-// ToDo constexpt frexp
+
+// frexp and ldexp work on the exponent field, exactly (#2150): ldexp is an exponent add, frexp an
+// exponent split. They went through double, which lost every value past its range
+// (ldexp(2^2000, -1500) on lns<32,8> gave maxpos, frexp(2^2000) gave (inf, 0)).
+
+// x = m 2^exp with |m| in [1/2, 1): exp = floor(log2|x|) + 1, m's exponent k - exp 2^rbits in [-2^rbits, 0).
+// exp saturates to the int range for layouts whose binary exponent passes it. A layout whose smallest
+// value is 1/2 or more (nbits - rbits <= 2: lns<5,3>, lns<8,7>) cannot hold every m in [1/2, 1): m is
+// clamped to the smallest value of the layout, and ldexp(m, exp) is then above x.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> frexp(const lns<nbits, rbits, bt, xtra...>& x, int* exp) {
-	return lns<nbits, rbits, bt, xtra...>(std::frexp(double(x), exp));
+	using Lns = lns<nbits, rbits, bt, xtra...>;
+	using lns_rounding::E;
+	*exp = 0;
+	if (x.isnan() || x.iszero()) return x;
+	const bool negative = x.sign();
+	constexpr int64_t intMax = std::numeric_limits<int>::max(), intMin = std::numeric_limits<int>::min();
+	constexpr unsigned ebits = nbits - 1u;
+	Lns m;
+	int64_t k = 0;
+	if constexpr (rbits <= 61u) {
+		if (lns_rounding::exponentInt64(x, k)) {
+			const int64_t q = k >> rbits;                  // floor(log2|x|); + 1 below, clamped first
+			const int64_t e = (q >= intMax) ? intMax : q + 1;
+			int64_t km = static_cast<int64_t>(static_cast<uint64_t>(k) & ((uint64_t(1) << rbits) - 1u)) - (int64_t(1) << rbits);
+			// m below the field's smallest exponent kmin + 1 (1/2 is the zero pattern when the field has
+			// no integer bit beyond it, and fraction-only layouts such as lns<8,7> start above 1/2): the
+			// smallest representable m, which is in [1/2, 1)
+			if constexpr (ebits - 1u <= 62u) {   // a wider field holds every km >= -2^rbits
+				constexpr int64_t kminPlusOne = -(int64_t(1) << (ebits - 1u)) + 1;
+				if (km < kminPlusOne) km = kminPlusOne;
+			}
+			lns_rounding::encodeInt(km, negative, m);
+			*exp = static_cast<int>(e > intMax ? intMax : (e < intMin ? intMin : e));
+			return m;
+		}
+	}
+	const E one_r = ldexp(E(1.0), static_cast<int>(rbits));
+	const E kE = lns_rounding::exponentOf(x);
+	const E e = floor(kE / one_r) + E(1.0);
+	E km = kE - e * one_r;
+	const E kminPlusOne = E(1.0) - ldexp(E(1.0), static_cast<int>(ebits) - 1);
+	if (km < kminPlusOne) km = kminPlusOne;   // as above
+	lns_rounding::encode(km, negative, m);
+	const double ed = double(e);
+	*exp = (ed > double(intMax)) ? int(intMax) : ((ed < double(intMin)) ? int(intMin) : static_cast<int>(ed));
+	return m;
 }
-// ToDo constexpr ldexp
+
+// x 2^exp: the exponent field plus exp 2^rbits, then the Behavior's range rule
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> ldexp(const lns<nbits, rbits, bt, xtra...>& x, int exp) {
-		return lns<nbits, rbits, bt, xtra...>(std::ldexp(double(x), exp));
+	using Lns = lns<nbits, rbits, bt, xtra...>;
+	using lns_rounding::E;
+	if (x.isnan() || x.iszero() || exp == 0) return x;
+	const bool negative = x.sign();
+	Lns r;
+	int64_t k = 0;
+	if constexpr (rbits <= 30u) {
+		if (lns_rounding::exponentInt64(x, k) && k > -(int64_t(1) << 61) && k < (int64_t(1) << 61)) {
+			lns_rounding::encodeInt(k + static_cast<int64_t>(exp) * (int64_t(1) << rbits), negative, r);
+			return r;
+		}
+	}
+	lns_rounding::encode(lns_rounding::exponentOf(x) + ldexp(E(static_cast<long long>(exp)), static_cast<int>(rbits)), negative, r);
+	return r;
 }
 
 }} // namespace sw::universal

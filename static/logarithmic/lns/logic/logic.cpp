@@ -46,7 +46,7 @@ int VerifyZeroEncodings(bool reportTestCases) {
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<10, 4, std::uint8_t > >(reportTestCases), "lns<10, 4,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<18, 8, std::uint16_t> >(reportTestCases), "lns<18, 8,uint16_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<34, 16, std::uint32_t> >(reportTestCases), "lns<34,16,uint32_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);   // setbits no longer shifts by 64 (#2150)
 
 	// double block configurations with special bits split between MSU and MSU - 1
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns< 9, 4, std::uint8_t > >(reportTestCases), "lns< 9, 4,uint8_t>", test_tag);
@@ -58,7 +58,7 @@ int VerifyZeroEncodings(bool reportTestCases) {
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<26, 13, std::uint8_t > >(reportTestCases), "lns<26,13,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<50, 25, std::uint16_t> >(reportTestCases), "lns<50,25,uint16_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<98, 60, std::uint32_t> >(reportTestCases), "lns<98,60,uint32_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);   // setbits no longer shifts by 64 (#2150)
 
 	// triple block configurations with special bits split between MSU and MSU - 1
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<25, 13, std::uint8_t > >(reportTestCases), "lns<25,13,uint8_t>", test_tag);
@@ -104,7 +104,7 @@ int VerifyNaNEncodings(bool reportTestCases) {
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<10, 4, std::uint8_t > >(reportTestCases), "lns<10, 4,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<18, 8, std::uint16_t> >(reportTestCases), "lns<18, 8,uint16_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<34, 16, std::uint32_t> >(reportTestCases), "lns<34,16,uint32_t>", test_tag);
-	//	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
 
 		// double block configurations with special bits split between MSU and MSU - 1
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns< 9, 4, std::uint8_t > >(reportTestCases), "lns< 9, 4,uint8_t>", test_tag);
@@ -116,7 +116,7 @@ int VerifyNaNEncodings(bool reportTestCases) {
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<26,13, std::uint8_t > >(reportTestCases), "lns<26,13,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<50,25, std::uint16_t> >(reportTestCases), "lns<50,25,uint16_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<98,60, std::uint32_t> >(reportTestCases), "lns<98,60,uint32_t>", test_tag);
-	//	nrOfFailedTestCases += ReportTestResult(VerifyZeroEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", test_tag);
 
 		// triple block configurations with special bits split between MSU and MSU - 1
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNEncoding< lns<25,13, std::uint8_t > >(reportTestCases), "lns<25,13,uint8_t>", test_tag);
@@ -128,6 +128,36 @@ int VerifyNaNEncodings(bool reportTestCases) {
 }
 
 } }  // namespace sw::universal
+
+// comparisons with a double: a NaN on either side makes every comparison false but != (#2150: lns <= NaN
+// and lns >= NaN were true), and a finite double compares as the lns it converts to
+template<typename Lns>
+int VerifyLiteralComparisons(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	Lns lnan;
+	lnan.setnan();
+	for (double v : { 0.0, 1.0, -1.0, 0.5, 3.0, -1.0e-3 }) {
+		const Lns a(v);
+		if ((a == nan) || !(a != nan) || (a < nan) || (a > nan) || (a <= nan) || (a >= nan)) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << type_tag(a) << ' ' << v << " against a NaN double\n";
+		}
+		if ((lnan == v) || (lnan < v) || (lnan > v) || (lnan <= v) || (lnan >= v)) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << type_tag(a) << " NaN against " << v << '\n';
+		}
+		for (double w : { 0.0, 1.0, -1.0, 0.5, 3.0, -1.0e-3 }) {
+			const Lns b(w);
+			if ((a == w) != (a == b) || (a < w) != (a < b) || (a > w) != (a > b) || (a <= w) != (a <= b) || (a >= w) != (a >= b)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cerr << "FAIL " << type_tag(a) << ' ' << v << " against the double " << w << '\n';
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
@@ -191,6 +221,16 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += VerifyZeroEncodings(reportTestCases);
 	nrOfFailedTestCases += VerifyNaNEncodings(reportTestCases);
+
+	// more layouts than lns<7,4>: two limbs, special bits split across limbs, and literals with NaN
+	using L10_4 = lns<10, 4, std::uint8_t>;
+	using L9_4 = lns<9, 4, std::uint8_t>;
+	nrOfFailedTestCases += ReportTestResult(VerifyLogicLessThan< L10_4 >(reportTestCases), type_tag(L10_4()), "<");
+	nrOfFailedTestCases += ReportTestResult(VerifyLogicLessOrEqualThan< L9_4 >(reportTestCases), type_tag(L9_4()), "<=");
+	nrOfFailedTestCases += ReportTestResult(VerifyLogicGreaterOrEqualThan< L9_4 >(reportTestCases), type_tag(L9_4()), ">=");
+	nrOfFailedTestCases += ReportTestResult(VerifyLiteralComparisons< lns<16, 8, std::uint16_t> >(reportTestCases), "lns<16,8>", "literal");
+	nrOfFailedTestCases += ReportTestResult(VerifyLiteralComparisons< lns<32, 8, std::uint32_t> >(reportTestCases), "lns<32,8>", "literal");
+	nrOfFailedTestCases += ReportTestResult(VerifyLiteralComparisons< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", "literal");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyLogicEqual< SaturatingLns >(reportTestCases), typetag, "==");
 	nrOfFailedTestCases += ReportTestResult(VerifyLogicNotEqual< SaturatingLns >(reportTestCases), typetag, "!=");

@@ -38,7 +38,7 @@
    to 64 bits (z can be far outside int64: 1 - (1 - 2^-59) at lns<64,59> has z ~ -3.4e19).
    Saturating: k >= kmax gives maxpos (magnitude), k <= kmin gives zero. Wrapping: k is reduced
    modulo 2^(nbits-1) into the exponent field and the sign bit is set as it is, as lns's own
-   operators do. A NaN operand gives NaN, so does x / 0 and the square root of a negative value.
+   operators do, except that a reduced k equal to kmin, the zero/NaN pattern, gives zero (#2150). A NaN operand gives NaN, so does x / 0 and the square root of a negative value.
    A wrapping exponential whose z has too many integer bits to reduce at the cap has no
    reference: it is counted (unreferenced()) and reported, like an undecided result.
 
@@ -95,6 +95,12 @@ void encode(int64_t k, bool negative, Lns& ref) {
 	}
 	ref.clear();
 	const uint64_t bits = static_cast<uint64_t>(k);   // two's complement, reduced modulo 2^ebits below
+	if constexpr (Lns::behavior != Behavior::Saturating) {
+		// the reduced k is kmin, whose pattern is zero, or NaN with the sign: zero (#2150)
+		bool reserved = ((bits >> (ebits - 1u)) & 1u) != 0;
+		for (unsigned i = 0; reserved && i + 1u < ebits; ++i) reserved = ((bits >> i) & 1u) == 0;
+		if (reserved) { ref.setzero(); return; }
+	}
 	for (unsigned i = 0; i < ebits; ++i) ref.setbit(i, ((bits >> i) & 1u) != 0);
 	ref.setbit(Lns::nbits - 1u, negative);
 }

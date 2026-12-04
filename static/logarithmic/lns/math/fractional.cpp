@@ -190,8 +190,55 @@ Real test_frac(Real x) {
 	return frac(x);
 }
 
+// frexp and ldexp work on the exponent field, exactly (#2150): through double, ldexp(2^2000, -1500) on
+// lns<32,8> was maxpos and frexp(2^2000) was (inf, 0)
+template<typename Lns>
+int VerifyFrexpLdexpPastDouble(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto fail = [&](const char* what) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(Lns()) << ' ' << what << '\n'; };
+	const Lns one(1), half(0.5);
+	const Lns big = ldexp(one, 2000);
+	if (!(ldexp(big, -1500) == ldexp(one, 500))) fail("ldexp(2^2000, -1500) == 2^500");
+	if (!(ldexp(ldexp(one, -2000), 2000) == one)) fail("ldexp(2^-2000, 2000) == 1");
+	int e = 0;
+	const Lns m = frexp(big, &e);
+	if (!(m == half) || e != 2001) fail("frexp(2^2000) == (1/2, 2001)");
+	const Lns x = Lns(-3.0) * big;
+	const Lns mx = frexp(x, &e);
+	if (!(mx < -half * one) || !(mx >= -one) || e != 2002 || !(ldexp(mx, e) == x)) fail("frexp(-3 2^2000) in (-1, -1/2], round trip");
+	// at the extremes: frexp then ldexp is the identity while the binary exponent fits an int
+	for (const Lns& v : { Lns(SpecificValue::maxpos), Lns(SpecificValue::minpos), Lns(SpecificValue::maxneg), Lns(SpecificValue::minneg) }) {
+		const Lns f = frexp(v, &e);
+		if constexpr (Lns::max_exponent < (1ll << 30)) {
+			if (!(ldexp(f, e) == v)) fail("frexp/ldexp round trip at an extreme");
+		}
+		if (!(abs(f) >= half && abs(f) < one)) fail("frexp fraction in [1/2, 1)");
+	}
+	{
+		// lns<65,0>: the exponent of maxpos is INT64_MAX, and frexp added 1 to it before clamping
+		using L65 = lns<65, 0, std::uint64_t>;
+		const L65 m = frexp(L65(SpecificValue::maxpos), &e);
+		if (e != std::numeric_limits<int>::max() || m.isnan()) fail("frexp(lns<65,0> maxpos) clamps the exponent");
+	}
+	{
+		// a fraction-only layout: lns<8,7>'s smallest value is above 1/2, and frexp(1) wrapped its mantissa
+		// exponent -128 to 0, a mantissa of 1 (Wrapping) or zero (Saturating)
+		using F = lns<8, 7, std::uint8_t, Behavior::Wrapping>;
+		using FS = lns<8, 7, std::uint8_t>;
+		const F f = frexp(F(1), &e);
+		const FS fs = frexp(FS(1), &e);
+		// compared in double: 1/2 is past these layouts' range (F(0.5) wraps to 1)
+		if (!(double(f) >= 0.5) || !(double(f) < 1.0) || !(double(fs) >= 0.5) || !(double(fs) < 1.0)) fail("frexp of a fraction-only layout keeps the mantissa in [1/2, 1)");
+	}
+	// ldexp saturates past the range
+	if (!(ldexp(Lns(SpecificValue::maxpos), 1) == Lns(SpecificValue::maxpos))) fail("ldexp(maxpos, 1) saturates");
+	if (!ldexp(Lns(SpecificValue::minpos), -1).iszero()) fail("ldexp(minpos, -1) is zero");
+	return nrOfFailedTestCases;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -212,7 +259,7 @@ try {
 
 	std::string test_suite  = "lns<> mathlib fractional validation";
 	std::string test_tag    = "fractional";
-	bool reportTestCases    = true;
+	bool reportTestCases    = false;
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
@@ -436,6 +483,10 @@ try {
 
 		nrOfFailedTestCases += ReportTestResult(VerifyLnsFractionExponent < LNS8_4 >(reportTestCases), type_tag(LNS8_4()), "frexp/ldexp");
 		nrOfFailedTestCases += ReportTestResult(VerifyLnsFmod < LNS8_4 >(reportTestCases), type_tag(LNS8_4()), "fmod");
+		using LNS10_3 = lns<10, 3, std::uint16_t>;
+		nrOfFailedTestCases += ReportTestResult(VerifyLnsFractionExponent < LNS10_3 >(reportTestCases), type_tag(LNS10_3()), "frexp/ldexp");
+		nrOfFailedTestCases += ReportTestResult(VerifyFrexpLdexpPastDouble< lns<32, 8, std::uint32_t> >(reportTestCases), "lns<32,8>", "frexp/ldexp past double");
+		nrOfFailedTestCases += ReportTestResult(VerifyFrexpLdexpPastDouble< lns<80, 40, std::uint16_t> >(reportTestCases), "lns<80,40>", "frexp/ldexp past double");
 	}
 
 #endif
