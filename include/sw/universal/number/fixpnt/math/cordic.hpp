@@ -551,13 +551,17 @@ namespace detail {
 		return 0;
 	}
 
-	// a nonzero target value as a magnitude in [2^e, 2^(e+1)) raw units, with e and the sign
+	// a nonzero target value as a magnitude in [2^e, 2^(e+1)) raw units, with e and the sign.
+	// The sign is read from f, not from raw, which is negated in place right after. With negative taken from
+	// raw.isneg(), MSVC 19.52 at /O2 returned |atanh(t)| for every negative t on the 8-bit layouts while every
+	// intermediate matched gcc and clang bit for bit (#2142): the flag read false after the negation. f is
+	// const and never negated, so the sign does not depend on when raw is read.
 	template<typename Fixed>
 	struct magnitude {
 		blockbinary<Fixed::nbits + 2u, typename Fixed::BlockType, BinaryNumberType::Signed> raw;
 		unsigned e;
 		bool negative;
-		explicit magnitude(const Fixed& f) : raw(widen(f)), e(0), negative(raw.isneg()) {
+		explicit magnitude(const Fixed& f) : raw(widen(f)), e(0), negative(f.isneg()) {
 			if (negative) raw.twosComplement();              // maxneg's magnitude fits in nbits + 2 bits
 			e = msb_of(raw);
 		}

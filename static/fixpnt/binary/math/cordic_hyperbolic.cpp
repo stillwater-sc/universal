@@ -441,6 +441,40 @@ namespace {
 		return fails;
 	}
 
+	// atanh is odd: atanh(-t) == -atanh(t) for every encoding whose negation is representable (away from
+	// the asymmetric ends of the encoding), and the pole
+	// t = maxneg (-1 when rbits == nbits - 1) gives maxneg. Exhaustive over the 8-bit layouts, where MSVC 19.52
+	// dropped the sign of every negative argument (#2142); the sampled ulp check only saw it as a large error.
+	template<typename Fixed>
+	int VerifyAtanhOdd(bool reportTestCases) {
+		int fails = 0;
+		Fixed maxneg(SpecificValue::maxneg);
+		for (unsigned b = 0; b < (1u << Fixed::nbits); ++b) {
+			Fixed t;
+			t.setbits(b);
+			if (t == maxneg) continue;                   // -maxneg is not representable
+			const Fixed lhs = cordic::atanh(-t);
+			const Fixed pos = cordic::atanh(t);
+			const Fixed rhs = -pos;
+			// the encoding is asymmetric at its ends: Saturate clamps atanh(-t) to maxneg where atanh(t) clamps to
+			// maxpos, and Modulo wraps a result that rounds to 2^(ib-1) onto maxneg, whose negation is not
+			// representable. A dropped sign shows at every interior value, so the ends are left out.
+			const Fixed maxpos(SpecificValue::maxpos);
+			const bool boundary = (pos == maxpos || pos == maxneg || lhs == maxpos || lhs == maxneg);
+			if (!(lhs == rhs) && !boundary) {
+				++fails;
+				if (reportTestCases && fails < 8) std::cerr << "FAIL: atanh(-t) != -atanh(t) at t = " << t << ": " << lhs << " vs " << rhs << '\n';
+			}
+		}
+		if constexpr (Fixed::rbits + 1u == Fixed::nbits) {
+			if (!(cordic::atanh(maxneg) == maxneg)) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: atanh(-1) = " << cordic::atanh(maxneg) << ", expected maxneg\n";
+			}
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -512,6 +546,13 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifySpecialArguments<fixpnt<32, 24, Saturate, std::uint32_t>>(reportTestCases)), "fixpnt<32,24,sat> special", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifySpecialArguments<fixpnt<128, 120, Saturate, std::uint32_t>>(reportTestCases)), "fixpnt<128,120,sat> special", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifySpecialArguments<fixpnt<72, 40, Saturate, std::uint8_t>>(reportTestCases)), "fixpnt<72,40,sat,u8> special", test_tag);
+
+	// atanh is odd, every 8-bit encoding (#2142)
+	nrOfFailedTestCases += ReportTestResult((VerifyAtanhOdd<fixpnt<8, 7, Saturate, std::uint8_t>>(reportTestCases)), "fixpnt<8,7,sat> atanh odd", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyAtanhOdd<fixpnt<8, 7, Modulo, std::uint8_t>>(reportTestCases)), "fixpnt<8,7,mod> atanh odd", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyAtanhOdd<fixpnt<8, 4, Saturate, std::uint8_t>>(reportTestCases)), "fixpnt<8,4,sat> atanh odd", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyAtanhOdd<fixpnt<8, 1, Saturate, std::uint8_t>>(reportTestCases)), "fixpnt<8,1,sat> atanh odd", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyAtanhOdd<fixpnt<8, 8, Modulo, std::uint8_t>>(reportTestCases)), "fixpnt<8,8,mod> atanh odd", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
