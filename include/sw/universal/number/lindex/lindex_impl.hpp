@@ -456,12 +456,15 @@ protected:
 		if (a > static_cast<long double>(std::numeric_limits<double>::max())) {
 			// past double: psi(X) = 1 + psi(ln X), with ln X = ln m + e ln 2 in qd_cascade for X = m 2^e
 			// (#2152). It took ln X from std::log in long double, whose 2^-64 error left about 6 bits
-			// of margin on the 2^-60 grid and misrounded about 0.2% of inputs. m's significand is at
-			// most 64 bits, so a hi + lo split is exact.
+			// of margin on the 2^-60 grid and misrounded about 0.2% of inputs. m is split into three
+			// doubles, exact for every significand up to 159 bits: x87's 64 and binary128's 113.
 			int e = 0;
 			const long double m = std::frexp(a, &e);
-			const double mhi = static_cast<double>(m);
-			const qd_cascade M = qd_cascade(mhi) + qd_cascade(static_cast<double>(m - static_cast<long double>(mhi)));
+			const double m0 = static_cast<double>(m);
+			const long double r0 = m - static_cast<long double>(m0);
+			const double m1 = static_cast<double>(r0);
+			const double m2 = static_cast<double>(r0 - static_cast<long double>(m1));
+			const qd_cascade M = qd_cascade(m0) + qd_cascade(m1) + qd_cascade(m2);
 			const qd_cascade L = log(M) + qdc_ln2 * qd_cascade(static_cast<double>(e));
 			const level_index::point<qd_cascade> p = level_index::psi(L);
 			bool near_tie = false;
@@ -782,7 +785,8 @@ private:
 		}
 		if (l > 4) { past = true; return W(0.0); }
 		const W L = level_index::phi(level_index::point<W>{ 3, f });   // X = e^L
-		if (!(L < W(static_cast<double>(digits) * 0.6931471805599453))) { past = true; return W(0.0); }
+		// a bound above digits ln 2 (the double constant sits below it): X itself is tested below
+		if (!(L < W(static_cast<double>(digits) * 0.6931471805599453 + 1.0e-9))) { past = true; return W(0.0); }
 		const W X = exp(L);
 		past = !(X < W(std::ldexp(1.0, digits)));
 		return X;
@@ -811,8 +815,9 @@ private:
 	static std::uint64_t integer_bits_of(const qd_cascade& v) noexcept {
 		return limb_bits(v[0]) + limb_bits(v[1]) + limb_bits(v[2]) + limb_bits(v[3]);
 	}
-	static std::uint64_t limb_bits(double d) noexcept {   // an integer-valued double of magnitude below 2^64
-		if (d >= 0.0) return (d >= 18446744073709551616.0) ? ~std::uint64_t(0) : static_cast<std::uint64_t>(d);
+	static std::uint64_t limb_bits(double d) noexcept {   // an integer-valued limb, summed modulo 2^64
+		// a leading limb of exactly 2^64 with a negative low limb is a value just below 2^64: it adds 0
+		if (d >= 0.0) return (d >= 18446744073709551616.0) ? 0u : static_cast<std::uint64_t>(d);
 		return ~static_cast<std::uint64_t>(-d) + 1u;   // two's complement of the magnitude
 	}
 public:

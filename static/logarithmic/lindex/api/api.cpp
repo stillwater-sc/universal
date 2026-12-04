@@ -205,6 +205,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 1, std::uint16_t>(reportTestCases), "lindex<16,1>", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 2, std::uint16_t>(reportTestCases), "lindex<16,2>", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 4, std::uint16_t>(reportTestCases), "lindex<16,4>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<3, 1, std::uint8_t>(reportTestCases), "lindex< 3,1>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<4, 2, std::uint8_t>(reportTestCases), "lindex< 4,2>", "numeric_limits");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyText(reportTestCases), "lindex<16,3>", "text");
 	nrOfFailedTestCases += ReportTestResult(VerifyFields(reportTestCases), "lindex<32,3>", "fields");

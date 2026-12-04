@@ -113,6 +113,14 @@ inline int VerifyNativeEdges(bool reportTestCases) {
 		v.setbit(62 + 64); v.setbit(64); v.setbit(0);   // 2^62 + 1 + 2^-64 (bit 127 is the sign): rounded once
 		const long double expected = std::ldexp(1.0l, 62) + 1.0l;   // 2^-64 is below half an ulp of 2^62
 		check(static_cast<long double>(v) == expected, "fixpnt<128,64> to long double rounds once");
+		// a set guard bit with a sticky bit below rounds up: 2^62 + 1 + 2^-2 + 2^-64 on a 64-bit significand
+		// is 2^62 + 1 + 2^-1; binary128 holds 2^62 + 1 + 2^-2 and rounds the 2^-64 away
+		F u(0);
+		u.setbit(62 + 64); u.setbit(64); u.setbit(62); u.setbit(0);
+		const long double up = (std::numeric_limits<long double>::digits == 64)
+			? std::ldexp(1.0l, 62) + 1.0l + 0.5l
+			: std::ldexp(1.0l, 62) + 1.0l + 0.25l;
+		check(static_cast<long double>(u) == up, "fixpnt<128,64> to long double rounds a guard and sticky bit up");
 	}
 #endif
 	{

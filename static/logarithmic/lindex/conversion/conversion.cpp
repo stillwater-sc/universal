@@ -160,10 +160,14 @@ int VerifyIntegerTruncation(int kmax, bool reportTestCases) {
 		lo = x; --lo;
 		hi = x; ++hi;
 		for (const L& v : { lo, x, hi }) {
-			const long long got = static_cast<long long>(v), expected = exactFloor(v);
-			if (got != expected || static_cast<long long>(-v) != -expected) {
-				++fails;
-				if (reportTestCases && fails < 10) std::cerr << "FAIL: " << type_tag(v) << ' ' << to_hex(v) << " casts to " << got << ", expected " << expected << '\n';
+			const long long expected = exactFloor(v);
+			const L nv = -v;
+			for (const auto& [x, want] : { std::pair<L, long long>{ v, expected }, std::pair<L, long long>{ nv, -expected } }) {
+				const long long got = static_cast<long long>(x);
+				if (got != want) {
+					++fails;
+					if (reportTestCases && fails < 10) std::cerr << "FAIL: " << type_tag(x) << ' ' << to_hex(x) << " casts to " << got << ", expected " << want << '\n';
+				}
 			}
 		}
 	}
@@ -183,6 +187,19 @@ int VerifyIntegerEdges(bool reportTestCases) {
 	check(int(L(SpecificValue::nar)) == std::numeric_limits<int>::min() && (unsigned)(L(SpecificValue::nar)) == std::numeric_limits<unsigned>::max(), "NaR casts to the integer NaR");
 	check(int(L(SpecificValue::maxpos)) == std::numeric_limits<int>::max() && int(L(SpecificValue::maxneg)) == -std::numeric_limits<int>::max(), "saturation to +-max()");
 	check((unsigned)(L(SpecificValue::maxpos)) == std::numeric_limits<unsigned>::max() - 1u, "unsigned saturation to max() - 1");
+	// just below 2^64: the second and third encodings below 2^64 truncate, they do not saturate (the
+	// 64 ln 2 cutoff sat below its true value, and a leading limb of exactly 2^64 counted as all ones)
+	{
+		L top(18446744073709551616.0);   // 2^64
+		L b1 = top, b2, b3;
+		--b1;
+		b2 = b1; --b2;
+		b3 = b2; --b3;
+		for (const L& v : { b1, b2, b3 }) {
+			const unsigned long long u = static_cast<unsigned long long>(v);
+			check(v < top && u < std::numeric_limits<unsigned long long>::max() - 1u && u > 18446744073709551616.0 - 1.0e5, "an encoding just below 2^64 truncates to its floor");
+		}
+	}
 	return fails;
 }
 
@@ -201,7 +218,9 @@ int VerifyLongDoublePastDouble(int trials, bool reportTestCases) {
 		std::mt19937_64 rng(2152u);
 		for (int t = 0; t < trials; ++t) {
 			const int e = 1100 + static_cast<int>(rng() % 14000);
-			const long double m = 0.5l + static_cast<long double>(rng() >> 11) * std::ldexp(1.0l, -54);
+			// every significand bit a long double has: 53 here, and 64 more that x87 rounds to its 64 and
+			// binary128 keeps to its 113, so a binary128 build sees inputs a two-double split loses
+			const long double m = 0.5l + static_cast<long double>(rng() >> 11) * std::ldexp(1.0l, -54) + static_cast<long double>(rng()) * std::ldexp(1.0l, -118);
 			const long double x = std::ldexp(m, e);
 			// psi(x) in efloat: the level is the number of logs to bring x below 1
 			E v(x);
