@@ -239,9 +239,14 @@ bool round_to_nearest_intermediate(const Source& src, I& out) noexcept {
 // -> cfloat<32,8> gave 1, not 1 + 2^-23). Rounding to odd in the intermediate removes the second
 // rounding error when the intermediate has two bits more than the target. A target as precise as
 // double that holds every double gets the source rounded to nearest in double, which is final.
+// The target must be a fixed-precision binary format (cfloat): rounding to odd is undone only by a
+// target that rounds to a fixed number of bits. dd and qd hold an unevaluated sum of doubles, so
+// dd(long double) keeps the odd bit instead of rounding it away: with a binary128 long double
+// (aarch64 Linux), qd(1 + 2^-80 + 2^-160 + 2^-240) -> dd gave (1, 2^-80 + 2^-112).
 template<typename Target, typename Source>
 inline constexpr bool narrowing_round_once_v =
 	is_binary_expansion_type<Target>::value && is_binary_expansion_type<Source>::value &&
+	!std::is_same_v<Target, dd> && !std::is_same_v<Target, qd> &&
 	(precision_bits_v<Source> > 52u) && (precision_bits_v<Source> > precision_bits_v<Target>) &&
 	((precision_bits_v<Target> <= 52u)
 #if LONG_DOUBLE_SUPPORT

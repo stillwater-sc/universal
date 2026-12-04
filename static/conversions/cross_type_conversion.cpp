@@ -547,6 +547,11 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 	if (!std::signbit(static_cast<double>(universal_cast<cfloat<32, 8>>(-dd(0.0))))) fail("dd -0 -> cfloat<32,8> is -0");
 	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::infinity())).isinf()) fail("dd inf -> cfloat<32,8> inf");
 	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::quiet_NaN())).isnan()) fail("dd NaN -> cfloat<32,8> NaN");
+	// dd and qd are not fixed-precision targets: a round to odd is not undone by them, so they never
+	// take the round-once path, whatever the long double (binary128 on aarch64 Linux admitted dd)
+	static_assert(!detail::narrowing_round_once_v<dd, qd>, "dd is not a round-once target");
+	static_assert(!detail::narrowing_round_once_v<qd, cfloat<256, 19, std::uint32_t, true, false, false>>, "qd is not a round-once target");
+	static_assert(detail::narrowing_round_once_v<cfloat<32, 8, std::uint32_t, true, false, false>, dd>, "a cfloat narrower than double is");
 	// a narrowing cast to a target wider than the intermediate accumulates every part: qd(1, 2^-80,
 	// 2^-160, 2^-240) -> dd rounds at the third part with a fourth to come, and used to decline to the
 	// plain path, which kept 64 bits (53 without long double) and returned 1, dropping 2^-80
