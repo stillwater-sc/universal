@@ -458,7 +458,8 @@ public:
 	constexpr integer& operator*=(const integer& rhs) {
 		if constexpr (NumberType == IntegerNumberType::IntegerNumber) {
 			if constexpr (nrBlocks == 1) {
-				_block[0] = static_cast<bt>(_block[0] * rhs.block(0));
+				// in 64 bits: uint16_t limbs promote to int, and 65535 * 65535 overflows it (#2149)
+				_block[0] = static_cast<bt>(static_cast<std::uint64_t>(_block[0]) * static_cast<std::uint64_t>(rhs.block(0)));
 			}
 			else if constexpr (bitsInBlock == 64) {
 				// uint64_t limbs: mul128/addcarry use platform intrinsics that are
@@ -592,7 +593,8 @@ public:
 		}
 		else {  // whole and natural numbers are closed under multiplication (modulo)
 			if constexpr (nrBlocks == 1) {
-				_block[0] = static_cast<bt>(_block[0] * rhs.block(0));
+				// in 64 bits: uint16_t limbs promote to int, and 65535 * 65535 overflows it (#2149)
+				_block[0] = static_cast<bt>(static_cast<std::uint64_t>(_block[0]) * static_cast<std::uint64_t>(rhs.block(0)));
 			}
 			else if constexpr (bitsInBlock == 64) {
 				// Same is_constant_evaluated dispatch as the IntegerNumber branch
@@ -980,11 +982,24 @@ public:
 	// compound assignment with a native integer operand: a literal 0 is the zero encoding, which for a
 	// NaturalNumber is NaNN and propagates (USER, #2137: n += 0 is NaNN); it used to go through the
 	// domain-checked conversion, which threw inside noexcept code (#2131). Any other value converts as
-	// the implicit conversion did. (*= keeps its BlockType overload.)
+	// the implicit conversion did. *= used to bind a literal to its BlockType overload, which truncated
+	// it to one limb (300 -> 44 for uint8_t limbs, #2149); the BlockType overload still takes an
+	// argument of exactly BlockType, which is a single limb by construction.
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
 	constexpr integer& operator+=(IntType rhs) { return *this += native_operand(rhs); }
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
 	constexpr integer& operator-=(IntType rhs) { return *this -= native_operand(rhs); }
+	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
+	constexpr integer& operator*=(IntType rhs) {
+		// a factor that fits one limb takes the linear limb-by-scalar loop; a wider or negative one
+		// takes the full multiply. A 0 is the zero encoding either way (NaNN for a NaturalNumber).
+		bool fitsLimb = true;
+		if constexpr (std::is_signed_v<IntType>) fitsLimb = (rhs >= IntType(0));
+		if (fitsLimb && static_cast<std::make_unsigned_t<IntType>>(rhs) <= std::numeric_limits<BlockType>::max()) {
+			return *this *= static_cast<BlockType>(rhs);
+		}
+		return *this *= native_operand(rhs);
+	}
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
 	constexpr integer& operator/=(IntType rhs) { return *this /= native_operand(rhs); }
 	template<typename IntType, std::enable_if_t<std::is_integral_v<IntType> && !std::is_same_v<IntType, bool>, int> = 0>
@@ -1690,15 +1705,16 @@ protected:
 	}
 
 private:
-	// a native operand: 0 as the zero encoding, anything else through the checked conversion
+	// a native operand: 0 as the zero encoding, anything else through the checked conversion. The
+	// conversion goes through assignment, not the noexcept constructor, so a domain exception (a
+	// negative operand of a WholeNumber, with INTEGER_THROW_ARITHMETIC_EXCEPTION) reaches the caller
+	// instead of calling std::terminate (#2149)
 	template<typename IntType>
 	static constexpr integer native_operand(IntType v) {
-		if (v == 0) {
-			integer zero;
-			zero.clear();
-			return zero;
-		}
-		return integer(v);
+		integer r;
+		r.clear();
+		if (v != 0) r = v;
+		return r;
 	}
 	// every width and kind reaches another's protected conversions (to_real of a wider signed residual)
 	template<unsigned, typename, IntegerNumberType> friend class integer;
@@ -2120,11 +2136,49 @@ constexpr integer<nbits, BlockType, NumberType> literal_operand(IntType v) noexc
 	for (unsigned i = 0; i < integer<nbits, BlockType, NumberType>::nrBlocks; ++i) r.setblock(i, bits.block(i));
 	return r;
 }
-// for an unsigned kind, a negative literal is below every value
-template<IntegerNumberType NumberType, typename IntType>
-constexpr bool literal_below_domain(IntType v) noexcept {
-	if constexpr (NumberType != IntegerNumberType::IntegerNumber && std::is_signed_v<IntType>) return v < IntType(0);
-	else return false;
+// where a literal lies against the range of integer<nbits, ., NumberType>: -1 below every value, +1
+// above every value, 0 inside the range. Out of range, literal_operand's bits are the literal modulo
+// 2^nbits, which would compare as some unrelated value (#2149): a negative literal is below every
+// WholeNumber and NaturalNumber, and a literal past the largest value is above every value of any kind.
+template<unsigned nbits, IntegerNumberType NumberType, typename IntType>
+constexpr int literal_range_side(IntType v) noexcept {
+	if constexpr (!std::is_integral_v<IntType>) {
+		// a floating-point operand keeps literal_operand's saturating conversion; only its sign is
+		// classified here, as before (a negative value is below every WholeNumber and NaturalNumber)
+		if constexpr (NumberType != IntegerNumberType::IntegerNumber) return (v < IntType(0)) ? -1 : 0;
+		else return 0;
+	}
+	else {
+		constexpr bool signedLiteral = std::is_signed_v<IntType>;
+		constexpr unsigned literalBits = static_cast<unsigned>(sizeof(IntType) * 8u);
+		if constexpr (NumberType == IntegerNumberType::IntegerNumber) {
+			// every literal fits when the integer is at least as wide as the literal's value bits
+			constexpr bool fits = signedLiteral ? (nbits >= literalBits) : (nbits > literalBits);
+			if constexpr (fits) return 0;
+			else {   // here nbits < 64
+				constexpr long long hi = static_cast<long long>((1ull << (nbits - 1u)) - 1ull);
+				if constexpr (signedLiteral) {
+					constexpr long long lo = -hi - 1;
+					const long long w = static_cast<long long>(v);
+					return (w < lo) ? -1 : ((w > hi) ? 1 : 0);
+				}
+				else {
+					return (static_cast<unsigned long long>(v) > static_cast<unsigned long long>(hi)) ? 1 : 0;
+				}
+			}
+		}
+		else {
+			if constexpr (signedLiteral) {
+				if (v < IntType(0)) return -1;
+			}
+			constexpr bool fits = nbits >= (signedLiteral ? literalBits - 1u : literalBits);
+			if constexpr (fits) return 0;
+			else {   // here nbits < 64
+				constexpr unsigned long long hi = (1ull << nbits) - 1ull;
+				return (static_cast<unsigned long long>(v) > hi) ? 1 : 0;
+			}
+		}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2132,7 +2186,7 @@ constexpr bool literal_below_domain(IntType v) noexcept {
 // equal: precondition is that the byte-storage is properly nulled in all arithmetic paths
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
 constexpr inline bool operator==(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	if (literal_below_domain<NumberType>(rhs)) return false;
+	if (literal_range_side<nbits, NumberType>(rhs) != 0) return false;
 	return operator==(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
@@ -2141,12 +2195,14 @@ constexpr inline bool operator!=(const integer<nbits, BlockType, NumberType>& lh
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
 constexpr inline bool operator< (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	if (literal_below_domain<NumberType>(rhs)) return false;
+	const int side = literal_range_side<nbits, NumberType>(rhs);
+	if (side != 0) return side > 0;
 	return operator<(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
 constexpr inline bool operator> (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	if (literal_below_domain<NumberType>(rhs)) return true;
+	const int side = literal_range_side<nbits, NumberType>(rhs);
+	if (side != 0) return side < 0;
 	return operator< (literal_operand<nbits, BlockType, NumberType>(rhs), lhs);
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>

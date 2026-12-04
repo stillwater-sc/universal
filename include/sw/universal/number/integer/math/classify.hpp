@@ -11,10 +11,11 @@ namespace sw { namespace universal {
 	// STD LIB function for IEEE floats: Categorizes the integer value:
 	// integers are always finite and normal (except zero)
 
-	// isnan: integers can never be NaN
+	// isnan: only a NaturalNumber has a NaN, NaNN, its all-zeros encoding (#2137); the member isnan()
+	// is false for every other kind. Generic code reaches this through ADL, so it must agree (#2149).
 	template<unsigned nbits, typename bt, IntegerNumberType nt>
-	inline bool isnan(const integer<nbits, bt, nt>&) {
-		return false;
+	inline bool isnan(const integer<nbits, bt, nt>& v) {
+		return v.isnan();
 	}
 
 	// isinf: integers can never be infinite
@@ -35,10 +36,10 @@ namespace sw { namespace universal {
 		return v != integer<nbits, bt, nt>(0);
 	}
 
-	// isfinite: integers are always finite
+	// isfinite: every integer value is finite; NaNN is not a value (#2149)
 	template<unsigned nbits, typename bt, IntegerNumberType nt>
-	inline bool isfinite(const integer<nbits, bt, nt>&) {
-		return true;
+	inline bool isfinite(const integer<nbits, bt, nt>& v) {
+		return !v.isnan();
 	}
 
 }} // namespace sw::universal

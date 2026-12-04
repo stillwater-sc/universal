@@ -358,7 +358,10 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		using C = cfloat<128, 15, std::uint32_t, true, false, false>;
 		if (!(universal_cast<dd>(universal_cast<C>(x)) == x)) fail("dd -> cfloat<128,15> -> dd round trip");
 	}
-	// cases the expansion declines, where the plain long double path is exact on a 64-bit long double:
+	// casts that do not take the expansion, where the plain long double path is exact on a 64-bit long
+	// double. Neither an integer source nor an hfloat target is a binary expansion type (#2133; see the
+	// static_asserts above), so these never enter the expansion; they pin the plain path's value on
+	// inputs that fooled the expansion's earlier, structural admission test:
 	//   an integer source: Source(2^63) saturates back to 2^63 - 1, so the split accepted the wrong part
 	//   a part the target flushes: dd(2^-259 + 2^-319) -> hfloat<28,7>, whose min() is 2^-260, dropped
 	//   2^-319 although the whole value, 2^-259 (1 + 2^-60), fits in its 112 fraction bits
@@ -385,9 +388,10 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		const qd viaLd = qd(ldHi) + qd(static_cast<double>(ld - static_cast<long double>(ldHi)));
 		if (!(viaCast == viaLd)) fail("lns sqrt(2) -> qd keeps the long double path's bits");
 	}
-	// hfloat near its maxpos: hfloat<14,5> has maxpos 16^15 (1 - 16^-14) = 2^60 - 2^4, whose double
-	// rounds up to 2^60; dd(2^60 - 1) saturates to that maxpos on the plain path, while the part 2^60
-	// saturated, read as exact, and the sum gave maxpos - 1
+	// hfloat near its maxpos (plain path; hfloat is not an expansion target): hfloat<14,5> has maxpos
+	// 16^15 (1 - 16^-14) = 2^60 - 2^4, whose double rounds up to 2^60; dd(2^60 - 1) saturates to that
+	// maxpos on the plain path. When the expansion admitted hfloat, the part 2^60 saturated, read as
+	// exact, and the sum gave maxpos - 1
 	{
 		using H14 = hfloat<14, 5>;
 		const dd x60 = dd(std::ldexp(1.0, 60)) + dd(-1.0);
@@ -415,15 +419,16 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		if (!(assigned == expected)) fail("dd(2^16 - 2^-42) -> saturating cfloat<72,5> via universal_assign is exact");
 	}
 #endif
-	// a part that overflows the target declines: dd(2^400, -2^340) -> hfloat<6,7> saturates, the parts
-	// summed maxpos and maxneg to 0
+	// plain path (hfloat is not an expansion target): dd(2^400, -2^340) -> hfloat<6,7> saturates. When
+	// the expansion admitted hfloat, the parts summed maxpos and maxneg to 0
 	{
 		using H6 = hfloat<6, 7>;
 		const dd huge = dd(std::ldexp(1.0, 400)) + dd(-std::ldexp(1.0, 340));
 		if (!(to_hex(universal_cast<H6>(huge)) == to_hex(H6(SpecificValue::maxpos)))) fail("dd(2^400 - 2^340) -> hfloat<6,7> saturates to maxpos");
 	}
-	// a rounding before the last part declines: qd(1, 2^-54, -2^-108) -> hfloat<14,7> is above 1, and
-	// truncation gives 1; summing truncated 1 + 2^-54 to 1, then 1 - 2^-108 truncated to 1 - 2^-56
+	// plain path (hfloat is not an expansion target): qd(1, 2^-54, -2^-108) -> hfloat<14,7> is above 1,
+	// and truncation gives 1. When the expansion admitted hfloat, it truncated 1 + 2^-54 to 1, then
+	// 1 - 2^-108 to 1 - 2^-56
 	{
 		using H14 = hfloat<14, 7>;
 		const qd q3 = qd(1.0) + qd(std::ldexp(1.0, -54)) + qd(-std::ldexp(1.0, -108));
@@ -433,6 +438,256 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 	if (!universal_cast<qd>(dd(std::numeric_limits<double>::infinity())).isinf()) fail("dd inf -> qd inf");
 	if (!universal_cast<qd>(dd(std::numeric_limits<double>::quiet_NaN())).isnan()) fail("dd NaN -> qd NaN");
 	if (!universal_cast<qd>(dd(0.0)).iszero()) fail("dd 0 -> qd 0");
+	return nrOfFailures;
+}
+
+// Narrowing casts round once (#2149). Each case sits just off a target tie: the value is a target
+// number f plus half its unit in the last place, plus or minus a part far below the intermediate's
+// precision. Rounded once, the value goes to the neighbour on the side of that small part; the old
+// path rounded to the long double or double first, landed on the tie, and rounded it to even, which
+// is wrong for half of these cases.
+template<typename Target, typename Source>
+int VerifyNarrowingTies(const char* label, int targetFractionBits, int smallExponent, int binadeShift, bool reportTestCases) {
+	int nrOfFailures = 0;
+	const double unit = std::ldexp(1.0, -targetFractionBits);   // the unit in the last place of [1, 2)
+	// f = 1 + k * unit: an even and an odd last bit, in [1, 2) and scaled by 2^-binadeShift and
+	// 2^binadeShift, which stay inside the target's normal range
+	const int ks[] = { 0, 1, 2, 3, 6, 7 };
+	const int scales[] = { 0, -binadeShift, binadeShift };
+	for (int scale : scales) {
+		for (int k : ks) {
+			for (int sign : { +1, -1 }) {
+				for (int side : { +1, -1 }) {
+					const double f = sign * std::ldexp(1.0 + k * unit, scale);
+					const double half = sign * std::ldexp(0.5 * unit, scale);
+					const double tiny = side * sign * std::ldexp(1.0, smallExponent + scale);
+					const Source x = Source(f) + Source(half) + Source(tiny);   // exact in the source
+					const double expected = (side > 0) ? sign * std::ldexp(1.0 + (k + 1) * unit, scale) : f;
+					const Target viaCast = universal_cast<Target>(x);
+					Target viaAssign;
+					universal_assign(viaAssign, x);
+					if (static_cast<double>(viaCast) != expected || static_cast<double>(viaAssign) != expected) {
+						++nrOfFailures;
+						if (reportTestCases) {
+							std::cerr << "FAIL: " << label << " k " << k << " scale " << scale << " sign " << sign << " side " << side
+							          << " : " << std::setprecision(17) << static_cast<double>(viaCast) << " expected " << expected << '\n';
+						}
+					}
+				}
+			}
+		}
+	}
+	return nrOfFailures;
+}
+
+int VerifyNarrowingRoundsOnce(bool reportTestCases) {
+	int nrOfFailures = 0;
+	auto fail = [&](const char* what) { ++nrOfFailures; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	// the sweep's cases (#2147)
+	{
+		const dd x = dd(1.0 + std::ldexp(1.0, -24)) + dd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(x)) == 1.0 + std::ldexp(1.0, -23))) fail("dd(1 + 2^-24 + 2^-100) -> cfloat<32,8> is 1 + 2^-23");
+		const dd y = dd(1.0 + std::ldexp(1.0, -11)) + dd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<16, 5>>(y)) == 1.0 + std::ldexp(1.0, -10))) fail("dd(1 + 2^-11 + 2^-100) -> cfloat<16,5> is 1 + 2^-10");
+		const qd z = qd(1.0 + std::ldexp(1.0, -24)) + qd(std::ldexp(1.0, -100));
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(z)) == 1.0 + std::ldexp(1.0, -23))) fail("qd(1 + 2^-24 + 2^-100) -> cfloat<32,8> is 1 + 2^-23");
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		C128 c(1.0);
+		c += C128(std::ldexp(1.0, -53));
+		c += C128(std::ldexp(1.0, -112));
+		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(c)) == 1.0 + std::ldexp(1.0, -52))) fail("cfloat<128,15>(1 + 2^-53 + 2^-112) -> cfloat<64,11> is 1 + 2^-52");
+	}
+	// an exact source with non-canonical qd limbs: (1, 2^-23, 2^-24, 0) is 1 + 2^-23 + 2^-24 exactly, a
+	// cfloat<32,8> tie that goes to even, 1 + 2^-22. The exactness test compared limbs and took the
+	// inexact branch, which rounded to 1 + 2^-23
+	{
+		const qd raw(1.0, std::ldexp(1.0, -23), std::ldexp(1.0, -24), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(raw)) == 1.0 + std::ldexp(1.0, -22))) fail("qd limbs (1, 2^-23, 2^-24, 0) -> cfloat<32,8> is the tie rounded to even, 1 + 2^-22");
+	}
+	// a no-subnormal cfloat source flushes the residual: cfloat<128,5> (min normal 2^-14) holding
+	// 1 + 2^-24 + 2^-60 gave src - double(src) = 2^-60 -> 0, read as exact, and the tie went to even, 1
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		C5 c(1.0);
+		c.setbit(122u - 24u);   // fraction bit for 2^-24 (122 fraction bits)
+		c.setbit(122u - 60u);   // fraction bit for 2^-60
+		if (!(static_cast<double>(c) == 1.0 + std::ldexp(1.0, -24))) fail("cfloat<128,5> 1 + 2^-24 + 2^-60 reads as 1 + 2^-24 in double (test premise)");
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(c)) == 1.0 + std::ldexp(1.0, -23))) fail("cfloat<128,5>(1 + 2^-24 + 2^-60) -> cfloat<32,8> is 1 + 2^-23");
+		cfloat<32, 8> assigned;
+		universal_assign(assigned, c);
+		if (!(static_cast<double>(assigned) == 1.0 + std::ldexp(1.0, -23))) fail("universal_assign cfloat<128,5>(1 + 2^-24 + 2^-60) -> cfloat<32,8> is 1 + 2^-23");
+	}
+	// at a no-subnormal source's min normal the midpoint's halves flush: cfloat<128,5> 2^-14 + 2^-68 ->
+	// cfloat<58,5> (52 fraction bits, no subnormals) is 2^-14, below the midpoint 2^-14 + 2^-67, but
+	// the halves of 2^-14 and 2^-14 + 2^-66 are below 2^-14, flushed, and the cast returned the upper end
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		using C58 = cfloat<58, 5, std::uint32_t, false, false, false>;
+		C5 c(std::ldexp(1.0, -14));
+		c.setbit(122u - 54u);   // 2^-14 * 2^-54 = 2^-68
+		if (!(static_cast<double>(universal_cast<C58>(c)) == std::ldexp(1.0, -14))) fail("cfloat<128,5>(2^-14 + 2^-68) -> cfloat<58,5> is 2^-14");
+		C5 up(std::ldexp(1.0, -14));
+		up.setbit(122u - 53u);  // 2^-67, half a cfloat<58,5> ulp at 2^-14 ...
+		up.setbit(122u - 60u);  // ... plus 2^-74: past the midpoint, rounds up
+		if (!(static_cast<double>(universal_cast<C58>(up)) == std::ldexp(1.0, -14) + std::ldexp(1.0, -66))) fail("cfloat<128,5>(2^-14 + 2^-67 + 2^-74) -> cfloat<58,5> is 2^-14 + 2^-66");
+	}
+	// limbs out of magnitude order: qd(2^-60, 1, 2^-24, 0) is 1 + 2^-24 + 2^-60, just past a cfloat<32,8>
+	// tie; adding zero ran qd's addition, which assumes the larger limb first, lost 2^-60, and the tie
+	// went to even, 1
+	{
+		const qd raw(std::ldexp(1.0, -60), 1.0, std::ldexp(1.0, -24), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<32, 8>>(raw)) == 1.0 + std::ldexp(1.0, -23))) fail("qd limbs (2^-60, 1, 2^-24, 0) -> cfloat<32,8> is 1 + 2^-23");
+		cfloat<32, 8> assigned;
+		universal_assign(assigned, raw);
+		if (!(static_cast<double>(assigned) == 1.0 + std::ldexp(1.0, -23))) fail("universal_assign qd limbs (2^-60, 1, 2^-24, 0) -> cfloat<32,8> is 1 + 2^-23");
+	}
+	// a qd whose limb sum rounds twice: qd(1, 2^-53, 2^-60, 0) sums to 1 in double (1 + 2^-53 is a tie),
+	// while the value rounds to 1 + 2^-52; a double-precision target must get 1 + 2^-52
+	{
+		const qd raw(1.0, std::ldexp(1.0, -53), std::ldexp(1.0, -60), 0.0);
+		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(raw)) == 1.0 + std::ldexp(1.0, -52))) fail("qd limbs (1, 2^-53, 2^-60, 0) -> cfloat<64,11> is 1 + 2^-52");
+	}
+	// a 51-fraction-bit target has one bit less than double: a double round to odd lacks a spare bit,
+	// and where long double is double as well (MSVC, Apple arm64) it rounded twice. cfloat<128,15>(1 + 2^-52 + 2^-112)
+	// -> cfloat<63,11> is just past the midpoint 1 + 2^-52 and rounds up to 1 + 2^-51, not to 1
+	{
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		using C63 = cfloat<63, 11, std::uint32_t, true, false, false>;
+		static_assert(precision_bits_v<C63> == 51u, "cfloat<63,11> has 51 fraction bits");
+		for (int sign : { +1, -1 }) {
+			C128 c(sign * 1.0);
+			c += C128(sign * std::ldexp(1.0, -52));
+			c += C128(sign * std::ldexp(1.0, -112));
+			const double expected = sign * (1.0 + std::ldexp(1.0, -51));
+			C63 assigned;
+			universal_assign(assigned, c);
+			if (!(static_cast<double>(universal_cast<C63>(c)) == expected) || !(static_cast<double>(assigned) == expected)) fail("cfloat<128,15>(+-(1 + 2^-52 + 2^-112)) -> cfloat<63,11> is +-(1 + 2^-51)");
+			// below the midpoint, and at it (a tie to even, 1)
+			C128 below(sign * 1.0);
+			below += C128(sign * std::ldexp(1.0, -52));
+			below -= C128(sign * std::ldexp(1.0, -112));
+			if (!(static_cast<double>(universal_cast<C63>(below)) == sign * 1.0)) fail("cfloat<128,15>(+-(1 + 2^-52 - 2^-112)) -> cfloat<63,11> is +-1");
+			C128 tie(sign * 1.0);
+			tie += C128(sign * std::ldexp(1.0, -52));
+			if (!(static_cast<double>(universal_cast<C63>(tie)) == sign * 1.0)) fail("cfloat<128,15>(+-(1 + 2^-52)) -> cfloat<63,11> ties to even, +-1");
+			// the grid rounding itself, directly: a tie to the odd neighbour's other side (1 + 3 * 2^-52 -> 1 + 2^-50)
+			// and the step down at a power of two (2 - 2^-60 lies below h = 2)
+			double r = 0.0;
+			if (!detail::round_to_nearest_bits(c, 52, r) || r != expected) fail("round_to_nearest_bits(1 + 2^-52 + 2^-112, 52)");
+			if (!detail::round_to_nearest_bits(below, 52, r) || r != sign * 1.0) fail("round_to_nearest_bits(1 + 2^-52 - 2^-112, 52)");
+			if (!detail::round_to_nearest_bits(tie, 52, r) || r != sign * 1.0) fail("round_to_nearest_bits(1 + 2^-52, 52) ties to even");
+			C128 tie3(sign * 1.0);
+			tie3 += C128(sign * 3.0 * std::ldexp(1.0, -52));
+			if (!detail::round_to_nearest_bits(tie3, 52, r) || r != sign * (1.0 + std::ldexp(1.0, -50))) fail("round_to_nearest_bits(1 + 3 * 2^-52, 52) ties to even, 1 + 2^-50");
+			C128 justBelowTwo(sign * 2.0);
+			justBelowTwo -= C128(sign * std::ldexp(1.0, -60));
+			if (!detail::round_to_nearest_bits(justBelowTwo, 52, r) || r != sign * 2.0) fail("round_to_nearest_bits(2 - 2^-60, 52) is 2");
+			C128 belowTwo(sign * 2.0);
+			belowTwo -= C128(sign * (std::ldexp(1.0, -51) + std::ldexp(1.0, -60)));   // just below the grid point 2 - 2^-51
+			if (!detail::round_to_nearest_bits(belowTwo, 52, r) || r != sign * (2.0 - std::ldexp(1.0, -51) * 1.0)) fail("round_to_nearest_bits(2 - 2^-51 - 2^-60, 52) is 2 - 2^-51");
+		}
+	}
+	// a grid point past the source's max(): cfloat<128,5> 2^16 - 2^-40 lies between cfloat<57,5>'s
+	// maxpos 2^16 - 2^-36 and 2^16, past their midpoint, so it rounds to 2^16, which overflows to
+	// inf. Source(2^16) is infinite, and the midpoint test lost it: the cast gave maxpos
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		using C57 = cfloat<57, 5, std::uint32_t, false, false, false>;
+		static_assert(precision_bits_v<C57> == 51u, "cfloat<57,5> has 51 fraction bits");
+		C5 top(65536.0 - std::ldexp(1.0, -36));
+		// + 2^-37 + 2^-38 + 2^-39 + 2^-40 = 2^16 - 2^-40, as fraction bits: those powers are below the
+		// source's min normal 2^-14, so they cannot be added as values (the binade is 2^15, so bit
+		// 122 - (15 + k) is 2^-k)
+		for (int k = 37; k <= 40; ++k) top.setbit(static_cast<unsigned>(122 - (15 + k)));
+#if LONG_DOUBLE_SUPPORT
+		if constexpr (std::numeric_limits<long double>::digits >= 64) {
+			if (!(static_cast<long double>(top) == 65536.0L - std::ldexp(1.0L, -40))) fail("cfloat<128,5> holds 2^16 - 2^-40 (test premise)");
+		}
+#endif
+		C57 assigned;
+		universal_assign(assigned, top);
+		if (!universal_cast<C57>(top).isinf() || !assigned.isinf()) fail("cfloat<128,5>(2^16 - 2^-40) -> cfloat<57,5> overflows to inf");
+		double r = 0.0;
+		if (detail::round_to_nearest_bits(top, 52, r)) fail("round_to_nearest_bits declines when a grid point is past the source's max()");
+	}
+	// a target without subnormals flushes a value below its min normal before rounding: cfloat<128,15>
+	// 2^-14 - 2^-69 -> cfloat<58,5> or cfloat<57,5> (no subnormals, min normal 2^-14) is 0, and the
+	// round-to-nearest shortcuts rounded it up to 2^-14 first; 2^-14 itself stays 2^-14
+	{
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		using C58 = cfloat<58, 5, std::uint32_t, false, false, false>;
+		using C57 = cfloat<57, 5, std::uint32_t, false, false, false>;
+		for (int sign : { +1, -1 }) {
+			C128 below(sign * std::ldexp(1.0, -14));
+			below -= C128(sign * std::ldexp(1.0, -69));
+			C58 a58;
+			universal_assign(a58, below);
+			if (!universal_cast<C58>(below).iszero() || !a58.iszero()) fail("cfloat<128,15>(+-(2^-14 - 2^-69)) -> cfloat<58,5> without subnormals flushes to 0");
+			if (!universal_cast<C57>(below).iszero()) fail("cfloat<128,15>(+-(2^-14 - 2^-69)) -> cfloat<57,5> without subnormals flushes to 0");
+			const C128 exact(sign * std::ldexp(1.0, -14));
+			if (!(static_cast<double>(universal_cast<C58>(exact)) == sign * std::ldexp(1.0, -14))) fail("cfloat<128,15>(+-2^-14) -> cfloat<58,5> is +-2^-14");
+			if (!(static_cast<double>(universal_cast<C57>(exact)) == sign * std::ldexp(1.0, -14))) fail("cfloat<128,15>(+-2^-14) -> cfloat<57,5> is +-2^-14");
+		}
+	}
+	// ties at both parities, both signs, both sides, three binades
+	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, qd>("qd -> cfloat<32,8>", 23, -150, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<64, 11, std::uint32_t, true, false, false>, cfloat<128, 15, std::uint32_t, true, false, false>>("cfloat<128,15> -> cfloat<64,11>", 52, -112, 40, reportTestCases);
+	nrOfFailures += VerifyNarrowingTies<cfloat<64, 11, std::uint32_t, true, false, false>, dd>("dd -> cfloat<64,11>", 52, -100, 40, reportTestCases);
+	// a zero and the non-finite values keep the plain path, the sign of a zero included
+	if (!std::signbit(static_cast<double>(universal_cast<cfloat<32, 8>>(-dd(0.0))))) fail("dd -0 -> cfloat<32,8> is -0");
+	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::infinity())).isinf()) fail("dd inf -> cfloat<32,8> inf");
+	if (!universal_cast<cfloat<32, 8>>(dd(std::numeric_limits<double>::quiet_NaN())).isnan()) fail("dd NaN -> cfloat<32,8> NaN");
+	// dd and qd are not fixed-precision targets: a round to odd is not undone by them, so they never
+	// take the round-once path, whatever the long double (binary128 on aarch64 Linux admitted dd)
+	static_assert(!detail::narrowing_round_once_v<dd, qd>, "dd is not a round-once target");
+	static_assert(!detail::narrowing_round_once_v<qd, cfloat<256, 19, std::uint32_t, true, false, false>>, "qd is not a round-once target");
+	static_assert(detail::narrowing_round_once_v<cfloat<32, 8, std::uint32_t, true, false, false>, dd>, "a cfloat narrower than double is");
+	// a narrowing cast to a target wider than the intermediate accumulates every part: qd(1, 2^-80,
+	// 2^-160, 2^-240) -> dd rounds at the third part with a fourth to come, and used to decline to the
+	// plain path, which kept 64 bits (53 without long double) and returned 1, dropping 2^-80
+	{
+		const qd q = qd(1.0) + qd(std::ldexp(1.0, -80)) + qd(std::ldexp(1.0, -160)) + qd(std::ldexp(1.0, -240));
+		const dd d = universal_cast<dd>(q);
+		if (!(d[0] == 1.0 && d[1] == std::ldexp(1.0, -80))) fail("qd(1 + 2^-80 + 2^-160 + 2^-240) -> dd keeps 2^-80");
+	}
+	// outside double's normal range the round to odd goes through long double, where it has 64 bits:
+	// through double it declined, and the plain path rounded twice. cfloat<128,15>(2^2000 + 2^1949 +
+	// 2^1888) -> cfloat<64,13> (50 fraction bits): the long double drops 2^1888 and leaves the tie
+	// 2^2000 + 2^1949, which went to even, 2^2000; rounded once it is 2^2000 + 2^1950. And
+	// 2^-1023 + 2^-1075 + 2^-1135 -> cfloat<64,11> with subnormals, whose last place there is 2^-1074:
+	// 2^-1023, not 2^-1023 + 2^-1074, through the tie
+#if LONG_DOUBLE_SUPPORT
+	if constexpr (std::numeric_limits<long double>::digits >= 64 && std::numeric_limits<long double>::max_exponent > 2001) {
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		C128 big(std::ldexp(1.0L, 2000));
+		big += C128(std::ldexp(1.0L, 1949));
+		big += C128(std::ldexp(1.0L, 1888));
+		using C64e13 = cfloat<64, 13, std::uint32_t, true, false, false>;
+		const C64e13 expectedBig(std::ldexp(1.0L, 2000) + std::ldexp(1.0L, 1950));
+		if (!(universal_cast<C64e13>(big) == expectedBig)) fail("cfloat<128,15>(2^2000 + 2^1949 + 2^1888) -> cfloat<64,13> is 2^2000 + 2^1950");
+		C128 small(std::ldexp(1.0L, -1023));
+		small += C128(std::ldexp(1.0L, -1075));
+		small += C128(std::ldexp(1.0L, -1135));
+		using C64 = cfloat<64, 11, std::uint32_t, true, false, false>;
+		const double expectedSmall = std::ldexp(1.0, -1023) + std::ldexp(1.0, -1074);
+		if (!(static_cast<double>(universal_cast<C64>(small)) == expectedSmall)) fail("cfloat<128,15>(2^-1023 + 2^-1075 + 2^-1135) -> cfloat<64,11> is 2^-1023 + 2^-1074");
+	}
+#endif
+	// exactPart's read-back check: a part the target flushes to zero is not exact. cfloat<80,11> without
+	// subnormals has min() = 2^-1022, so the part 2^-1060 of dd(2^-1000 + 2^-1060) flushes; without the
+	// check it was summed as 0 and the cast returned 2^-1000. The expansion declines and the plain long
+	// double path holds the whole value, 2^-1000 (1 + 2^-60), in its 64 bits.
+#if LONG_DOUBLE_SUPPORT
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		using C80 = cfloat<80, 11, std::uint32_t, false, false, false>;
+		const dd x = dd(std::ldexp(1.0, -1000)) + dd(std::ldexp(1.0, -1060));
+		const C80 expected(std::ldexp(1.0L, -1000) + std::ldexp(1.0L, -1060));
+		if (!(expected != C80(std::ldexp(1.0, -1000)))) fail("cfloat<80,11> holds 2^-1000 + 2^-1060 (test premise)");
+		if (!(universal_cast<C80>(x) == expected)) fail("dd(2^-1000 + 2^-1060) -> cfloat<80,11> without subnormals keeps 2^-1060");
+	}
+#endif
 	return nrOfFailures;
 }
 
@@ -725,6 +980,7 @@ try {
 	////////////////////////////////////////////////////////////////////
 	// Section 7b: casts wider than the long double / double intermediate (#2133)
 	nrOfFailedTestCases += ReportTestResult(VerifyWidePrecisionCast(reportTestCases), "dd/qd/cfloat<128,15>", "wide precision cast");
+	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRoundsOnce(reportTestCases), "dd/qd/cfloat<128,15>", "narrowing cast rounds once");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

@@ -21,6 +21,7 @@ integer<nbits, BlockType, NumberType> pow(integer<nbits, BlockType, NumberType> 
 
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType>
 integer<nbits, BlockType, NumberType> pow(integer<nbits, BlockType, NumberType> x, double y) {
+	if (x.isnan()) return x;   // NaNN stays NaNN, also for y == 0, where std::pow(NaN, 0) is 1 (#2149)
 	return integer<nbits, BlockType, NumberType>(std::pow(double(x), double(y)));
 }
 
