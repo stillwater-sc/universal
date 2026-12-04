@@ -24,19 +24,60 @@
 //   static Wide exact_limit(bool negative)          the largest integer magnitude in range: maxpos or -maxneg
 //   bool exact_store(const Wide& p, const Wide& q, bool negative)   store |p| / |q| with the sign, if it fits
 //   void setzero(), setnan(), maxpos(), maxneg()
+#include <cstdint>
 #include <universal/internal/blockbinary/blockbinary.hpp>
 #include <universal/number/rational/best_rational.hpp>
 #include <universal/number/rational/exceptions.hpp>
 
 namespace sw { namespace universal { namespace rational_exact {
 
+// v >= 0 as a uint64, when its bits above 63 are clear
+template<typename Wide>
+bool fits_uint64(const Wide& v, std::uint64_t& out) {
+	out = 0;
+	constexpr unsigned bitsInBlock = Wide::bitsInBlock;
+	for (unsigned b = 0; b < Wide::nrBlocks; ++b) {
+		const std::uint64_t limb = static_cast<std::uint64_t>(v.block(b));
+		const unsigned shift = b * bitsInBlock;
+		if (shift >= 64u) { if (limb != 0) return false; continue; }
+		out |= limb << shift;
+	}
+	return true;
+}
+
+// The gcd by Stein's binary algorithm: shifts and subtractions, which work a limb at a time. It was
+// Euclid's with % on the wide blockbinary, a division per step, which made + - * / 3.5-6 times
+// slower once the operands passed a limb (#2152). Operands that fit 64 bits take native integers.
 template<typename Wide>
 Wide gcd(Wide a, Wide b) {   // a, b >= 0, not both zero
-	while (!b.iszero()) {
-		Wide r = a % b;
-		a = b;
-		b = r;
+	std::uint64_t x = 0, y = 0;
+	if (fits_uint64(a, x) && fits_uint64(b, y)) {
+		if (x == 0 || y == 0) { Wide g; g.clear(); g.setbits(x | y); return g; }
+		unsigned shift = 0;
+		while (((x | y) & 1u) == 0) { x >>= 1; y >>= 1; ++shift; }
+		while ((x & 1u) == 0) x >>= 1;
+		while (y != 0) {
+			while ((y & 1u) == 0) y >>= 1;
+			if (x > y) { const std::uint64_t t = x; x = y; y = t; }
+			y -= x;
+		}
+		Wide g;
+		g.clear();
+		g.setbits(x);
+		g <<= static_cast<int>(shift);
+		return g;
 	}
+	if (a.iszero()) return b;
+	if (b.iszero()) return a;
+	int shift = 0;
+	while (!a.test(0) && !b.test(0)) { a >>= 1; b >>= 1; ++shift; }
+	while (!a.test(0)) a >>= 1;
+	while (!b.iszero()) {
+		while (!b.test(0)) b >>= 1;
+		if (b < a) { const Wide t = a; a = b; b = t; }
+		b -= a;
+	}
+	a <<= shift;
 	return a;
 }
 

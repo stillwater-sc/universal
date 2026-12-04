@@ -90,6 +90,7 @@
 #include <universal/number/qd_cascade/math/functions/logarithm.hpp>
 #include <universal/number/qd_cascade/math/functions/truncate.hpp>
 #include <universal/number/shared/level_index_kernel.hpp>
+#include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104, #2152)
 
 namespace sw { namespace universal {
 
@@ -434,6 +435,15 @@ protected:
 	lindex& convert_ieee754(double rhs) noexcept {
 		if (std::isnan(rhs) || std::isinf(rhs)) { setnar(); return *this; }
 		if (rhs == 0.0) { setzero(); return *this; }
+		if constexpr (nbits <= 32) {
+			// psi in double first, as the arithmetic stages it (round_psi): dd_cascade only when the
+			// result lands within the double stage's tie band. Conversion always ran in dd_cascade and
+			// cost about 40 times a multiply (#2152)
+			const level_index::point<double> p = level_index::psi(std::fabs(rhs));
+			bool near_tie = false;
+			const std::uint64_t mag = round_point<double>(p.level, p.index, near_tie);
+			if (!near_tie) return set_magnitude(mag, rhs < 0.0);
+		}
 		return convert_magnitude(Working(std::fabs(rhs)), rhs < 0.0);
 	}
 
@@ -444,11 +454,18 @@ protected:
 		const bool negative = rhs < 0.0l;
 		const long double a = std::fabs(rhs);
 		if (a > static_cast<long double>(std::numeric_limits<double>::max())) {
-			// past double: take the first level in long double, psi(X) = 1 + psi(ln X)
-			const long double L = std::log(a);
-			const double hi = static_cast<double>(L);
-			const level_index::point<Working> p = level_index::psi(Working(hi) + Working(static_cast<double>(L - hi)));
-			return encode(p.level + 1, p.index, negative);
+			// past double: psi(X) = 1 + psi(ln X), with ln X = ln m + e ln 2 in qd_cascade for X = m 2^e
+			// (#2152). It took ln X from std::log in long double, whose 2^-64 error left about 6 bits
+			// of margin on the 2^-60 grid and misrounded about 0.2% of inputs. m's significand is at
+			// most 64 bits, so a hi + lo split is exact.
+			int e = 0;
+			const long double m = std::frexp(a, &e);
+			const double mhi = static_cast<double>(m);
+			const qd_cascade M = qd_cascade(mhi) + qd_cascade(static_cast<double>(m - static_cast<long double>(mhi)));
+			const qd_cascade L = log(M) + qdc_ln2 * qd_cascade(static_cast<double>(e));
+			const level_index::point<qd_cascade> p = level_index::psi(L);
+			bool near_tie = false;
+			return set_magnitude(round_point<qd_cascade>(p.level + 1, p.index, near_tie), negative);
 		}
 		// a long double significand is at most 64 bits, so a hi + lo split is exact
 		const double hi = static_cast<double>(a);
@@ -607,7 +624,7 @@ protected:
 		const std::uint64_t mid = (p00 >> 32) + (p01 & 0xFFFF'FFFFull) + (p10 & 0xFFFF'FFFFull);
 		const std::uint64_t lo = (p00 & 0xFFFF'FFFFull) | (mid << 32);
 		const std::uint64_t hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32);
-		// shift right by fbits, 1 <= fbits <= 61; the product is below 2^(2 fbits)
+		// shift right by fbits, 1 <= fbits <= 62 (lindex<64,1>); the product is below 2^(2 fbits) <= 2^124
 		std::uint64_t q = (hi << (64u - fbits)) | (lo >> fbits);
 		const std::uint64_t r = lo & index_mask, half = 1ull << (fbits - 1u);
 		if (r > half || (r == half && (q & 1ull))) ++q;
@@ -615,7 +632,7 @@ protected:
 	}
 	// a * 2^fbits / b for level-0 magnitudes a < b, rounded to nearest even, by long division
 	static std::uint64_t fixed_divide(std::uint64_t a, std::uint64_t b) noexcept {
-		std::uint64_t q = 0, r = a;   // r < b < 2^fbits <= 2^61, so 2r never overflows
+		std::uint64_t q = 0, r = a;   // r < b < 2^fbits <= 2^62, so 2r < 2^63 never overflows
 		for (unsigned i = 0; i < fbits; ++i) {
 			r <<= 1;
 			q <<= 1;
@@ -721,25 +738,84 @@ protected:
 		return sign() ? -v : v;
 	}
 
-	// Integer conversion saturates; it truncates toward zero, as a native cast does.
-	// NaR has no integer: it gives the most negative one, the place NaR has in the order.
+	// Integer casts follow the library's integer-cast rule (shared/integer_cast.hpp, #2104, decided
+	// for lindex on 2026-12-03, #2152): truncate toward zero, exactly; a value past the range
+	// saturates to +/-max() (unsigned: [0, max() - 1]); NaR gives the integer NaR, min() for a signed
+	// type and max() for an unsigned one. They went through double, which rounded instead of
+	// truncating (lindex<64,3> int(1 - 2^-60) was 1, and the value 2^60 - 179.44 became 2^60 - 128).
+	template<typename Integer>
+	Integer to_integer() const noexcept {
+		static_assert(std::is_integral_v<Integer> && sizeof(Integer) <= 8, "to_integer: an integer type of at most 64 bits");
+		if (isnar()) return integer_nar<Integer>();
+		if (iszero()) return Integer(0);
+		const bool negative = sign();
+		const std::uint64_t mag = magnitude_bits();
+		if (mag < one_bits) return Integer(0);   // psi < 1: |X| < 1
+		constexpr int digits = std::numeric_limits<Integer>::digits;   // magnitude bits
+		bool past = false;
+		std::uint64_t magnitude = floor_magnitude<dd_cascade>(mag, digits, past, 95);
+		if (past) return integer_saturate<Integer>(negative);
+		if (magnitude == ~std::uint64_t(0)) {   // too close to an integer for dd_cascade: qd_cascade decides
+			magnitude = floor_magnitude<qd_cascade>(mag, digits, past, 190);
+			if (past) return integer_saturate<Integer>(negative);
+			if (magnitude == ~std::uint64_t(0)) magnitude = nearest_magnitude(mag);   // an exact integer
+		}
+		return integer_from_magnitude<Integer>(negative, false, magnitude);
+	}
 	template<typename SignedInt>
-	SignedInt to_signed() const noexcept {
-		if (isnar()) return std::numeric_limits<SignedInt>::min();
-		const double d = to_ieee754<double>();
-		const double limit = std::ldexp(1.0, std::numeric_limits<SignedInt>::digits);
-		if (d >= limit)  return std::numeric_limits<SignedInt>::max();
-		if (d < -limit)  return std::numeric_limits<SignedInt>::min();
-		return static_cast<SignedInt>(d);
-	}
+	SignedInt to_signed() const noexcept { return to_integer<SignedInt>(); }
 	template<typename UnsignedInt>
-	UnsignedInt to_unsigned() const noexcept {
-		if (isnar()) return UnsignedInt(0);
-		const double d = to_ieee754<double>();
-		if (d <= 0.0) return UnsignedInt(0);
-		if (d >= std::ldexp(1.0, std::numeric_limits<UnsignedInt>::digits)) return std::numeric_limits<UnsignedInt>::max();
-		return static_cast<UnsignedInt>(d);
+	UnsignedInt to_unsigned() const noexcept { return to_integer<UnsignedInt>(); }
+
+private:
+	// |X| in W, for a magnitude encoding at level 4 or below whose value is below 2^digits; past
+	// is set when it is not
+	template<typename W>
+	W magnitude_value(std::uint64_t mag, int digits, bool& past) const noexcept {
+		past = false;
+		const int l = static_cast<int>(mag >> fbits);
+		const W f = index_in<W>(mag);
+		if (l <= 3) {
+			const W X = level_index::phi(level_index::point<W>{ l, f });
+			past = !(X < W(std::ldexp(1.0, digits)));
+			return X;
+		}
+		if (l > 4) { past = true; return W(0.0); }
+		const W L = level_index::phi(level_index::point<W>{ 3, f });   // X = e^L
+		if (!(L < W(static_cast<double>(digits) * 0.6931471805599453))) { past = true; return W(0.0); }
+		const W X = exp(L);
+		past = !(X < W(std::ldexp(1.0, digits)));
+		return X;
 	}
+	// floor(|X|) as a 64-bit magnitude, or all ones when |X| is within 2^-tolBits relative of an integer
+	template<typename W>
+	std::uint64_t floor_magnitude(std::uint64_t mag, int digits, bool& past, int tolBits) const noexcept {
+		const W X = magnitude_value<W>(mag, digits, past);
+		if (past) return 0;
+		const W fl = floor(X);
+		const W rem = X - fl;
+		const W tol = X * W(std::ldexp(1.0, -tolBits));
+		if (rem < tol || W(1.0) - rem < tol) return ~std::uint64_t(0);
+		return integer_bits_of(fl);
+	}
+	// the nearest integer to |X|: an encoding whose value is an integer to qd_cascade's precision is one
+	std::uint64_t nearest_magnitude(std::uint64_t mag) const noexcept {
+		bool past = false;
+		const qd_cascade X = magnitude_value<qd_cascade>(mag, 64, past);
+		return integer_bits_of(floor(X + qd_cascade(0.5)));
+	}
+	// an integer-valued cascade below 2^64 as a uint64, its limbs summed in wrapping arithmetic
+	static std::uint64_t integer_bits_of(const dd_cascade& v) noexcept {
+		return limb_bits(v.high()) + limb_bits(v.low());
+	}
+	static std::uint64_t integer_bits_of(const qd_cascade& v) noexcept {
+		return limb_bits(v[0]) + limb_bits(v[1]) + limb_bits(v[2]) + limb_bits(v[3]);
+	}
+	static std::uint64_t limb_bits(double d) noexcept {   // an integer-valued double of magnitude below 2^64
+		if (d >= 0.0) return (d >= 18446744073709551616.0) ? ~std::uint64_t(0) : static_cast<std::uint64_t>(d);
+		return ~static_cast<std::uint64_t>(-d) + 1u;   // two's complement of the magnitude
+	}
+public:
 
 private:
 	BlockBinary _block;

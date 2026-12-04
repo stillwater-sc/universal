@@ -44,9 +44,11 @@ public:
 	// min() = 2^(min_exponent - 1) = 2^-fbits
 	static constexpr int min_exponent   = 1 - static_cast<int>(LINDEX::fbits);
 	static constexpr int min_exponent10 = sw::universal::decimal_min_exponent10(min_exponent);
-	// the true value is about log2(phi(2^lbits)), far past any int: saturate
-	static constexpr int max_exponent   = std::numeric_limits<int>::max();
-	static constexpr int max_exponent10 = std::numeric_limits<int>::max();
+	// maxpos < 2^max_exponent and 10^max_exponent10 <= maxpos (#2152): for lbits = 1 maxpos is just
+	// below phi(2) = e, for lbits = 2 just below phi(4) = 3814279.1, and from lbits = 3 log2(maxpos)
+	// is far past any int, which saturates. They were INT_MAX for every lbits.
+	static constexpr int max_exponent   = (LINDEX::lbits == 1) ? 2 : ((LINDEX::lbits == 2) ? 22 : std::numeric_limits<int>::max());
+	static constexpr int max_exponent10 = (LINDEX::lbits == 1) ? 0 : ((LINDEX::lbits == 2) ? 6 : std::numeric_limits<int>::max());
 	static constexpr bool has_infinity      = false;
 	static constexpr bool has_quiet_NaN     = true;   // NaR
 	static constexpr bool has_signaling_NaN = false;

@@ -16,7 +16,10 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <random>
 #include <universal/number/lindex/lindex.hpp>
+#include <universal/number/efloat/efloat.hpp>
+#include <universal/number/efloat/mathlib.hpp>
 #include <universal/verification/lindex_conversion_vectors.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -119,11 +122,12 @@ int VerifySpecialCases(bool reportTestCases) {
 		// the type has no infinity, but maxpos is past double: +-inf is the honest IEEE answer
 		check(double(L(SpecificValue::maxpos)) == std::numeric_limits<double>::infinity(), "maxpos -> +inf");
 		check(double(L(SpecificValue::maxneg)) == -std::numeric_limits<double>::infinity(), "maxneg -> -inf");
-		// integers saturate
+		// integers saturate by the #2104 rule (#2152): to +-max(), so min() stays the NaR's, and an
+		// unsigned type to max() - 1, so max() stays the NaR's
 		check(int(L(SpecificValue::maxpos)) == std::numeric_limits<int>::max(), "int(maxpos)");
-		check(int(L(SpecificValue::maxneg)) == std::numeric_limits<int>::min(), "int(maxneg)");
+		check(int(L(SpecificValue::maxneg)) == -std::numeric_limits<int>::max(), "int(maxneg)");
 		check((long long)(L(SpecificValue::maxpos)) == std::numeric_limits<long long>::max(), "long long(maxpos)");
-		check((unsigned long long)(L(SpecificValue::maxpos)) == std::numeric_limits<unsigned long long>::max(), "unsigned long long(maxpos)");
+		check((unsigned long long)(L(SpecificValue::maxpos)) == std::numeric_limits<unsigned long long>::max() - 1u, "unsigned long long(maxpos)");
 	}
 	else {
 		// lbits = 2 tops out at level 3: maxpos of lindex<16,2> is phi(4 - 2^-13) = 3795151.4
@@ -136,7 +140,88 @@ int VerifySpecialCases(bool reportTestCases) {
 	return fails;
 }
 
+// Integer casts truncate toward zero, exactly (#2152, the #2104 rule): through double, lindex<64,3>
+// int(1 - 2^-60) was 1 and the value 2^60 - 179.44 became 2^60 - 128. The reference is the floor of
+// the value in qd_cascade, about 200 bits, for the encodings at, just below and just above each
+// integer k: k - 1 ulp, k, k + 1 ulp.
+template<unsigned nbits, unsigned lbits, typename bt = std::uint8_t>
+int VerifyIntegerTruncation(int kmax, bool reportTestCases) {
+	using L = lindex<nbits, lbits, bt>;
+	constexpr unsigned fbits = L::fbits;
+	int fails = 0;
+	auto exactFloor = [](const L& x) {
+		const std::uint64_t mag = x.magnitude_bits();
+		const qd_cascade v = level_index::phi(level_index::point<qd_cascade>{ static_cast<int>(mag >> fbits), L::template index_in<qd_cascade>(mag) });
+		const qd_cascade f = floor(v);
+		return static_cast<long long>(f[0]) + static_cast<long long>(f[1]) + static_cast<long long>(f[2]) + static_cast<long long>(f[3]);
+	};
+	for (int k = 1; k <= kmax; ++k) {
+		L x(k), lo, hi;
+		lo = x; --lo;
+		hi = x; ++hi;
+		for (const L& v : { lo, x, hi }) {
+			const long long got = static_cast<long long>(v), expected = exactFloor(v);
+			if (got != expected || static_cast<long long>(-v) != -expected) {
+				++fails;
+				if (reportTestCases && fails < 10) std::cerr << "FAIL: " << type_tag(v) << ' ' << to_hex(v) << " casts to " << got << ", expected " << expected << '\n';
+			}
+		}
+	}
+	return fails;
+}
+
+int VerifyIntegerEdges(bool reportTestCases) {
+	using L = lindex<64, 3>;
+	int fails = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++fails; if (reportTestCases) std::cerr << "FAIL: lindex<64,3> " << what << '\n'; } };
+	L one(1.0), below;
+	below = one; --below;
+	check(int(below) == 0 && int(-below) == 0, "int(1 - 2^-60) is 0");
+	L big(static_cast<long long>(1ll << 60)), justBelow;
+	justBelow = big; --justBelow;   // the value 2^60 - 179.44
+	check(static_cast<long long>(justBelow) == (1ll << 60) - 180, "the encoding just below 2^60 truncates to 2^60 - 180");
+	check(int(L(SpecificValue::nar)) == std::numeric_limits<int>::min() && (unsigned)(L(SpecificValue::nar)) == std::numeric_limits<unsigned>::max(), "NaR casts to the integer NaR");
+	check(int(L(SpecificValue::maxpos)) == std::numeric_limits<int>::max() && int(L(SpecificValue::maxneg)) == -std::numeric_limits<int>::max(), "saturation to +-max()");
+	check((unsigned)(L(SpecificValue::maxpos)) == std::numeric_limits<unsigned>::max() - 1u, "unsigned saturation to max() - 1");
+	return fails;
+}
+
 #if LONG_DOUBLE_SUPPORT
+// A long double past DBL_MAX converts correctly rounded (#2152): the reference is psi(X) = 1 + psi(ln X)
+// with ln X in efloat at 400 bits, psi iterated in efloat, and the index rounded to the nearest
+// multiple of 2^-fbits. std::log in long double left about 6 bits of margin on the 2^-60 grid and
+// misrounded about 0.2% of inputs.
+template<unsigned nbits, unsigned lbits>
+int VerifyLongDoublePastDouble(int trials, bool reportTestCases) {
+	using L = lindex<nbits, lbits>;
+	using E = efloat<72>;
+	constexpr unsigned fbits = L::fbits;
+	int fails = 0;
+	if constexpr (std::numeric_limits<long double>::max_exponent > 2000) {
+		std::mt19937_64 rng(2152u);
+		for (int t = 0; t < trials; ++t) {
+			const int e = 1100 + static_cast<int>(rng() % 14000);
+			const long double m = 0.5l + static_cast<long double>(rng() >> 11) * std::ldexp(1.0l, -54);
+			const long double x = std::ldexp(m, e);
+			// psi(x) in efloat: the level is the number of logs to bring x below 1
+			E v(x);
+			v.set_precision(400);
+			int level = 0;
+			while (!(v < E(1.0))) { v = log(v); ++level; }
+			const E scaled = ldexp(v, static_cast<int>(fbits));
+			const E q = floor(scaled + E(0.5));
+			const std::uint64_t index = static_cast<std::uint64_t>(double(floor(ldexp(q, -32)))) * 4294967296ull + static_cast<std::uint64_t>(double(q - ldexp(floor(ldexp(q, -32)), 32)));
+			const std::uint64_t expected = (static_cast<std::uint64_t>(level) << fbits) + index;
+			const L got(x);
+			if (got.raw_bits() != expected) {
+				++fails;
+				if (reportTestCases && fails < 10) std::cerr << "FAIL: " << type_tag(got) << " from long double " << x << ": " << to_hex(got) << ", expected 0x" << std::hex << expected << std::dec << '\n';
+			}
+		}
+	}
+	return fails;
+}
+
 // long double: a value a double holds converts the same as that double, and a value past
 // DBL_MAX lands between psi(DBL_MAX) and the next level rather than on NaR
 template<unsigned nbits, unsigned lbits>
@@ -200,6 +285,9 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult((VerifyIntegerTruncation<64, 3>(1000, reportTestCases)), "lindex<64,3>", "integer truncation near integers");
+	nrOfFailedTestCases += ReportTestResult((VerifyIntegerTruncation<32, 3, std::uint32_t>(1000, reportTestCases)), "lindex<32,3>", "integer truncation near integers");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerEdges(reportTestCases), "lindex<64,3>", "integer casts");
 	nrOfFailedTestCases += ReportTestResult(VerifyFromNative< 8, 3>(reportTestCases), "lindex< 8,3>", "from native");
 	nrOfFailedTestCases += ReportTestResult(VerifyFromNative<16, 3>(reportTestCases), "lindex<16,3>", "from native");
 	nrOfFailedTestCases += ReportTestResult(VerifyFromNative<32, 3>(reportTestCases), "lindex<32,3>", "from native");
@@ -224,6 +312,7 @@ try {
 #if LONG_DOUBLE_SUPPORT
 	nrOfFailedTestCases += ReportTestResult(VerifyLongDouble<32, 3>(reportTestCases), "lindex<32,3>", "long double");
 	nrOfFailedTestCases += ReportTestResult(VerifyLongDouble<64, 3>(reportTestCases), "lindex<64,3>", "long double");
+	nrOfFailedTestCases += ReportTestResult((VerifyLongDoublePastDouble<64, 3>(2000, reportTestCases)), "lindex<64,3>", "long double past DBL_MAX, correctly rounded");
 #endif
 #endif
 

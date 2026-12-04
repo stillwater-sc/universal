@@ -667,7 +667,10 @@ public:
 	// selectors
 	constexpr bool    sign()                  const noexcept { return _block.sign(); }
 	// integer() is floor(x) and fraction() is x - floor(x), in [0, 1), from the encoding: clearing
-	// the fraction bits of a two's complement value floors it (#2111: through double, wrong past 53 bits)
+	// the fraction bits of a two's complement value floors it (#2111: through double, wrong past 53 bits).
+	// With nbits == rbits there are no integer bits and the values are [-1/2, 1/2): floor(x) = -1 and
+	// x + 1 are both out of range for a negative x, so the split the type can hold is integer() = 0
+	// and fraction() = x, in [-1/2, 1/2) (#2152)
 	constexpr fixpnt  integer()               const noexcept { fixpnt f(*this); for (unsigned i = 0; i < rbits && i < nbits; ++i) f._block.setbit(i, false); return f; }
 	constexpr fixpnt  fraction()              const noexcept { fixpnt f(*this); for (unsigned i = rbits; i < nbits; ++i) f._block.setbit(i, false); return f; }
 	constexpr bool    iszero()                const noexcept { return _block.iszero(); }
@@ -1077,6 +1080,20 @@ constexpr int fixpnt_compare_integer(const fixpnt<nbits, rbits, arithmetic, bt>&
 		return (f < b) ? -1 : ((b < f) ? 1 : 0);
 	}
 	else {
+		// an integer inside the fixpnt's own integer range converts exactly, with no widening: widening
+		// both operands made every such comparison 4.5-7.6 times slower (#2152)
+		constexpr unsigned ib = nbits - rbits;
+		if constexpr (ib >= 2u && ib <= 63u) {
+			constexpr long long hi = (1ll << (ib - 1u)) - 1;
+			constexpr long long lo = -(1ll << (ib - 1u));
+			bool fits = false;
+			if constexpr (std::is_signed_v<Int>) fits = static_cast<long long>(v) >= lo && static_cast<long long>(v) <= hi;
+			else fits = static_cast<unsigned long long>(v) <= static_cast<unsigned long long>(hi);
+			if (fits) {
+				const fixpnt<nbits, rbits, arithmetic, bt> b(v);
+				return (f < b) ? -1 : ((b < f) ? 1 : 0);
+			}
+		}
 		using Wide = fixpnt<rbits + ibits, rbits, arithmetic, bt>;
 		Wide a;
 		a = f;           // widening with the same radix point: exact
@@ -1107,7 +1124,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
@@ -1131,7 +1148,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
@@ -1155,7 +1172,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
@@ -1179,7 +1196,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
@@ -1203,7 +1220,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
@@ -1227,7 +1244,7 @@ constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return (fixpnt_compare_integer(lhs, rhs) < 0) || (fixpnt_compare_integer(lhs, rhs) == 0);
+	return fixpnt_compare_integer(lhs, rhs) <= 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {

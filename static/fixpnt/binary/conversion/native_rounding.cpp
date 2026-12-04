@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <cstdint>
 #include <cmath>
+#include <limits>
 
 #include <universal/number/fixpnt/fixpnt.hpp>
 #include <universal/verification/test_reporters.hpp>
@@ -77,6 +78,52 @@ int VerifyNativeRounding(unsigned long long nrSamples, bool reportTestCases) {
 #define REGRESSION_LEVEL_4 1
 #endif
 
+// the edges of the native range (#2152): float's subnormals, overflow to infinity, a long double
+// target, and the constant-evaluated branch of to_native
+inline int VerifyNativeEdges(bool reportTestCases) {
+	using namespace sw::universal;
+	int fails = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; } };
+	{
+		// fixpnt<160,150>: minpos is 2^-150, below float's smallest subnormal 2^-149
+		using F = fixpnt<160, 150, Modulo, std::uint32_t>;
+		F one_ulp(0), three_ulp(0), sub(0);   // the default constructor leaves the bits uninitialized
+		one_ulp.setbit(0);                       // 2^-150: a tie between 0 and 2^-149, to even: 0
+		three_ulp.setbit(0); three_ulp.setbit(1); // 3 2^-150 = 1.5 2^-149: a tie, to even: 2^-148
+		sub.setbit(20);                          // 2^-130: a float subnormal, exact
+		check(float(one_ulp) == 0.0f, "2^-150 to float rounds to 0, ties to even");
+		check(float(three_ulp) == std::ldexp(1.0f, -148), "3 2^-150 to float rounds to 2^-148, ties to even");
+		check(float(sub) == std::ldexp(1.0f, -130), "2^-130 to float is the exact subnormal");
+		check(double(sub) == std::ldexp(1.0, -130), "2^-130 to double");
+	}
+	{
+		// past float's range: 2^200 overflows to inf in float and is exact in double
+		using F = fixpnt<210, 0, Modulo, std::uint32_t>;
+		F big(0);
+		big.setbit(200);
+		check(std::isinf(float(big)) && float(big) > 0.0f, "2^200 to float is +inf");
+		check(double(big) == std::ldexp(1.0, 200), "2^200 to double is exact");
+		check(std::isinf(float(-big)) && float(-big) < 0.0f, "-2^200 to float is -inf");
+	}
+#if LONG_DOUBLE_SUPPORT
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		// a 64-bit significand is exact in an x87 or binary128 long double
+		using F = fixpnt<128, 64, Modulo, std::uint64_t>;
+		F v(0);
+		v.setbit(62 + 64); v.setbit(64); v.setbit(0);   // 2^62 + 1 + 2^-64 (bit 127 is the sign): rounded once
+		const long double expected = std::ldexp(1.0l, 62) + 1.0l;   // 2^-64 is below half an ulp of 2^62
+		check(static_cast<long double>(v) == expected, "fixpnt<128,64> to long double rounds once");
+	}
+#endif
+	{
+		// to_native in a constant expression
+		constexpr double c = double(fixpnt<16, 8, Modulo, std::uint8_t>(1.5));
+		static_assert(c == 1.5, "to_native is usable in a constant expression");
+		check(c == 1.5, "constexpr to_native");
+	}
+	return fails;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -97,6 +144,7 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeEdges(reportTestCases), test_tag, "subnormals, overflow, long double, constexpr");
 	nrOfFailedTestCases += ReportTestResult((VerifyNativeRounding<64, 0, Modulo, std::uint64_t, float>(20000, reportTestCases)), test_tag, "fixpnt<64,0,Modulo,uint64_t> -> float");
 	nrOfFailedTestCases += ReportTestResult((VerifyNativeRounding<64, 0, Modulo, std::uint64_t, double>(20000, reportTestCases)), test_tag, "fixpnt<64,0,Modulo,uint64_t> -> double");
 	nrOfFailedTestCases += ReportTestResult((VerifyNativeRounding<32, 16, Saturate, std::uint32_t, float>(20000, reportTestCases)), test_tag, "fixpnt<32,16,Saturate,uint32_t> -> float");
