@@ -206,6 +206,7 @@ bool bracket_in_intermediate(const Source& src, intermediate_bracket<I, Source>&
 	// min normal); the doubled form could overflow at the source's top, where the halves are exact.
 	// Exact either way: one bit past I in a source wider than I.
 	const Source ns(next);
+	if (!(static_cast<I>(ns) == next)) return false;   // next is past the source's range: the plain path
 	const Source hHalf = hs * Source(0.5), nHalf = ns * Source(0.5);
 	b.next = next;
 	if (hHalf + hHalf == hs && nHalf + nHalf == ns) {
@@ -307,6 +308,10 @@ bool round_to_nearest_bits(const Source& src, int p, double& out) noexcept {
 	}
 	const double hi = lo + unit;
 	const Source ls(lo), hs(hi);
+	// both grid points must be source values: past the source's max(), Source(hi) is infinite, the
+	// halves test accepts inf + inf == inf, and the midpoint lost the comparison (cfloat<128,5>
+	// 2^16 - 2^-40 -> cfloat<57,5> gave maxpos instead of inf)
+	if (!(static_cast<double>(ls) == lo && static_cast<double>(hs) == hi)) return false;
 	double r = lo;
 	if (!(a == ls)) {
 		if (hs < a || a < ls) return false;     // not bracketed: the source's conversion was not faithful

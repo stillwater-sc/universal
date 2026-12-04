@@ -587,6 +587,29 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 			if (!detail::round_to_nearest_bits(belowTwo, 52, r) || r != sign * (2.0 - std::ldexp(1.0, -51) * 1.0)) fail("round_to_nearest_bits(2 - 2^-51 - 2^-60, 52) is 2 - 2^-51");
 		}
 	}
+	// a grid point past the source's max(): cfloat<128,5> 2^16 - 2^-40 lies between cfloat<57,5>'s
+	// maxpos 2^16 - 2^-36 and 2^16, past their midpoint, so it rounds to 2^16, which overflows to
+	// inf. Source(2^16) is infinite, and the midpoint test lost it: the cast gave maxpos
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		using C57 = cfloat<57, 5, std::uint32_t, false, false, false>;
+		static_assert(precision_bits_v<C57> == 51u, "cfloat<57,5> has 51 fraction bits");
+		C5 top(65536.0 - std::ldexp(1.0, -36));
+		// + 2^-37 + 2^-38 + 2^-39 + 2^-40 = 2^16 - 2^-40, as fraction bits: those powers are below the
+		// source's min normal 2^-14, so they cannot be added as values (the binade is 2^15, so bit
+		// 122 - (15 + k) is 2^-k)
+		for (int k = 37; k <= 40; ++k) top.setbit(static_cast<unsigned>(122 - (15 + k)));
+#if LONG_DOUBLE_SUPPORT
+		if constexpr (std::numeric_limits<long double>::digits >= 64) {
+			if (!(static_cast<long double>(top) == 65536.0L - std::ldexp(1.0L, -40))) fail("cfloat<128,5> holds 2^16 - 2^-40 (test premise)");
+		}
+#endif
+		C57 assigned;
+		universal_assign(assigned, top);
+		if (!universal_cast<C57>(top).isinf() || !assigned.isinf()) fail("cfloat<128,5>(2^16 - 2^-40) -> cfloat<57,5> overflows to inf");
+		double r = 0.0;
+		if (detail::round_to_nearest_bits(top, 52, r)) fail("round_to_nearest_bits declines when a grid point is past the source's max()");
+	}
 	// ties at both parities, both signs, both sides, three binades
 	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
 	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);
