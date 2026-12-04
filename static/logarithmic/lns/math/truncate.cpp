@@ -11,6 +11,40 @@
 
 namespace sw { namespace universal {
 
+// trunc, floor, ceil and round of every encoding against the double reference: the layouts' values are
+// exact enough in double that its truncations are right, and none is within 2^-40 of an integer it is not
+template<typename TestType>
+int VerifyTruncations(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	for (uint64_t i = 0; i < (uint64_t(1) << TestType::nbits); ++i) {
+		TestType a;
+		a.setbits(i);
+		if (a.isnan()) continue;
+		const double d = double(a);
+		const bool ok = (trunc(a) == TestType(std::trunc(d))) && (floor(a) == TestType(std::floor(d)))
+		             && (ceil(a) == TestType(std::ceil(d))) && (round(a) == TestType(std::round(d)));
+		if (!ok) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL truncations of " << to_binary(a) << " : " << d << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+// past double's range and at the extremes: through double, ceil(minpos) on lns<32,8> was 0 and every value
+// past 2^1024 was lost
+template<typename TestType>
+int VerifyTruncationsPastDouble(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(TestType()) << ' ' << what << '\n'; } };
+	const TestType one(1), minpos(SpecificValue::minpos), maxpos(SpecificValue::maxpos), big = ldexp(one, 2000);
+	check(ceil(minpos) == one && floor(-minpos) == -one && trunc(minpos).iszero() && round(minpos).iszero(), "minpos");
+	check(trunc(big) == big && floor(-big) == -big && ceil(maxpos) == maxpos, "values past 2^1024 are integers");
+	check(trunc(TestType(1234.75)) == TestType(1234) && floor(TestType(-1234.75)) == TestType(-1235) && round(TestType(1234.75)) == TestType(1235), "1234.75");
+	check(ceil(TestType(4)) == TestType(4) && floor(TestType(-4)) == TestType(-4), "an exact power of two is its own ceil and floor");
+	return nrOfFailedTestCases;
+}
+
 template<typename TestType>
 int VerifyFloor(bool reportTestCases) {
 	using namespace sw::universal;
@@ -95,16 +129,26 @@ try {
 #if MANUAL_TESTING
 	// generate individual testcases to hand trace/debug
 
-	nrOfFailedTestCases = ReportTestResult(VerifyFloor< lns<8, 2, uint8_t> >(reportTestCases), "floor", "lns<8,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCeil < lns<8, 2, uint8_t> >(reportTestCases), "ceil ", "lns<8,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyFloor< lns<8, 2, uint8_t> >(reportTestCases), "floor", "lns<8,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCeil < lns<8, 2, uint8_t> >(reportTestCases), "ceil ", "lns<8,2>");
+	// all four against double, from the exponent field without a double (#2150)
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncations< lns<12, 5, uint16_t> >(reportTestCases), "trunc/floor/ceil/round", "lns<12,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncations< lns<11, 1, uint8_t> >(reportTestCases), "trunc/floor/ceil/round", "lns<11,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncationsPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "truncations past double", "lns<32,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncationsPastDouble< lns<80, 40, uint16_t> >(reportTestCases), "truncations past double", "lns<80,40>");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;  // ignore failures in manual testing mode
 #else
 
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases = ReportTestResult(VerifyFloor< lns<8, 2, uint8_t> >(reportTestCases), "floor", "lns<8,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCeil < lns<8, 2, uint8_t> >(reportTestCases), "ceil ", "lns<8,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyFloor< lns<8, 2, uint8_t> >(reportTestCases), "floor", "lns<8,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCeil < lns<8, 2, uint8_t> >(reportTestCases), "ceil ", "lns<8,2>");
+	// all four against double, from the exponent field without a double (#2150)
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncations< lns<12, 5, uint16_t> >(reportTestCases), "trunc/floor/ceil/round", "lns<12,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncations< lns<11, 1, uint8_t> >(reportTestCases), "trunc/floor/ceil/round", "lns<11,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncationsPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "truncations past double", "lns<32,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyTruncationsPastDouble< lns<80, 40, uint16_t> >(reportTestCases), "truncations past double", "lns<80,40>");
 
 #endif
 

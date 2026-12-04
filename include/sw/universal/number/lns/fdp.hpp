@@ -73,16 +73,18 @@ quire_mul(const lns<nbits, rbits, bt, xtra...>& lhs,
 	// integer_bits = nbits - 1 - rbits. Product exponents can be up to
 	// 2x the single-operand maximum.
 	constexpr unsigned integer_bits = nbits - 1u - rbits;
-	constexpr unsigned max_single_exp = (1u << integer_bits) - 1u;
-	constexpr bool fits_in_double = (2u * max_single_exp <= 1023u);
+	// 2 (2^integer_bits - 1) <= 1023 means integer_bits <= 9; testing that directly avoids the shift
+	// 1u << integer_bits, which did not compile for integer_bits >= 32 (lns<64,8,uint64_t>, #2150)
+	constexpr bool fits_in_double = (integer_bits <= 9u);
 
 	ResultBT product;
 
-	if (lhs.iszero() || rhs.iszero()) return product;
+	// NaN first: NaN * 0 is NaN, and the zero test returned zero for it (#2150)
 	if (lhs.isnan() || rhs.isnan()) {
 		product.setnan();
 		return product;
 	}
+	if (lhs.iszero() || rhs.iszero()) return product;
 
 	bool product_sign = lhs.sign() ^ rhs.sign();
 	int scale{0};

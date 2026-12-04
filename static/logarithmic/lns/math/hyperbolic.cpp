@@ -101,9 +101,57 @@ void GenerateTestCaseAtanh(Ty v) {
 }
 
 
-#define MANUAL_TESTING 1
+// the hyperbolic functions past double's range evaluate in efloat (#2150, USER decision: libm when the
+// layout fits a double, efloat Ziv past it): within one encoding of libm where libm can be trusted
+template<typename Lns>
+int VerifyHyperbolicPastDouble(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto near = [](const Lns& got, double ref) {
+		const Lns r(ref);
+		Lns up(r), dn(r);
+		++up;
+		--dn;
+		return got == r || got == up || got == dn || (got.isnan() && r.isnan());
+	};
+	for (double v : { -4.0, -0.75, -1.0e-3, 0.1, 0.5, 1.5, 3.0, 9.0 }) {
+		const Lns x(v);
+		const double d = double(x);
+		bool ok = near(sinh(x), std::sinh(d)) && near(cosh(x), std::cosh(d)) && near(tanh(x), std::tanh(d)) && near(asinh(x), std::asinh(d));
+		if (d > 1.0) ok = ok && near(acosh(x), std::acosh(d));
+		if (d > -1.0 && d < 1.0) ok = ok && near(atanh(x), std::atanh(d));
+		if (!ok) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << type_tag(x) << " hyperbolic at " << d << '\n';
+		}
+	}
+	// past double's range: cosh(x) = e^x / 2 for x near 2000 is about 2^2884, inf in double
+	const Lns x2000(2000.0);
+	const Lns c = cosh(x2000);
+	const double expected = double(x2000) * 1.4426950408889634 - 1.0;   // log2(e^x / 2)
+	if (c.isnan() || c == Lns(SpecificValue::maxpos) || std::fabs(double(log2(c)) - expected) > 0.005 * expected) {   // log2(c) itself is an lns<32,8>: 0.3% steps
+		++nrOfFailedTestCases;
+		if (reportTestCases) std::cerr << "FAIL " << type_tag(c) << " cosh(2000)\n";
+	}
+	return nrOfFailedTestCases;
+}
 
-const double pi = 3.14159265358979323846;
+#define MANUAL_TESTING 0
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
+
+#if MANUAL_TESTING
+const double pi = 3.14159265358979323846;   // the hand-traced cases only
+#endif
 
 int main()
 try {
@@ -138,6 +186,27 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS; // ignore failures
 #else
+
+#if REGRESSION_LEVEL_1
+	// exhaustive against libm: lns<8,2> fits a double
+	nrOfFailedTestCases += ReportTestResult(VerifySinh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "sinh");
+	nrOfFailedTestCases += ReportTestResult(VerifyCosh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "cosh");
+	nrOfFailedTestCases += ReportTestResult(VerifyTanh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "tanh");
+	nrOfFailedTestCases += ReportTestResult(VerifyAtanh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "atanh");
+	nrOfFailedTestCases += ReportTestResult(VerifyAcosh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "acosh");
+	nrOfFailedTestCases += ReportTestResult(VerifyAsinh< lns<8, 2, uint8_t> >(reportTestCases), "lns<8,2>", "asinh");
+	// past double's range: efloat
+	nrOfFailedTestCases += ReportTestResult(VerifyHyperbolicPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "lns<32,8>", "hyperbolic past double");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

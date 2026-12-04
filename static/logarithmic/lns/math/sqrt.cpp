@@ -119,6 +119,31 @@ int VerifySpecialValues(bool reportTestCases) {
 #define REGRESSION_LEVEL_4 1
 #endif
 
+// rsqrt negates the root's exponent: exactly 1 / sqrt(a), correctly rounded (#2150: it called a
+// reciprocate() that does not exist, so it did not compile)
+template<typename Lns>
+int VerifyRsqrt(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	for (uint64_t i = 0; i < (uint64_t(1) << Lns::nbits); ++i) {
+		Lns a;
+		a.setbits(i);
+		const Lns r = rsqrt(a);
+		Lns ref;
+		if (a.isnan() || (a.sign() && !a.iszero())) ref.setnan();
+		else if (a.iszero()) ref = Lns(SpecificValue::maxpos);
+		else ref = Lns(1) / sqrt(a);
+		if (!(r == ref) && !(r.isnan() && ref.isnan())) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL rsqrt(" << to_binary(a) << ") = " << to_binary(r) << " != " << to_binary(ref) << '\n';
+		}
+	}
+	if constexpr (Lns::max_exponent >= 3) {   // 4 and 1/4 in range
+		if (!(rsqrt(Lns(4)) == Lns(0.5)) || !(rsqrt(Lns(0.25)) == Lns(2))) ++nrOfFailedTestCases;
+	}
+	return nrOfFailedTestCases;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -141,6 +166,8 @@ try {
 #if REGRESSION_LEVEL_1
 	// exhaustive
 	nrOfFailedTestCases += ReportTestResult((VerifySqrt<lns<8, 2, std::uint8_t>>(reportTestCases)), "lns<8,2>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRsqrt<lns<8, 2, std::uint8_t>>(reportTestCases)), "lns<8,2>", "rsqrt");
+	nrOfFailedTestCases += ReportTestResult((VerifyRsqrt<lns<10, 7, std::uint8_t>>(reportTestCases)), "lns<10,7>", "rsqrt");
 	nrOfFailedTestCases += ReportTestResult((VerifySqrt<lns<10, 4, std::uint8_t>>(reportTestCases)), "lns<10,4>", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifySqrt<lns<12, 0, std::uint8_t>>(reportTestCases)), "lns<12,0>", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifySqrt<lns<16, 8, std::uint16_t>>(reportTestCases)), "lns<16,8>", test_tag);

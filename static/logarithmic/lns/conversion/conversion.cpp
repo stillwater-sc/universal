@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <universal/number/lns/lns.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <random>
 
 namespace sw { namespace universal {
 
@@ -242,6 +243,110 @@ void GenerateTestCase(double input, double reference, const TestType& result) {
 #define REGRESSION_LEVEL_4 1
 #endif
 
+namespace sw { namespace universal {
+
+	// The exponent a native value converts to is z = 2^rbits log2|v| rounded once to the nearest integer
+	// (#2150). This reference computes z in efloat at 400 bits, apart from the conversion's double fast
+	// path, and compares the exponent field.
+	template<typename Lns>
+	bool MatchesReference(double v, const Lns& c) {
+		using E = lns_rounding::E;
+		E a(v < 0.0 ? -v : v);
+		a.set_precision(400);
+		const E z = ldexp(log2(a), static_cast<int>(Lns::rbits));
+		const E n = floor(z + E(0.5));   // a rational v is never on a tie
+		Lns ref;
+		lns_rounding::encode(n, v < 0.0, ref);
+		for (unsigned i = 0; i < Lns::nbits; ++i) if (ref.at(i) != c.at(i)) return false;
+		return true;
+	}
+
+	// float input equals double(f) input, and both are correctly rounded: the float went through its own
+	// log2 and a second rounding (3% of lns<24,16> values, every lns<64,50> one disagreed)
+	template<typename Lns>
+	int VerifyNativeRounding(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		std::mt19937_64 rng(0x2150u + Lns::rbits);
+		std::uniform_real_distribution<double> mantissa(1.0, 2.0);
+		std::uniform_int_distribution<int> exponent(-60, 60);
+		for (int t = 0; t < 2000; ++t) {
+			const float f = static_cast<float>(std::ldexp(mantissa(rng), exponent(rng))) * ((t & 1) ? -1.0f : 1.0f);
+			const double d = std::ldexp(mantissa(rng), exponent(rng)) * ((t & 2) ? -1.0 : 1.0);
+			const Lns cf(f), cd(d);
+			if (!(cf == Lns(double(f))) || !MatchesReference(double(f), cf) || !MatchesReference(d, cd)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL " << type_tag(cf) << " from " << f << " or " << d << '\n';
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+
+	// native values with a negative exponent into layouts of 66 bits and more: the negative log2 lost its
+	// sign extension past bit 63 (lns<80,40>(0.5) was inf, lns<66,32,uint64_t>(0.5) too)
+	template<typename Lns>
+	int VerifyWideNative(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		for (double v : { 0.5, -0.5, 0.25, 1.0e-3, -1.0e-3, 0.75, -3.0, 1.0e-300, -1.0e300, 1.0 / 3.0 }) {
+			if (std::fabs(std::log2(std::fabs(v))) >= double(Lns::max_exponent)) continue;   // past the layout's range
+			const Lns c(v);
+			const double back = double(c);
+			const double rel = (back - v) / v;
+			if (c.isnan() || !(rel < 1.0e-9 && rel > -1.0e-9) || !MatchesReference(v, c)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cerr << "FAIL " << type_tag(c) << '(' << v << ") = " << back << '\n';
+			}
+		}
+		if (!(double(Lns(0.5)) == 0.5) || !(double(Lns(-0.125)) == -0.125)) ++nrOfFailedTestCases;   // powers of two are exact
+		// an integer past 2^53 converts exactly through efloat, not through double
+		if constexpr (Lns::max_exponent > 64 && Lns::rbits >= 56) {
+			const long long big = (1ll << 60) + 1;   // not a double: through double it is 2^60
+			if (Lns(big) == Lns(double(big))) ++nrOfFailedTestCases;
+		}
+		return nrOfFailedTestCases;
+	}
+
+	// one layout to another, exponent to exponent: limb types of one layout keep the encoding (33051 of
+	// 33333 lns<64,50,uint8_t> encodings changed through double), and values past double's range survive
+	template<typename Narrow, typename Wide>
+	int VerifyLnsToLns(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		std::mt19937_64 rng(0x2150u);
+		for (int t = 0; t < 5000; ++t) {
+			Narrow a;
+			a.setbits(rng());
+			if (a.isnan()) continue;
+			const Wide w(a);
+			const Narrow back(w);
+			for (unsigned i = 0; i < Narrow::nbits; ++i) {
+				if (back.at(i) != a.at(i)) {
+					++nrOfFailedTestCases;
+					if (reportTestCases && nrOfFailedTestCases < 10) std::cerr << "FAIL " << type_tag(a) << " -> " << type_tag(w) << " -> back: " << to_binary(a) << " != " << to_binary(back) << '\n';
+					break;
+				}
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+
+	template<typename Lns>
+	int VerifyIntegerCastRule(bool reportTestCases) {
+		// the #2104 rule (USER decision on #2150): truncate toward zero, saturate to +/-max(), NaN to the
+		// integer NaR (min() signed, max() unsigned). NaN and out-of-range casts were undefined behaviour.
+		int nrOfFailedTestCases = 0;
+		auto fail = [&](const char* what) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(Lns()) << ' ' << what << '\n'; };
+		Lns nan;
+		nan.setnan();
+		const Lns maxpos(SpecificValue::maxpos), maxneg(SpecificValue::maxneg);
+		if (int(nan) != std::numeric_limits<int>::min() || (unsigned long long)(nan) != std::numeric_limits<unsigned long long>::max()) fail("NaN gives the integer NaR");
+		if (int(maxpos) != std::numeric_limits<int>::max() || int(maxneg) != -std::numeric_limits<int>::max()) fail("int saturates to +-max()");
+		if ((unsigned)(maxpos) != std::numeric_limits<unsigned>::max() - 1u || (unsigned)(maxneg) != 0u) fail("unsigned saturates to [0, max() - 1]");
+		if (int(Lns(2.5)) != 2 || int(Lns(-2.5)) != -2 || int(Lns(0.9)) != 0 || int(Lns(-0.9)) != 0) fail("truncates toward zero");
+		if ((long long)(Lns(1099511627776.0)) != 1099511627776ll) fail("2^40 is exact");
+		return nrOfFailedTestCases;
+	}
+
+} }  // namespace sw::universal
+
 int main()
 try {
 	using namespace sw::universal;
@@ -318,6 +423,30 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	// #2150: correct rounding of float and double input, wide layouts, lns to lns, integer casts
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeRounding< lns<24, 16, std::uint32_t> >(reportTestCases), "lns<24,16>", "native rounding");
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeRounding< lns<40, 30, std::uint16_t> >(reportTestCases), "lns<40,30>", "native rounding");
+	nrOfFailedTestCases += ReportTestResult(VerifyNativeRounding< lns<64, 50, std::uint64_t> >(reportTestCases), "lns<64,50>", "native rounding");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideNative< lns<66, 32, std::uint64_t> >(reportTestCases), "lns<66,32,uint64_t>", "wide native");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideNative< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "wide native");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideNative< lns<70, 63, std::uint8_t> >(reportTestCases), "lns<70,63>", "wide native");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideNative< lns<96, 60, std::uint32_t> >(reportTestCases), "lns<96,60>", "wide native");
+	nrOfFailedTestCases += ReportTestResult((VerifyLnsToLns< lns<64, 50, std::uint8_t>, lns<64, 50, std::uint64_t> >(reportTestCases)), "lns<64,50> u8 <-> u64", "lns to lns");
+	nrOfFailedTestCases += ReportTestResult((VerifyLnsToLns< lns<24, 10, std::uint8_t>, lns<40, 20, std::uint32_t> >(reportTestCases)), "lns<24,10> <-> lns<40,20>", "lns to lns");
+	nrOfFailedTestCases += ReportTestResult((VerifyLnsToLns< lns<32, 8, std::uint32_t>, lns<72, 8, std::uint16_t> >(reportTestCases)), "lns<32,8> <-> lns<72,8>", "lns to lns");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCastRule< lns<16, 8, std::uint16_t> >(reportTestCases), "lns<16,8>", "integer cast");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCastRule< lns<64, 20, std::uint64_t> >(reportTestCases), "lns<64,20>", "integer cast");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCastRule< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "integer cast");
+	{
+		// values past double's range survive a layout change, and saturate when they leave the target's range
+		using L32 = lns<32, 8, std::uint32_t>;
+		using L16 = lns<16, 8, std::uint16_t>;
+		const L32 big = ldexp(L32(1), 3000);
+		const lns<40, 8, std::uint32_t> wide(big);
+		if (!(L32(wide) == big)) nrOfFailedTestCases += ReportTestResult(1, "lns<32,8>(2^3000) -> lns<40,8> -> back", "lns to lns");
+		if (!(L16(big) == L16(SpecificValue::maxpos))) nrOfFailedTestCases += ReportTestResult(1, "lns<16,8>(lns<32,8>(2^3000)) saturates", "lns to lns");
+		if (!(L16(L32(0.375)) == L16(0.375))) nrOfFailedTestCases += ReportTestResult(1, "lns<16,8>(lns<32,8>(0.375))", "lns to lns");
+	}
 
 	nrOfFailedTestCases += ReportTestResult(VerifyConversion< 3, 0, std::uint8_t>(reportTestCases), "lns<3,0>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyConversion< 3, 1, std::uint8_t>(reportTestCases), "lns<3,1>", test_tag);

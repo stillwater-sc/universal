@@ -24,49 +24,43 @@ Return Value
 	- And math_errhandling has MATH_ERRNO set: the global variable errno is set to ERANGE.
 	- And math_errhandling has MATH_ERREXCEPT set: FE_OVERFLOW is raised.
 	*/
+// The next value after x toward target, in value order: ++ and -- step the magnitude (#2150). This
+// stepped the raw encoding, which runs away from zero for a negative x (nextafter(-1, 0) was
+// -1.00271 on lns<16,8>) and crossed onto the NaN pattern from zero. A NaN operand gives NaN.
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> nextafter(lns<nbits, rbits, bt, xtra...> x, lns<nbits, rbits, bt, xtra...> target) {
+	if (x.isnan()) return x;
+	if (target.isnan()) return target;
 	if (x == target) return target;
-	if (target.isnan()) {
-		if (x.isneg()) {
-			--x;
-		}
-		else {
-			++x;
-		}
-	}
-	else {
-		if (x > target) {
-			--x;
-		}
-		else {
-			++x;
-		}
-	}
+	if (x < target) ++x; else --x;
 	return x;
 }
-		
-template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
-lns<nbits, rbits, bt, xtra...> nexttoward(lns<nbits, rbits, bt, xtra...> x, lns<128, 15, bt, xtra...> target) {
-	lns<128, 15, bt, xtra...> _x(x);
-	if (_x == target) return x;
-	if (target.isnan()) {
-		if (_x.isneg()) {
-			--_x;
-		}
-		else {
-			++_x;
-		}
+
+namespace lns_math {
+	// -1, 0 or +1 as a < b, a == b, a > b, exactly, for finite (non-NaN) lns of any two layouts:
+	// 2^(ka 2^-ra) against 2^(kb 2^-rb) is ka 2^rb against kb 2^ra
+	template<typename A, typename B>
+	int compareValues(const A& a, const B& b) {
+		const int sa = a.iszero() ? 0 : (a.sign() ? -1 : 1);
+		const int sb = b.iszero() ? 0 : (b.sign() ? -1 : 1);
+		if (sa != sb) return (sa < sb) ? -1 : 1;
+		if (sa == 0) return 0;
+		const lns_rounding::E ka = ldexp(lns_rounding::exponentOf(a), static_cast<int>(B::rbits));
+		const lns_rounding::E kb = ldexp(lns_rounding::exponentOf(b), static_cast<int>(A::rbits));
+		const int magnitude = (ka < kb) ? -1 : ((kb < ka) ? 1 : 0);
+		return (sa > 0) ? magnitude : -magnitude;
 	}
-	else {
-		if (_x > target) {
-			--_x;
-		}
-		else {
-			++_x;
-		}
-	}
-	x = _x;
+}
+
+// nexttoward: the target is an lns of any layout, compared exactly. Its target type used to be
+// lns<128, 15>, which fails the class's own static_assert, so nexttoward could not be instantiated.
+template<unsigned nbits, unsigned rbits, typename bt, auto... xtra, unsigned tnbits, unsigned trbits, typename tbt, auto... txtra>
+lns<nbits, rbits, bt, xtra...> nexttoward(lns<nbits, rbits, bt, xtra...> x, const lns<tnbits, trbits, tbt, txtra...>& target) {
+	if (x.isnan()) return x;
+	if (target.isnan()) { x.setnan(); return x; }
+	const int c = lns_math::compareValues(x, target);
+	if (c < 0) ++x;
+	else if (c > 0) --x;
 	return x;
 }
 

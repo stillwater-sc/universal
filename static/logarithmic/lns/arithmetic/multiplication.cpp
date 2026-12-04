@@ -158,6 +158,11 @@ try {
 	using LNS9_4_sat = lns<9, 4, std::uint8_t>;
 
 	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS4_0_sat>(reportTestCases), "lns<4,0, uint8_t>", test_tag);
+	// Wrapping: a wrapped exponent never lands on the zero/NaN pattern, which kept this case commented out (#2150)
+	using LNS4_1_wrap = lns<4, 1, std::uint8_t, Behavior::Wrapping>;
+	using LNS8_3_wrap = lns<8, 3, std::uint8_t, Behavior::Wrapping>;
+	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS4_1_wrap>(reportTestCases), "lns<4,1,uint8_t,Behavior::Wrapping>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS8_3_wrap>(reportTestCases), "lns<8,3,uint8_t,Behavior::Wrapping>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS4_1_sat>(reportTestCases), "lns<4,1, uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS4_2_sat>(reportTestCases), "lns<4,2, uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<LNS4_3_sat>(reportTestCases), "lns<4,3, uint8_t>", test_tag);

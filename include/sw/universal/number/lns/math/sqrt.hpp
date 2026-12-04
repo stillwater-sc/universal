@@ -86,11 +86,16 @@ namespace sw { namespace universal {
 		return r;
 	}
 
-	// reciprocal sqrt
+	// reciprocal sqrt: 1 / sqrt(a) negates the root's exponent, exactly, and round(-E/2) = -round(E/2)
+	// with ties to even, so it is correctly rounded too. It called a reciprocate() that does not exist,
+	// so it did not compile (#2150). rsqrt(0) is inf, which lns maps to maxpos.
 	template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 	inline lns<nbits, rbits, bt, xtra...> rsqrt(const lns<nbits, rbits, bt, xtra...>& a) {
-		lns<nbits, rbits, bt, xtra...> v = sqrt(a);
-		return v.reciprocate();
+		using Lns = lns<nbits, rbits, bt, xtra...>;
+		if (a.iszero()) return Lns(SpecificValue::maxpos);
+		const Lns v = sqrt(a);
+		if (v.isnan()) return v;
+		return Lns(1) / v;
 	}
 
 	///////////////////////////////////////////////////////////////////

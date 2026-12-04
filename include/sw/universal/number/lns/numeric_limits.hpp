@@ -68,7 +68,7 @@ public:
 	// exceed int while the decimal one still fits (#1609 review).
 	static constexpr int max_exponent10 = sw::universal::decimal_max_exponent10(LNS::max_exponent);
 	static constexpr bool has_infinity = false;
-	static constexpr bool has_quiet_NaN = false;
+	static constexpr bool has_quiet_NaN = true;    // quiet_NaN() is the NaN encoding (#2150)
 	static constexpr bool has_signaling_NaN = false;
 	static constexpr float_denorm_style has_denorm = denorm_absent;
 	static constexpr bool has_denorm_loss = false;
@@ -78,7 +78,7 @@ public:
 	static constexpr bool is_modulo = false;
 	static constexpr bool traps = false;
 	static constexpr bool tinyness_before = false;
-	static constexpr float_round_style round_style = round_toward_zero;
+	static constexpr float_round_style round_style = round_to_nearest;   // conversion rounds to nearest (#2150)
 };
 
 }

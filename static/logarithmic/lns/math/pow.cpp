@@ -26,8 +26,40 @@ void GenerateTestCase(Ty a, Ty b) {
 	std::cout << std::setprecision(5);
 }
 
+// pow(x, n) is exact in the exponent, k n, then the range rule (#2150); pow(x, y) evaluates in efloat
+// past double's range, and pow(x, double) takes y exactly, not rounded to an lns (lns(3) is not 3)
+template<typename Lns>
+int VerifyIntegerPower(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++nrOfFailedTestCases; if (reportTestCases) std::cerr << "FAIL " << type_tag(Lns()) << ' ' << what << '\n'; } };
+	const Lns two(2), one(1), zero(0);
+	check(pow(two, 3) == Lns(8) && pow(two, -3) == Lns(0.125) && pow(-two, 3) == Lns(-8) && pow(-two, 2) == Lns(4), "small integer powers");
+	check(pow(two, 3000) == ldexp(one, 3000) && pow(two, -3000) == ldexp(one, -3000), "2^+-3000, past double's range");
+	check(pow(Lns(3.0), 0) == one && pow(zero, 0) == one && pow(zero, 3).iszero() && pow(zero, -1) == Lns(SpecificValue::maxpos), "zero and one cases");
+	check(pow(Lns(SpecificValue::maxpos), 2) == Lns(SpecificValue::maxpos) && pow(Lns(SpecificValue::minpos), 2).iszero(), "saturation");
+	Lns x(1.7);
+	check(pow(x, 5) == x * x * x * x * x, "pow(x, 5) == x x x x x, both exact exponent sums");
+	check(pow(two, 3.0) == Lns(8) && pow(Lns(9.0), 0.5) == sqrt(Lns(9.0)), "pow(x, double) takes y exactly");
+	Lns nan;
+	nan.setnan();
+	check(pow(nan, 2).isnan() && pow(nan, 0.5).isnan(), "NaN");
+	return nrOfFailedTestCases;
+}
+
 #define MANUAL_TESTING 0
 #define STRESS_TESTING 0
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
@@ -70,7 +102,21 @@ try {
 	return EXIT_SUCCESS;   // ignore errors
 #else
 
+#if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< lns<8, 2> >(reportTestCases), "lns<8,2>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<16, 8, std::uint16_t> >(reportTestCases), "lns<16,8>", "pow(x, int)");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<32, 8, std::uint32_t> >(reportTestCases), "lns<32,8>", "pow(x, int)");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "pow(x, int)");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

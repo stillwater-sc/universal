@@ -1,0 +1,114 @@
+#pragma once
+// evaluate.hpp: the engine of the lns math functions: libm when the layout fits a double, efloat
+// with Ziv's strategy past it (USER decision on #2150, the cfloat rule of #2088)
+//
+// Copyright (C) 2017 Stillwater Supercomputing, Inc.
+// SPDX-License-Identifier: MIT
+//
+// This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// The transcendental lns functions went through double at every width: on lns<32,8>, whose range
+// is 2^(+-2^22), log2(maxpos) was inf and sin of a value past 2^1024 was a NaN. A layout whose range
+// and precision fit a double still evaluates in libm and converts the result once. Past that, the
+// argument is evaluated in efloat at W bits (|x| = 2^(k 2^-rbits) is irrational, so it is not exact),
+// the function is evaluated at W bits, and the result's exponent z = 2^rbits log2|y| is rounded to
+// the nearest integer. A sound error bound for every function and argument would need interval
+// arithmetic; instead the result is evaluated at W and at W + 64 bits, and taken when both give the
+// same integer and that integer is clear of a tie by four times their difference. W doubles from
+// 2 rbits + 96 to the 2048-bit cap, where the last nearest integer is taken.
+#include <cstdint>
+#include <universal/number/lns/lns_correct_rounding.hpp>
+
+namespace sw { namespace universal { namespace lns_math {
+
+	using lns_rounding::E;
+
+	// the layout's range and precision fit a double: its values are normal doubles, and a double
+	// result rounds to the layout with bits to spare
+	template<typename Lns>
+	constexpr bool fits_double() {
+		return Lns::max_exponent < 1022 && Lns::rbits <= 50u;
+	}
+
+	// x at about W bits: 2^(k 2^-rbits) with x's sign; zero and NaN exactly
+	template<typename Lns>
+	E valueOf(const Lns& x, unsigned W) {
+		E v(0.0);
+		if (x.isnan()) { v.setnan(); return v; }
+		if (x.iszero()) return v;
+		E t = lns_rounding::exponentOf(x);
+		t.set_precision(W);
+		v = exp2(ldexp(t, -static_cast<int>(Lns::rbits)));
+		return x.sign() ? -v : v;
+	}
+
+	// the lns nearest y, where f(W) is y evaluated at about W bits
+	template<typename Lns, typename F>
+	Lns evaluate(F&& f) {
+		constexpr unsigned rbits = Lns::rbits;
+		Lns result;
+		for (unsigned W = 2u * rbits + 96u; ; W = (2u * W < lns_rounding::zivCap ? 2u * W : lns_rounding::zivCap)) {
+			const E y = f(W);
+			if (y.isnan()) { result.setnan(); return result; }
+			if (y.iszero()) { result.setzero(); return result; }
+			const bool negative = (y.sign() < 0);
+			if (y.isinf()) { result.setinf(negative); return result; }   // past efloat's range: past the layout's
+			const E y2 = f(W + 64u);
+			E a = abs(y), a2 = abs(y2);
+			a.set_precision(W);
+			a2.set_precision(W + 64u);
+			const E z = ldexp(log2(a), static_cast<int>(rbits));
+			const E z2 = ldexp(log2(a2), static_cast<int>(rbits));
+			const E n = floor(z2 + E(0.5));
+			const bool agree = !y2.isnan() && !y2.iszero() && !y2.isinf() && (y2.sign() < 0) == negative && floor(z + E(0.5)) == n;
+			if (agree && abs(z2 - n) + ldexp(abs(z2 - z), 2) < E(0.5)) {
+				lns_rounding::encode(n, negative, result);
+				return result;
+			}
+			if (W == lns_rounding::zivCap) {
+				lns_rounding::encode(n, (y2.sign() < 0), result);
+				return result;
+			}
+		}
+	}
+
+	// f(x): libm when the layout fits a double, efloat past it
+	template<typename Lns, typename Native, typename Wide>
+	Lns unary(const Lns& x, Native&& nf, Wide&& wf) {
+		if constexpr (fits_double<Lns>()) {
+			return Lns(nf(double(x)));
+		}
+		else {
+			if (x.isnan()) return x;
+			return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); });
+		}
+	}
+
+	// f(x, y), the same
+	template<typename Lns, typename Native, typename Wide>
+	Lns binary(const Lns& x, const Lns& y, Native&& nf, Wide&& wf) {
+		if constexpr (fits_double<Lns>()) {
+			return Lns(nf(double(x), double(y)));
+		}
+		else {
+			if (x.isnan()) return x;
+			if (y.isnan()) return y;
+			return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W), valueOf(y, W)); });
+		}
+	}
+
+	// c log2|x|, exactly evaluated from the exponent: log2|x| = k 2^-rbits is a dyadic, and log and
+	// log10 are a constant multiple of it (c = 1 for log2). x is finite, positive and not one.
+	template<typename Lns, typename Constant>
+	Lns scaledLog2(const Lns& x, Constant&& c) {
+		constexpr unsigned rbits = Lns::rbits;
+		static_assert(!fits_double<Lns>(), "scaledLog2: the layouts that fit a double take libm");
+		const E k = lns_rounding::exponentOf(x);
+		return evaluate<Lns>([&](unsigned W) {
+			E t = k;
+			t.set_precision(W);
+			return ldexp(t, -static_cast<int>(rbits)) * c(W);
+		});
+	}
+
+}}}  // namespace sw::universal::lns_math

@@ -249,23 +249,24 @@ inline int VerifyWideFixedAndRational(bool reportTestCases) {
 
 // lns<80,60>: the exponent is round(log2(v) * 2^60) in two's complement, 79 bits: with the 7 integer
 // bits of log2(1e30) that is 67 significant bits, past the 64 extractFields() gives. The expected
-// bits come from the long double log2 itself, scaled by 2^60 and rounded with rint, and are read
-// with exact long double arithmetic: floor(E / 2^i) mod 2. Only values above 1, whose log is
-// positive. (lns needs rbits < 64.)
+// exponent is log2(v) in efloat at 300 bits, scaled by 2^60 and rounded to nearest (a rational v is
+// never on a tie). It came from the long double log2, whose 64 bits leave the last bits of a 67-bit
+// exponent to chance; the conversion is now correctly rounded (#2150).
 inline int VerifyWideLns(bool reportTestCases) {
 	using L = lns<80, 60, std::uint32_t>;
+	using E = lns_rounding::E;
 	Failures f(reportTestCases);
 	for (long double v : {1.5l, 3.0l, 10.0l, 1.0e30l, 1.0l + std::ldexp(1.0l, -40)}) {
-		const long double E = std::rint(std::ldexp(std::log2(v), 60));
+		E a(v);
+		a.set_precision(300);
+		const E n = floor(ldexp(log2(a), 60) + E(0.5));
 		for (int sign : {1, -1}) {
-			L got;
+			L got, ref;
 			got = sign * v;
-			bool ok = (got.at(79) == (sign < 0));
-			for (unsigned i = 0; i < 79 && ok; ++i) {
-				const bool expected = std::fmod(std::floor(std::ldexp(E, -static_cast<int>(i))), 2.0l) != 0.0l;
-				ok = (got.at(i) == expected);
-			}
-			if (!ok) f.fail("lns<80,60> = " + Hex(sign * v) + " gave " + to_binary(got));
+			lns_rounding::encode(n, sign < 0, ref);
+			bool ok = true;
+			for (unsigned i = 0; i < 80 && ok; ++i) ok = (got.at(i) == ref.at(i));
+			if (!ok) f.fail("lns<80,60> = " + Hex(sign * v) + " gave " + to_binary(got) + " expected " + to_binary(ref));
 		}
 	}
 	return f.count;

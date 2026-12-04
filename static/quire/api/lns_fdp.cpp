@@ -125,6 +125,28 @@ int TestQuireMul() {
 		}
 	}
 
+	// NaN with zero: NaN, in either order; the zero test came first and returned zero (#2150)
+	{
+		Scalar nan, zero;
+		nan.setnan();
+		zero.setzero();
+		if (!quire_mul(nan, zero).isnan() || !quire_mul(zero, nan).isnan() || !quire_mul(nan, Scalar(2.0)).isnan()) {
+			std::cerr << "FAIL: quire_mul with a NaN operand should be NaN\n";
+			++nrOfFailedTestCases;
+		}
+	}
+
+	// an lns whose exponent's integer part has 32 bits or more: quire_mul did not compile, 1u << integer_bits (#2150)
+	{
+		using Wide = lns<64, 8, std::uint64_t>;
+		Wide a(3.0), b(5.0);
+		auto product = quire_mul(a, b);
+		if (product.isnan() || product.iszero() || product.scale() != 3) {   // 15 is in [2^3, 2^4)
+			std::cerr << "FAIL: quire_mul on lns<64,8,uint64_t> expected the binade of 15, got scale " << product.scale() << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
+
 	// Accumulation of multiple products
 	{
 		quire<Scalar> q;
