@@ -547,6 +547,47 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		const qd raw(1.0, std::ldexp(1.0, -53), std::ldexp(1.0, -60), 0.0);
 		if (!(static_cast<double>(universal_cast<cfloat<64, 11, std::uint32_t, true, false, false>>(raw)) == 1.0 + std::ldexp(1.0, -52))) fail("qd limbs (1, 2^-53, 2^-60, 0) -> cfloat<64,11> is 1 + 2^-52");
 	}
+	// a 51-fraction-bit target has one bit less than double: a double round to odd lacks a spare bit,
+	// and without a usable long double (MSVC, POWER) it rounded twice. cfloat<128,15>(1 + 2^-52 + 2^-112)
+	// -> cfloat<63,11> is just past the midpoint 1 + 2^-52 and rounds up to 1 + 2^-51, not to 1
+	{
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		using C63 = cfloat<63, 11, std::uint32_t, true, false, false>;
+		static_assert(precision_bits_v<C63> == 51u, "cfloat<63,11> has 51 fraction bits");
+		for (int sign : { +1, -1 }) {
+			C128 c(sign * 1.0);
+			c += C128(sign * std::ldexp(1.0, -52));
+			c += C128(sign * std::ldexp(1.0, -112));
+			const double expected = sign * (1.0 + std::ldexp(1.0, -51));
+			C63 assigned;
+			universal_assign(assigned, c);
+			if (!(static_cast<double>(universal_cast<C63>(c)) == expected) || !(static_cast<double>(assigned) == expected)) fail("cfloat<128,15>(+-(1 + 2^-52 + 2^-112)) -> cfloat<63,11> is +-(1 + 2^-51)");
+			// below the midpoint, and at it (a tie to even, 1)
+			C128 below(sign * 1.0);
+			below += C128(sign * std::ldexp(1.0, -52));
+			below -= C128(sign * std::ldexp(1.0, -112));
+			if (!(static_cast<double>(universal_cast<C63>(below)) == sign * 1.0)) fail("cfloat<128,15>(+-(1 + 2^-52 - 2^-112)) -> cfloat<63,11> is +-1");
+			C128 tie(sign * 1.0);
+			tie += C128(sign * std::ldexp(1.0, -52));
+			if (!(static_cast<double>(universal_cast<C63>(tie)) == sign * 1.0)) fail("cfloat<128,15>(+-(1 + 2^-52)) -> cfloat<63,11> ties to even, +-1");
+			// the grid rounding itself, which only builds without a usable long double take: check it
+			// on every platform, including a tie to the odd neighbour's other side (1 + 3 * 2^-52 -> 1 + 2^-50)
+			// and the step down at a power of two (2 - 2^-60 lies below h = 2)
+			double r = 0.0;
+			if (!detail::round_to_nearest_bits(c, 52, r) || r != expected) fail("round_to_nearest_bits(1 + 2^-52 + 2^-112, 52)");
+			if (!detail::round_to_nearest_bits(below, 52, r) || r != sign * 1.0) fail("round_to_nearest_bits(1 + 2^-52 - 2^-112, 52)");
+			if (!detail::round_to_nearest_bits(tie, 52, r) || r != sign * 1.0) fail("round_to_nearest_bits(1 + 2^-52, 52) ties to even");
+			C128 tie3(sign * 1.0);
+			tie3 += C128(sign * 3.0 * std::ldexp(1.0, -52));
+			if (!detail::round_to_nearest_bits(tie3, 52, r) || r != sign * (1.0 + std::ldexp(1.0, -50))) fail("round_to_nearest_bits(1 + 3 * 2^-52, 52) ties to even, 1 + 2^-50");
+			C128 justBelowTwo(sign * 2.0);
+			justBelowTwo -= C128(sign * std::ldexp(1.0, -60));
+			if (!detail::round_to_nearest_bits(justBelowTwo, 52, r) || r != sign * 2.0) fail("round_to_nearest_bits(2 - 2^-60, 52) is 2");
+			C128 belowTwo(sign * 2.0);
+			belowTwo -= C128(sign * (std::ldexp(1.0, -51) + std::ldexp(1.0, -60)));   // just below the grid point 2 - 2^-51
+			if (!detail::round_to_nearest_bits(belowTwo, 52, r) || r != sign * (2.0 - std::ldexp(1.0, -51) * 1.0)) fail("round_to_nearest_bits(2 - 2^-51 - 2^-60, 52) is 2 - 2^-51");
+		}
+	}
 	// ties at both parities, both signs, both sides, three binades
 	nrOfFailures += VerifyNarrowingTies<cfloat<32, 8, std::uint32_t, true, false, false>, dd>("dd -> cfloat<32,8>", 23, -100, 40, reportTestCases);
 	nrOfFailures += VerifyNarrowingTies<cfloat<16, 5, std::uint16_t, true, false, false>, dd>("dd -> cfloat<16,5>", 10, -100, 8, reportTestCases);

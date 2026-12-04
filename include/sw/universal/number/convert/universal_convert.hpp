@@ -283,6 +283,55 @@ inline constexpr bool narrowing_round_once_v =
 #endif
 	);
 
+// src rounded to nearest, ties to even, on the grid of p-bit significands (p <= 52), as a double: for
+// a target with one bit less than double, where a double round to odd has one spare bit and needs
+// two, and no long double helps (MSVC, or the IBM double-double on POWER). The bracket comes from
+// value comparisons in the source type, as in bracket_in_intermediate. false outside
+// [2^-1000, 2^1000], where the grid's binade or the target's range could end: the plain path.
+template<typename Source>
+bool round_to_nearest_bits(const Source& src, int p, double& out) noexcept {
+	const double h0 = static_cast<double>(src);
+	if (!(std::fabs(h0) <= std::numeric_limits<double>::max())) return false;   // NaN, infinity
+	const Source s = canonical_value(src);
+	const bool negative = s < Source(0.0);
+	const Source a = negative ? -s : s;   // the magnitude, exact
+	const double h = static_cast<double>(a);
+	if (!(h >= std::ldexp(1.0, -1000) && h <= std::ldexp(1.0, 1000))) return false;
+	int e = 0;
+	(void)std::frexp(h, &e);                     // h in [2^(e-1), 2^e)
+	double unit = std::ldexp(1.0, e - p);        // the grid's spacing in that binade
+	double lo = std::floor(h / unit) * unit;     // the grid point at or below h, exact
+	if (a < Source(lo)) {                        // h rounded up onto lo: step down a point
+		if (lo == std::ldexp(1.0, e - 1)) unit *= 0.5;   // into the binade below, half the spacing
+		lo -= unit;
+	}
+	const double hi = lo + unit;
+	const Source ls(lo), hs(hi);
+	double r = lo;
+	if (!(a == ls)) {
+		if (hs < a || a < ls) return false;     // not bracketed: the source's conversion was not faithful
+		// a against the midpoint, as in bracket_in_intermediate: halves where they are exact, else
+		// 2 a against lo + hi (a no-subnormal source flushes halves near its min normal)
+		const Source lHalf = ls * Source(0.5), hHalf = hs * Source(0.5);
+		bool above = false, atMid = false;
+		if (lHalf + lHalf == ls && hHalf + hHalf == hs) {
+			const Source mid = lHalf + hHalf;
+			above = mid < a;
+			atMid = (a == mid);
+		}
+		else {
+			const Source twice = a + a, ends = ls + hs;
+			if (!(static_cast<double>(ends) == lo + hi)) return false;
+			above = ends < twice;
+			atMid = (twice == ends);
+		}
+		if (above) r = hi;
+		else if (atMid) r = (std::fmod(lo / unit, 2.0) == 0.0) ? lo : hi;
+	}
+	out = negative ? -r : r;
+	return true;
+}
+
 template<typename Target, typename Source>
 bool cast_round_once(const Source& src, Target& out) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
@@ -298,6 +347,17 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 		if (round_to_nearest_intermediate<double>(src, h)) {
 			const Target t(h);
 			if (static_cast<double>(t) == h) {   // the target holds h: it has double's range there
+				out = t;
+				return true;
+			}
+		}
+	}
+	else if constexpr (tgtPrec == 51u && !(LONG_DOUBLE_SUPPORT && long_double_rounds_to_odd)) {
+		// one bit less than double and no long double to round to odd in: round onto the target's grid
+		double r = 0.0;
+		if (round_to_nearest_bits(src, static_cast<int>(tgtPrec) + 1, r)) {
+			const Target t(r);
+			if (static_cast<double>(t) == r) {   // the target holds r: it is a normal target value
 				out = t;
 				return true;
 			}
