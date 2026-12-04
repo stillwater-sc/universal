@@ -517,6 +517,20 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		universal_assign(assigned, c);
 		if (!(static_cast<double>(assigned) == 1.0 + std::ldexp(1.0, -23))) fail("universal_assign cfloat<128,5>(1 + 2^-24 + 2^-60) -> cfloat<32,8> is 1 + 2^-23");
 	}
+	// at a no-subnormal source's min normal the midpoint's halves flush: cfloat<128,5> 2^-14 + 2^-68 ->
+	// cfloat<58,5> (52 fraction bits, no subnormals) is 2^-14, below the midpoint 2^-14 + 2^-67, but
+	// the halves of 2^-14 and 2^-14 + 2^-66 are below 2^-14, flushed, and the cast returned the upper end
+	{
+		using C5 = cfloat<128, 5, std::uint32_t, false, false, false>;
+		using C58 = cfloat<58, 5, std::uint32_t, false, false, false>;
+		C5 c(std::ldexp(1.0, -14));
+		c.setbit(122u - 54u);   // 2^-14 * 2^-54 = 2^-68
+		if (!(static_cast<double>(universal_cast<C58>(c)) == std::ldexp(1.0, -14))) fail("cfloat<128,5>(2^-14 + 2^-68) -> cfloat<58,5> is 2^-14");
+		C5 up(std::ldexp(1.0, -14));
+		up.setbit(122u - 53u);  // 2^-67, half a cfloat<58,5> ulp at 2^-14 ...
+		up.setbit(122u - 60u);  // ... plus 2^-74: past the midpoint, rounds up
+		if (!(static_cast<double>(universal_cast<C58>(up)) == std::ldexp(1.0, -14) + std::ldexp(1.0, -66))) fail("cfloat<128,5>(2^-14 + 2^-67 + 2^-74) -> cfloat<58,5> is 2^-14 + 2^-66");
+	}
 	// a qd whose limb sum rounds twice: qd(1, 2^-53, 2^-60, 0) sums to 1 in double (1 + 2^-53 is a tie),
 	// while the value rounds to 1 + 2^-52; a double-precision target must get 1 + 2^-52
 	{

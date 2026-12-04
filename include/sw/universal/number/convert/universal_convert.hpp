@@ -178,13 +178,24 @@ bool bracket_in_intermediate(const Source& src, intermediate_bracket<I, Source>&
 	const bool up = hs < s;
 	const I next = std::nextafter(h, up ? std::numeric_limits<I>::infinity() : -std::numeric_limits<I>::infinity());
 	if (!(std::fabs(next) < std::numeric_limits<I>::max())) return false;
-	// the midpoint as half of each end, not h + gap / 2: a no-subnormal cfloat flushes the half gap
-	// (2^-53 is below cfloat<128,5>'s min normal), and h + next could overflow at the source's top.
-	// Exact: one bit past I in a source wider than I.
-	const Source mid = hs * Source(0.5) + Source(next) * Source(0.5);
+	// src against the midpoint of h and next, without a quantity a no-subnormal cfloat flushes: h + gap / 2
+	// flushes the half gap (2^-53 is below cfloat<128,5>'s min normal). Compare src with half of each
+	// end where those halves are exact, and 2 src with h + next where they are not (near the source's
+	// min normal); the doubled form could overflow at the source's top, where the halves are exact.
+	// Exact either way: one bit past I in a source wider than I.
+	const Source ns(next);
+	const Source hHalf = hs * Source(0.5), nHalf = ns * Source(0.5);
 	b.next = next;
-	b.atMid = (s == mid);
-	b.beyondMid = up ? (mid < s) : (s < mid);
+	if (hHalf + hHalf == hs && nHalf + nHalf == ns) {
+		const Source mid = hHalf + nHalf;
+		b.atMid = (s == mid);
+		b.beyondMid = up ? (mid < s) : (s < mid);
+		return true;
+	}
+	const Source twice = s + s, ends = hs + ns;
+	if (!(static_cast<I>(ends) == h + next)) return false;   // overflowed: the plain path
+	b.atMid = (twice == ends);
+	b.beyondMid = up ? (ends < twice) : (twice < ends);
 	return true;
 }
 template<typename I>
