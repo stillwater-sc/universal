@@ -115,8 +115,10 @@ public:
 	static constexpr bt       MSU_NAN = SIGN_BIT_MASK | MSU_ZERO;  // only valid when special bits together is true
 	static constexpr int64_t  maxShift = static_cast<int64_t>(nbits) - static_cast<int64_t>(rbits) - 2;
 	static constexpr unsigned leftShift = (maxShift < 0) ? 0 : maxShift;
-	static constexpr int64_t  min_exponent = (maxShift > 0) ? (-(1ll << leftShift)) : 0;
-	static constexpr int64_t  max_exponent = (maxShift > 0) ? (1ll << leftShift) - 1 : 0;
+	// at leftShift = 63 (lns<65,0>) 2^63 - 1 is INT64_MAX: (1ll << 63) - 1 overflows, which MSVC
+	// rejects in a constant expression (#2150)
+	static constexpr int64_t  min_exponent = (maxShift > 0) ? (leftShift >= 63u ? std::numeric_limits<int64_t>::min() : -(1ll << leftShift)) : 0;
+	static constexpr int64_t  max_exponent = (maxShift > 0) ? (leftShift >= 63u ? std::numeric_limits<int64_t>::max() : (1ll << leftShift) - 1) : 0;
 
 	using BlockBinary = blockbinary<nbits, bt, BinaryNumberType::Signed>; // sign + lns exponent
 	using ExponentBlockBinary = blockbinary<nbits-1, bt, BinaryNumberType::Signed>;  // just the lns exponent
