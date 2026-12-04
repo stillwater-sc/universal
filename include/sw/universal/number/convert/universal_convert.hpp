@@ -196,28 +196,35 @@ bool cast_round_once(const Source& src, Target& out) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
 	if constexpr (tgtPrec + 3u <= 53u) {   // two bits to spare in a double (53 significand bits)
 		double o = 0.0;
-		if (!round_to_odd_intermediate<double>(src, o)) return false;
-		out = Target(o);
-		return true;
+		if (round_to_odd_intermediate<double>(src, o)) {
+			out = Target(o);
+			return true;
+		}
 	}
 	else if constexpr (tgtPrec == 52u) {   // double's own precision: one rounding to nearest
 		const double h = static_cast<double>(src);
-		if (!(std::fabs(h) >= std::numeric_limits<double>::min() && std::fabs(h) <= std::numeric_limits<double>::max())) return false;
-		out = Target(h);
-		return static_cast<double>(out) == h;   // the target holds h: it has double's range at least
+		if (std::fabs(h) >= std::numeric_limits<double>::min() && std::fabs(h) <= std::numeric_limits<double>::max()) {
+			const Target t(h);
+			if (static_cast<double>(t) == h) {   // the target holds h: it has double's range there
+				out = t;
+				return true;
+			}
+		}
 	}
 #if LONG_DOUBLE_SUPPORT
-	else if constexpr (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
-	                   tgtPrec + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits)) {
+	// past double's range or below its normal range, or when double has too few bits: round to odd in
+	// a long double that has two bits to spare, when the source is wider than it (narrower sources
+	// convert to long double exactly, and the plain path then rounds once)
+	if constexpr (precision_bits_v<Source> + 1u > static_cast<unsigned>(std::numeric_limits<long double>::digits) &&
+	              tgtPrec + 3u <= static_cast<unsigned>(std::numeric_limits<long double>::digits)) {
 		long double o = 0.0L;
-		if (!round_to_odd_intermediate<long double>(src, o)) return false;
-		out = Target(o);
-		return true;
+		if (round_to_odd_intermediate<long double>(src, o)) {
+			out = Target(o);
+			return true;
+		}
 	}
 #endif
-	else {
-		return false;   // a 51-bit target without a wider long double: the plain path
-	}
+	return false;   // the plain path
 }
 
 } // namespace detail

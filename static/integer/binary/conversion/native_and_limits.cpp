@@ -397,6 +397,20 @@ int VerifyLongDoubleDomain(bool reportTestCases) {
 		expect("whole<64>(2^60 + 255) rounds to 2^60 + 256 and back", W64(static_cast<long double>(w)) == rounded);
 	}
 	expect("natural<64>(7) round trips", N64(static_cast<long double>(N64(7))) == N64(7));
+	// a NaturalNumber at the top of its range: |value| >= 2^52 takes the double-double path on an IBM
+	// long double (the POWER job), whose range rule for a NaturalNumber is value < 2^nbits
+	{
+		long double p63 = 1.0L;
+		for (int i = 0; i < 63; ++i) p63 *= 2.0L;
+		N64 n63; n63.clear(); n63.setbit(63); n63 += N64(2048);
+		expect("natural<64>(2^63 + 2^11 L) is exact", N64(p63 + 2048.0L) == n63);
+		expect("natural<64>(2^64 L) saturates to max()", N64(p63 * 2.0L) == std::numeric_limits<N64>::max());
+		expect("natural<64>(2^70 L) saturates to max()", N64(p63 * 128.0L) == std::numeric_limits<N64>::max());
+		if constexpr (ldDigits >= 64) {
+			N64 n63p1; n63p1.clear(); n63p1.setbit(63); n63p1 += N64(1);
+			expect("natural<64>(2^63 + 1 L) is exact", N64(p63 + 1.0L) == n63p1);
+		}
+	}
 	// past double's range a long double of double's exponent range is infinite, not NaN
 	if constexpr (std::numeric_limits<long double>::max_exponent <= 1024) {
 		integer<1026, std::uint32_t> big; big.clear(); big.setbit(1024);

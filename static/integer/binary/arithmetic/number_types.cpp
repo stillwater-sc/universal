@@ -303,6 +303,19 @@ int VerifyLiteralComparisons(const std::string& tag, bool reportTestCases) {
 	return fail.count;
 }
 
+// operator*=(BlockType) on uint64_t limbs in constant evaluation: gcc and clang take the __int128
+// branch, MSVC the 32-bit-halves branch that #2131 fixed (its carry used to be dropped). This
+// static_assert is how the MSVC job runs that branch: (2^64 - 1)^2 = 2^128 - 2^65 + 1.
+constexpr integer<128, std::uint64_t, WholeNumber> ScaledByLimbAtCompileTime() {
+	integer<128, std::uint64_t, WholeNumber> a;
+	a.clear();
+	a.setblock(0, 0xFFFF'FFFF'FFFF'FFFFull);
+	a *= std::uint64_t(0xFFFF'FFFF'FFFF'FFFFull);
+	return a;
+}
+static_assert(ScaledByLimbAtCompileTime().block(0) == 1u && ScaledByLimbAtCompileTime().block(1) == 0xFFFF'FFFF'FFFF'FFFEull,
+              "constexpr operator*=(BlockType) keeps the carry into the next uint64_t limb");
+
 inline int VerifyLiteralOperands(bool reportTestCases) {
 	int nrOfFailures = 0;
 	{

@@ -358,7 +358,10 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		using C = cfloat<128, 15, std::uint32_t, true, false, false>;
 		if (!(universal_cast<dd>(universal_cast<C>(x)) == x)) fail("dd -> cfloat<128,15> -> dd round trip");
 	}
-	// cases the expansion declines, where the plain long double path is exact on a 64-bit long double:
+	// casts that do not take the expansion, where the plain long double path is exact on a 64-bit long
+	// double. Neither an integer source nor an hfloat target is a binary expansion type (#2133; see the
+	// static_asserts above), so these never enter the expansion; they pin the plain path's value on
+	// inputs that fooled the expansion's earlier, structural admission test:
 	//   an integer source: Source(2^63) saturates back to 2^63 - 1, so the split accepted the wrong part
 	//   a part the target flushes: dd(2^-259 + 2^-319) -> hfloat<28,7>, whose min() is 2^-260, dropped
 	//   2^-319 although the whole value, 2^-259 (1 + 2^-60), fits in its 112 fraction bits
@@ -385,9 +388,10 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		const qd viaLd = qd(ldHi) + qd(static_cast<double>(ld - static_cast<long double>(ldHi)));
 		if (!(viaCast == viaLd)) fail("lns sqrt(2) -> qd keeps the long double path's bits");
 	}
-	// hfloat near its maxpos: hfloat<14,5> has maxpos 16^15 (1 - 16^-14) = 2^60 - 2^4, whose double
-	// rounds up to 2^60; dd(2^60 - 1) saturates to that maxpos on the plain path, while the part 2^60
-	// saturated, read as exact, and the sum gave maxpos - 1
+	// hfloat near its maxpos (plain path; hfloat is not an expansion target): hfloat<14,5> has maxpos
+	// 16^15 (1 - 16^-14) = 2^60 - 2^4, whose double rounds up to 2^60; dd(2^60 - 1) saturates to that
+	// maxpos on the plain path. When the expansion admitted hfloat, the part 2^60 saturated, read as
+	// exact, and the sum gave maxpos - 1
 	{
 		using H14 = hfloat<14, 5>;
 		const dd x60 = dd(std::ldexp(1.0, 60)) + dd(-1.0);
@@ -415,15 +419,16 @@ int VerifyWidePrecisionCast(bool reportTestCases) {
 		if (!(assigned == expected)) fail("dd(2^16 - 2^-42) -> saturating cfloat<72,5> via universal_assign is exact");
 	}
 #endif
-	// a part that overflows the target declines: dd(2^400, -2^340) -> hfloat<6,7> saturates, the parts
-	// summed maxpos and maxneg to 0
+	// plain path (hfloat is not an expansion target): dd(2^400, -2^340) -> hfloat<6,7> saturates. When
+	// the expansion admitted hfloat, the parts summed maxpos and maxneg to 0
 	{
 		using H6 = hfloat<6, 7>;
 		const dd huge = dd(std::ldexp(1.0, 400)) + dd(-std::ldexp(1.0, 340));
 		if (!(to_hex(universal_cast<H6>(huge)) == to_hex(H6(SpecificValue::maxpos)))) fail("dd(2^400 - 2^340) -> hfloat<6,7> saturates to maxpos");
 	}
-	// a rounding before the last part declines: qd(1, 2^-54, -2^-108) -> hfloat<14,7> is above 1, and
-	// truncation gives 1; summing truncated 1 + 2^-54 to 1, then 1 - 2^-108 truncated to 1 - 2^-56
+	// plain path (hfloat is not an expansion target): qd(1, 2^-54, -2^-108) -> hfloat<14,7> is above 1,
+	// and truncation gives 1. When the expansion admitted hfloat, it truncated 1 + 2^-54 to 1, then
+	// 1 - 2^-108 to 1 - 2^-56
 	{
 		using H14 = hfloat<14, 7>;
 		const qd q3 = qd(1.0) + qd(std::ldexp(1.0, -54)) + qd(-std::ldexp(1.0, -108));
@@ -510,6 +515,29 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 		const dd d = universal_cast<dd>(q);
 		if (!(d[0] == 1.0 && d[1] == std::ldexp(1.0, -80))) fail("qd(1 + 2^-80 + 2^-160 + 2^-240) -> dd keeps 2^-80");
 	}
+	// outside double's normal range the round to odd goes through long double, where it has 64 bits:
+	// through double it declined, and the plain path rounded twice. cfloat<128,15>(2^2000 + 2^1949 +
+	// 2^1888) -> cfloat<64,13> (50 fraction bits): the long double drops 2^1888 and leaves the tie
+	// 2^2000 + 2^1949, which went to even, 2^2000; rounded once it is 2^2000 + 2^1950. And
+	// 2^-1023 + 2^-1075 + 2^-1135 -> cfloat<64,11> with subnormals, whose last place there is 2^-1074:
+	// 2^-1023, not 2^-1023 + 2^-1074, through the tie
+#if LONG_DOUBLE_SUPPORT
+	if constexpr (std::numeric_limits<long double>::digits >= 64 && std::numeric_limits<long double>::max_exponent > 2001) {
+		using C128 = cfloat<128, 15, std::uint32_t, true, false, false>;
+		C128 big(std::ldexp(1.0L, 2000));
+		big += C128(std::ldexp(1.0L, 1949));
+		big += C128(std::ldexp(1.0L, 1888));
+		using C64e13 = cfloat<64, 13, std::uint32_t, true, false, false>;
+		const C64e13 expectedBig(std::ldexp(1.0L, 2000) + std::ldexp(1.0L, 1950));
+		if (!(universal_cast<C64e13>(big) == expectedBig)) fail("cfloat<128,15>(2^2000 + 2^1949 + 2^1888) -> cfloat<64,13> is 2^2000 + 2^1950");
+		C128 small(std::ldexp(1.0L, -1023));
+		small += C128(std::ldexp(1.0L, -1075));
+		small += C128(std::ldexp(1.0L, -1135));
+		using C64 = cfloat<64, 11, std::uint32_t, true, false, false>;
+		const double expectedSmall = std::ldexp(1.0, -1023) + std::ldexp(1.0, -1074);
+		if (!(static_cast<double>(universal_cast<C64>(small)) == expectedSmall)) fail("cfloat<128,15>(2^-1023 + 2^-1075 + 2^-1135) -> cfloat<64,11> is 2^-1023 + 2^-1074");
+	}
+#endif
 	// exactPart's read-back check: a part the target flushes to zero is not exact. cfloat<80,11> without
 	// subnormals has min() = 2^-1022, so the part 2^-1060 of dd(2^-1000 + 2^-1060) flushes; without the
 	// check it was summed as 0 and the cast returned 2^-1000. The expansion declines and the plain long
