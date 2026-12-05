@@ -75,18 +75,22 @@ skipped.
 
 ### The inputs
 
-Each function draws 320 inputs per type, inside that type's own dynamic range:
+Each function requests 320 inputs per type, inside that type's own dynamic range:
 - **256 uniform in exponent** over the domain: `sqrt` and `log` on the type's positive normal
   range, `exp` on the arguments whose result is finite and normal;
 - **64 near the hard case**: `exp` near 0, where exp(x) = 1 + x + ...; `log` near 1, where the
   result cancels; `sqrt` at powers of the radix, where even powers have exact results.
 
 A `log` whose result would fall below the type's normal range is an underflow, not a rounding,
-and is left out, as is log(1) = 0. The seed is fixed, so a run is reproducible.
+and is left out, as is log(1) = 0. The domain and what the type can represent can leave fewer
+than 320: `fp8`'s smallest normal is 1, so most `log` results near 1 underflow, and `lns8` holds
+nothing below 0.505, so it has no `exp` arguments near 0. The report says when a row has fewer
+inputs than requested. The seed is fixed, so a run is reproducible.
 
 ### The reference
 
-Every input and every result is converted to `efloat` exactly, and the reference function is
+Every input and every result is converted to `efloat`, exactly for every format except the
+logarithmic ones (see below), and the reference function is
 `efloat`'s own, evaluated at the type's precision plus at least 128 bits: 256, 512, 1024 or 2560
 bits. `efloat`'s `sqrt`, `exp` and `log` are checked bit for bit against MPFR in all four
 rounding modes (`benchmark/accuracy/efloat/mpfr_check.cpp`). That makes the reference
@@ -95,9 +99,10 @@ as its engine at the posit's own precision.
 
 ## How
 
-### Converting a value exactly
+### Converting a value to the reference
 
-A value of T reaches the reference without rounding:
+Binary, hexadecimal, multi-component and decimal values reach the reference without rounding.
+Logarithmic values cannot:
 - **Binary formats** (and hex, and the multi-component types) are peeled into doubles:
   h = double(r), r = r - T(h), repeated until r is 0. T(h) is exact, because h carries at most
   53 bits, and when T carries fewer at that magnitude, h == r. Between steps r is scaled by
@@ -106,9 +111,10 @@ A value of T reaches the reference without rounding:
   counted and reported. The baseline has none.
 - **Decimal formats** go through their own significand digits and decimal exponent, which
   `efloat` parses.
-- **Logarithmic formats** (`lns`, `takum_log`) hold 2^(fixed point), which no finite binary
-  expansion holds. They go through double, which is 2^-53 relative, far below the precision of
-  any logarithmic type on the list.
+- **Logarithmic formats** (`lns`, `takum_log`) hold 2^(fixed point): `lns<8,6>` holds 2^(1/64),
+  which no finite binary expansion holds. They go through double. That conversion is not exact,
+  but it is within 2^-53 relative, far below the precision of any logarithmic type on the list
+  (2^-25 for `lns32`).
 
 ### Correct rounding
 
@@ -137,9 +143,16 @@ python3 ../benchmark/accuracy/mathlib/plot.py mathlib.csv .
 ```
 
 The whole run takes under a minute. `--type`, `--family` and `--fn` select rows, and
-`--samples`, `--hard` and `--reps` size the run. Adding a number system is one `add<T>()` line in
-its family's file (`benchmark/accuracy/mathlib/*.cpp`), and adding a function is one case in
-`apply()` and `apply_oracle()`.
+`--samples`, `--hard` and `--reps` size the run.
+
+Adding a number system is one `add<T, Kind, Step>()` line in its family's file
+(`benchmark/accuracy/mathlib/*.cpp`). Adding a function touches the harness and the driver:
+- `Fn` and `fn_name()` in `mathlib_benchmark.hpp`: the new value and its name;
+- `apply()` and `apply_oracle()`: the call on T and on the `efloat` reference;
+- `make_inputs()`: the domain (what `inside()` accepts) and the hard cases;
+- `specials()`: its special values;
+- `mathlib.cpp`: the `--fn` option and the default list of functions;
+- `plot.py`: the list of functions it draws.
 
 ## Results
 
@@ -183,7 +196,8 @@ What the measurements show:
 - **`efloat` reaches its cap at every precision**, up to 616 digits at 2048 bits, at 1e5 to 1e6
   evaluations per second. `efloat<4>` is both more accurate and faster than `dd` on all three
   functions.
-- **`ereal` scores its cap on every input**, but at 2e2 to 9e4 evaluations per second it is about
+- **`ereal`'s medians reach its cap** (one `exp` input of `ereal<8, double>` scores 127.66 of
+  127.94), but at 2e2 to 9e4 evaluations per second it is about
   three orders of magnitude slower than `efloat` of comparable precision.
 - **The `lns` and `takum_log` formats are correctly rounded, in log2**, and their `sqrt` is the
   fastest of any non-native type (3e8 to 5e8 evaluations per second for the narrow ones), since

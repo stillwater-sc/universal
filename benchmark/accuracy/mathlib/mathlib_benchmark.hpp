@@ -78,6 +78,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		Fn          fn{ Fn::Sqrt };
 		int         precision_bits{ 0 };
 		unsigned    samples{ 0 };
+		unsigned    requested{ 0 };        // uniform + hard: the domain and representability can leave fewer
 		double      evals_per_s{ 0 };
 		double      worst{ 0 }, median{ 0 }, mean{ 0 };
 		double      cap{ 0 };              // the digits a result exact to the last bit scores
@@ -112,8 +113,12 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 #if defined(__GNUC__) || defined(__clang__)
 		asm volatile("" : : "r"(&v) : "memory");
 #else
-		static const void* volatile sink;   // the pointer is volatile, so the store is observable
-		sink = &v;
+		// read the value's bytes into a volatile: the result must exist before the read
+		static volatile unsigned char sink;
+		const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&v);
+		unsigned char folded = 0;
+		for (std::size_t i = 0; i < sizeof(T); ++i) folded = static_cast<unsigned char>(folded ^ bytes[i]);
+		sink = folded;
 #endif
 	}
 
@@ -182,11 +187,19 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		std::int64_t e2 = 0;   // the value is r * 2^e2
 		const T down = T(std::ldexp(1.0, -960));
 		const T up   = T(std::ldexp(1.0, 960));
+		const T sixteenth = T(0.0625);
+		const bool wide = precision_bits<T>() > 53;
+		const double dmax = double(std::numeric_limits<T>::max());   // inf when max() is past double
 		for (int k = 0; k < 4096; ++k) {
 			if (is_zero_value(r)) break;
 			const double a = std::fabs(double(r));
 			if (std::isinf(a) || a > 0x1p960) { r = r * down; e2 += 960; continue; }
 			if (a < 0x1p-900) { r = r * up; e2 -= 960; continue; }
+			// a significand wider than double's can round up past max(): hfp64's max() is
+			// 2^252 - 2^196, and double(max()) is 2^252. T(2^252) then saturates back to max(),
+			// the residual reads 0, and the peel would add 2^196 that is not there. Scaling by
+			// 1/16 first is exact for binary and hex formats, and moves a tapered one toward 1.
+			if (wide && a >= dmax) { r = r * sixteenth; e2 += 4; continue; }
 			const double h = double(r);
 			O term(h);
 			term.setexponent(term.scale() + e2);
@@ -330,7 +343,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			T x = T(0);
 			switch (fn) {
 			case Fn::Exp:   // near 0, where exp(x) = 1 + x + ...
-				x = make_value<T>(mant(rng), -uniform_int(8, p + 4));
+				// below 2^-8 down to the precision, or, for a type whose resolution stops above
+				// that (fixpnt<8,4> resolves 2^-4), its smallest exponents
+				x = make_value<T>(mant(rng), -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo))));
 				if (coin(rng)) x = -x;
 				break;
 			case Fn::Log: { // near 1, where log(x) = (x - 1) - ...
@@ -435,6 +450,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg);
 		row.samples = static_cast<unsigned>(xs.size());
+		row.requested = cfg.uniform + cfg.hard;
 
 		std::vector<double> digits;
 		digits.reserve(xs.size());

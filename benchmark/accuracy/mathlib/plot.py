@@ -16,6 +16,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+FLOOR = 0.1   # the lowest median digits the log axis shows
+
 FAMILIES = [
     ("native", "#1f77b4"),
     ("fixpnt", "#8c564b"),
@@ -46,11 +48,19 @@ def main():
                 continue
             fam = r["family"]
             x = float(r["evals_per_s"])
-            y = max(float(r["median_digits"]), 0.1)
+            digits = float(r["median_digits"])
+            # a log axis has no 0: a median below FLOOR is drawn hollow at FLOOR, labelled with its value
+            clipped = digits < FLOOR
+            y = FLOOR if clipped else digits
             label = fam if fam not in seen else None
             seen.add(fam)
-            ax.scatter([x], [y], color=colors.get(fam, "#333333"), s=28, label=label, zorder=3)
-            ax.annotate(r["type"], (x, y), textcoords="offset points", xytext=(4, 3), fontsize=6.5, color="#333333")
+            color = colors.get(fam, "#333333")
+            if clipped:
+                ax.scatter([x], [y], facecolors="none", edgecolors=color, s=28, label=label, zorder=3)
+            else:
+                ax.scatter([x], [y], color=color, s=28, label=label, zorder=3)
+            text = r["type"] + (" (median %.2f, clipped)" % digits if clipped else "")
+            ax.annotate(text, (x, y), textcoords="offset points", xytext=(4, 3), fontsize=6.5, color="#333333")
         ax.set_xscale("log")
         ax.set_yscale("log")
         ax.set_xlabel("evaluations per second (higher is faster)")

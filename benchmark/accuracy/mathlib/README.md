@@ -29,10 +29,11 @@ cmake --build . --target accuracy_mathlib
 | `--specials` | also report what the special values produce |
 | `--list` | list the types |
 
-`plot.py` draws accuracy against throughput, one chart per function, from the CSV:
+`plot.py` draws accuracy against throughput, one chart per function, from the CSV. From the same
+build directory, one level below the repository root:
 
 ```bash
-python3 benchmark/accuracy/mathlib/plot.py mathlib.csv docs/img/experiments
+python3 ../benchmark/accuracy/mathlib/plot.py mathlib.csv ../docs/img/experiments
 ```
 
 ## Files
@@ -47,6 +48,6 @@ python3 benchmark/accuracy/mathlib/plot.py mathlib.csv docs/img/experiments
 | `plot.py` | the charts |
 
 Adding a number system is one `add<T, Kind, Step>("family", "name")` line: `Kind` says how its
-values reach the reference exactly (binary, decimal or logarithmic), and `Step` says how its
-neighbouring encodings are found for the correctly rounded count. Adding a function is one case
-in `apply()` and `apply_oracle()` in the harness.
+values reach the reference (binary, decimal or logarithmic), and `Step` says how its neighbouring
+encodings are found for the correctly rounded count. Adding a function is described in the
+write-up, under "Running it".

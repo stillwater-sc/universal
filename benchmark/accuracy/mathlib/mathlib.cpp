@@ -96,6 +96,14 @@ namespace {
 		return buf;
 	}
 
+	// a count: digits only, and it fits an unsigned
+	unsigned count(const std::string& option, const std::string& text) {
+		if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos) {
+			throw std::runtime_error(option + " takes a count from 0 to 999999999, not '" + text + "'");
+		}
+		return static_cast<unsigned>(std::stoul(text));
+	}
+
 	int usage(const char* argv0) {
 		std::cerr << "usage: " << argv0 << " [--type t]... [--family f]... [--fn sqrt|exp|log]... [--samples n] [--hard n]"
 		          << " [--reps n] [--csv file] [--specials] [--list]\n";
@@ -133,9 +141,9 @@ try {
 			else if (f == "log") fns.push_back(Fn::Log);
 			else return usage(argv[0]);
 		}
-		else if (a == "--samples") cfg.uniform = static_cast<unsigned>(std::stoul(next()));
-		else if (a == "--hard") cfg.hard = static_cast<unsigned>(std::stoul(next()));
-		else if (a == "--reps") cfg.reps = static_cast<unsigned>(std::stoul(next()));
+		else if (a == "--samples") cfg.uniform = count(a, next());
+		else if (a == "--hard") cfg.hard = count(a, next());
+		else if (a == "--reps") cfg.reps = count(a, next());
 		else if (a == "--csv") csv = next();
 		else if (a == "--specials") show_specials = true;
 		else if (a == "--list") list = true;
@@ -149,7 +157,9 @@ try {
 	}
 	if (list) {
 		for (const auto* e : selected) std::cout << e->family << " : " << e->name << '\n';
-		for (const auto& s : skipped()) std::cout << s.family << " : " << s.name << "  (skipped: " << s.reason << ")\n";
+		for (const auto& s : skipped()) {
+			if (matches(s.name, types) && matches(s.family, families)) std::cout << s.family << " : " << s.name << "  (skipped: " << s.reason << ")\n";
+		}
 		return EXIT_SUCCESS;
 	}
 
@@ -184,6 +194,7 @@ try {
 			if (r.nonfinite) note(std::to_string(r.nonfinite) + " non-finite results");
 			if (r.inexact_inputs) note(std::to_string(r.inexact_inputs) + " inexact conversions");
 			if (r.samples == 0) note("no inputs in the domain");
+			else if (r.samples < r.requested) note(std::to_string(r.samples) + " of " + std::to_string(r.requested) + " inputs in the domain");
 			std::printf("%-18s %-16s %6d %13.4g %7.2f %7.2f %7.2f %7.2f %6s %s\n",
 				r.family.c_str(), r.type.c_str(), r.precision_bits, r.evals_per_s, r.worst, r.median, r.mean, r.cap,
 				r.correctly_rounded < 0 ? "-" : fmt("%.3f", r.correctly_rounded).c_str(), notes.c_str());
