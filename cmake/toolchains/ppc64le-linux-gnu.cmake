@@ -9,6 +9,13 @@
 #   (Ubuntu 26.04 / QEMU 9.1 and later: qemu-user ships static emulators named
 #   qemu-ppc64le; older releases install qemu-user-static, which names it
 #   qemu-ppc64le-static. Either is found.)
+#
+# Known QEMU bug (#2161): QEMU 7.2 and later emulate the POWER9 instruction xststdcsp
+# wrongly, so a float subnormal tests as NaN, infinity and zero at once. A POWER9 build
+# (GCC 15's default on Ubuntu 26.04) and Ubuntu 26.04's own glibc, which targets POWER9,
+# both use it, and float-subnormal tests fail under emulation although the code is
+# right. Build and test with a POWER8 toolchain and sysroot (Ubuntu 24.04), as CI does,
+# or run on POWER9 hardware.
 
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR ppc64le)

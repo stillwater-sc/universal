@@ -49,11 +49,18 @@ RUN apt-get -o Acquire::Retries=5 update \
 ENV QEMU_LD_PREFIX=/usr/riscv64-linux-gnu
 
 # -- POWER 64 LE: GCC cross + QEMU user mode ---------------------------------
-# Stays on Ubuntu 24.04 (GCC 13, qemu-user-static 8.2). Ubuntu 26.04's
-# powerpc64le-linux-gnu GCC 15 makes long double IEEE binary128 instead of IBM
-# double-double, and ten CI_LITE tests fail with it (float subnormal and long double
-# limb paths). The same failures occur under QEMU 8.2 and 10.2, so they come from
-# the toolchain, not the emulator. Move this stage to base once they are fixed.
+# Stays on Ubuntu 24.04 (GCC 13, qemu-user-static 8.2) because of a QEMU bug (#2161).
+# QEMU emulates POWER9's xststdcsp (VSX Scalar Test Data Class Single-Precision)
+# wrongly: a float subnormal matches every class the instruction tests, so isinf(2^-133)
+# is true and glibc's ldexpf of it returns the wrong value. Since QEMU commit
+# da3c53bac3d8 (7.2) the single-precision denormal range test is ORed into the result
+# without checking the class mask; it is still so in QEMU 10.2 and master.
+# Ubuntu 26.04 builds ppc64el for POWER9: GCC 15 emits the instruction for float
+# classification, and glibc's own libm uses it, so no compiler flag avoids it, and its
+# libraries do not run on an emulated POWER8. Ten CI_LITE tests fail on their float
+# subnormal paths. Universal and GCC 15 are right (IEEE binary128 long double is not
+# the cause). Ubuntu 24.04 targets POWER8, which has no test data class instructions.
+# Move this stage to base once the QEMU in Ubuntu's qemu-user carries a fix.
 FROM base-24.04 AS ppc64le
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get -o Acquire::Retries=5 update \
