@@ -155,6 +155,7 @@ option(UNIVERSAL_BUILD_BENCHMARK_RANGE             "Set to ON to build dynamic r
 option(UNIVERSAL_BUILD_BENCHMARK_REPRODUCIBILITY   "Set to ON to build reproducibility benchmarks"       OFF)
 option(UNIVERSAL_BUILD_BENCHMARK_PERFORMANCE       "Set to ON to build performance benchmarks"           OFF)
 option(UNIVERSAL_BUILD_BENCHMARK_ENERGY            "Set to ON to build energy efficiency benchmarks"     OFF)
+option(UNIVERSAL_BUILD_BENCHMARK_MATHLIB           "Set to ON to build the mathlib benchmark (#2164)"    OFF)
 
 # mixed-precision algorithm design and optimization
 option(UNIVERSAL_BUILD_MIXEDPRECISION_ROOTS         "Set to ON to build mixed-precision root finders"    OFF)
@@ -1039,6 +1040,7 @@ if(UNIVERSAL_BUILD_BENCHMARKS)
 	set(UNIVERSAL_BUILD_BENCHMARK_REPRODUCIBILITY ON)
 	set(UNIVERSAL_BUILD_BENCHMARK_ENERGY ON)
 	set(UNIVERSAL_BUILD_BENCHMARK_PERFORMANCE ON)
+	set(UNIVERSAL_BUILD_BENCHMARK_MATHLIB ON)
 endif(UNIVERSAL_BUILD_BENCHMARKS)
 
 if(UNIVERSAL_BUILD_MIXEDPRECISION_SDK)
@@ -1366,6 +1368,11 @@ add_subdirectory("benchmark/energy/models")
 add_subdirectory("benchmark/energy/hw_counters")
 add_subdirectory("benchmark/energy/instrumented")
 endif(UNIVERSAL_BUILD_BENCHMARK_ENERGY)
+
+# mathlib benchmark: sqrt, exp and log across the number systems (#2164)
+if(UNIVERSAL_BUILD_BENCHMARK_MATHLIB)
+add_subdirectory("benchmark/accuracy/mathlib")
+endif(UNIVERSAL_BUILD_BENCHMARK_MATHLIB)
 
 ##################################################################
 ###          tools, utilities, education, playground environment

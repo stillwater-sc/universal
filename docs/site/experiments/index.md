@@ -11,3 +11,4 @@ findings and generates its results.
 ## Available Experiments
 
 - [Tracing uncertainty through a computation: the quadratic formula](../experiments/ubox-trace-quadratic/) -- the uncertainty box of every intermediate result of a root of 3x^2 + 100x + 2 = 0, in areal and poxel tile intervals and valid, showing the step where the formula as written loses its digits and how the rearranged form keeps them ([interactive trace](/universal/demos/ubox_trace.html))
+- [Math library accuracy and throughput across number systems](../experiments/mathlib-benchmark/) -- sqrt, exp and log in 56 types, from a 4-bit posit to a 2048-bit efloat, measured in evaluations per second and in decimal digits of accuracy against an MPFR-checked efloat reference, with an accuracy-against-throughput chart per function
