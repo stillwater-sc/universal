@@ -119,9 +119,9 @@ jobs:
         run: |
           docker run --rm "$IMAGE" bash -c 'set -o pipefail; git --version && ccache --version | head -1 && cmake --version | head -1 && gh --version | head -1 && zstd --version'
           case "${{ matrix.target }}" in
-            riscv64) docker run --rm "$IMAGE" bash -c 'set -o pipefail; riscv64-linux-gnu-g++ --version | head -1 && qemu-riscv64-static --version | head -1' ;;
+            riscv64) docker run --rm "$IMAGE" bash -c 'set -o pipefail; riscv64-linux-gnu-g++ --version | head -1 && qemu-riscv64 --version | head -1' ;;
             ppc64le) docker run --rm "$IMAGE" bash -c 'set -o pipefail; powerpc64le-linux-gnu-g++ --version | head -1 && qemu-ppc64le-static --version | head -1' ;;
-            mingw)   docker run --rm "$IMAGE" bash -c 'set -o pipefail; x86_64-w64-mingw32-g++ --version | head -1 && wine --version' ;;
+            mingw)   docker run --rm "$IMAGE" bash -c 'set -o pipefail; x86_64-w64-mingw32-g++ --version | head -1 && wine --version && command -v wineboot wineserver' ;;
           esac
 
       - name: Push

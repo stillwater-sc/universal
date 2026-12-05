@@ -223,7 +223,7 @@ jobs:
             toolchain: cmake/toolchains/riscv64-linux-gnu.cmake
             # ci-images.yml builds whatever tag this names: bump the number when the
             # Dockerfile changes
-            container: ghcr.io/stillwater-sc/universal-ci-cross:riscv64-2
+            container: ghcr.io/stillwater-sc/universal-ci-cross:riscv64-3
             cmake_flags: -DUNIVERSAL_BUILD_CI_LITE=ON
           # IBM POWER cross-compilation with QEMU emulation
           - os: ubuntu-latest
@@ -231,12 +231,12 @@ jobs:
             artifact: linux-ppc64le-gcc
             cross: ppc64le
             toolchain: cmake/toolchains/ppc64le-linux-gnu.cmake
-            container: ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-2
+            container: ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-4
             cmake_flags: -DUNIVERSAL_BUILD_CI_LITE=ON
           # ARM64 on a NATIVE GitHub-hosted ARM64 runner (no QEMU). Compiling and
           # running the tests natively is both faster and higher fidelity than the
           # old QEMU-emulated cross job: cross-compilation ran natively but ctest
-          # executed every test binary under qemu-user-static (~10-50x slower), which
+          # executed every test binary under QEMU user mode (~10-50x slower), which
           # dominated the job and which ccache cannot help. A native runner removes
           # the emulation entirely and lets ccache actually accelerate the build.
           - os: ubuntu-24.04-arm
@@ -245,13 +245,15 @@ jobs:
             cmake_flags: -DUNIVERSAL_BUILD_CI_LITE=ON
           # Windows cross-compilation with MinGW-w64
           # Pinned: on ubuntu-26.04 wine cannot start inside this container
-          # ("wine: socket : Function not implemented"), so no test runs
+          # ("wine: socket : Function not implemented"), so no test runs. That was seen
+          # with the 24.04-based mingw-2 image; mingw-3 is 26.04-based (Wine 10.0) and
+          # has not been tried on a 26.04 runner yet
           - os: ubuntu-24.04
             name: Windows x64 (MinGW GCC cross)
             artifact: windows-x64-mingw
             cross: mingw
             toolchain: cmake/toolchains/x86_64-w64-mingw32.cmake
-            container: ghcr.io/stillwater-sc/universal-ci-cross:mingw-2
+            container: ghcr.io/stillwater-sc/universal-ci-cross:mingw-3
             # efloat as for MSVC: runs the x86-64 inline-asm limb kernels under the
             # Windows x64 ABI (LLP64, 32-bit long), which no other job does
             cmake_flags: -DUNIVERSAL_BUILD_CI_LITE=ON -DUNIVERSAL_BUILD_NUMBER_EFLOATS=ON
@@ -272,13 +274,6 @@ jobs:
         timeout-minutes: 15
         run: |
           bash "$GITHUB_WORKSPACE/tools/scripts/ci-apt-install.sh" clang
-
-      - name: Install ARM64 cross-compiler and QEMU
-        if: matrix.cross == 'aarch64'
-        timeout-minutes: 15
-        run: |
-          bash "$GITHUB_WORKSPACE/tools/scripts/ci-apt-install.sh" g++-aarch64-linux-gnu qemu-user-static
-          echo "QEMU_LD_PREFIX=/usr/aarch64-linux-gnu" >> $GITHUB_ENV
 
       # ccache for Linux and macOS, sccache for MSVC (#1843). On Windows the action runs
       # sccache over a local directory and saves it as ONE cache entry, like ccache's,
