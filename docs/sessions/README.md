@@ -58,6 +58,12 @@ Either way the wording is the document's, not a paraphrase.
 
 ### 2026
 
+#### December
+
+- **2026-12-03 to 2026-12-04**: [The Logarithmic Sweeps and the Round-Once Cast](./2026-12-04_logarithmic_sweeps_and_the_round_once_cast.md)
+  - Status: Complete -- 6 PRs merged, QA sweeps #2136 and #2147 closed
+  - Focus: Close the leftovers of v5.18.0, run a QA sweep of the logarithmic area, triage it with the earlier logarithmic sweep #2136 into four tracking issues, and resolve them.
+
 #### November
 
 - **2026-11-13 to 2026-11-14**: [The Internals Sweep, v5.16.0, and the #2039 Follow-ups](./2026-11-14_internals_sweep_and_the_2039_follow_ups.md)
@@ -311,4 +317,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-11-14
+**Last Updated:** 2026-12-04
