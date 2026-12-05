@@ -19,3 +19,4 @@
 #include <universal/number/unum2/unum2_impl.hpp>
 #include <universal/number/unum2/op_matrix.hpp>
 #include <universal/number/unum2/lattice.hpp>
+#include <universal/number/unum2/numeric_limits.hpp>   // std::numeric_limits<unum2<...>> (#2075)

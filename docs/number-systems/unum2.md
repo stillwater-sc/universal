@@ -77,6 +77,25 @@ lattice<1, 2, 3, 4, 5, 6, 7, 8> harmonic;
 lattice<1, 10, 100, 1000> decades;
 ```
 
+### numeric_limits
+
+`std::numeric_limits<unum2<lattice<...>>>` is specialized (#2075). A unum2 value is a set, so the
+members are the lattice's analogues of the IEEE quantities, as they are for `sorn`:
+
+| member | value |
+|---|---|
+| `min()`, `max()`, `lowest()` | the smallest positive exact `1/e_k`, the largest exact `e_k`, and `-e_k` |
+| `epsilon()` | the SORN holding `e_2 - 1`, the gap from 1 to the next exact; `infinity()` for `lattice<1>` |
+| `round_error()` | the SORN holding half that gap |
+| `infinity()` | the projective infinity, the single lattice point that is both +inf and -inf |
+| `quiet_NaN()` | the empty SORN |
+| `digits` | the largest `d` with `e_2 - 1 <= 2^(1-d)`: the exacts are integers, so 1 when `e_2 = 2` and 0 otherwise, `lattice<1>` included |
+| `min_exponent`, `max_exponent` | from `1/e_k` and `e_k`, as for any floating-point type |
+| `round_style` | `round_indeterminate`: a conversion encloses a value, it does not round it |
+
+Every lattice starts at 1 (the lattice constructor requires it), so 1 is always exact. The functions
+are not `constexpr`, because the lattice is a function-local static; the constants are.
+
 ## Problems It Solves
 
 | Problem | How lattice Solves It |
