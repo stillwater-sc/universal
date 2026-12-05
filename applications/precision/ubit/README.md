@@ -54,3 +54,12 @@ The expected outcomes were checked against exact arithmetic before the applicati
 `ubox_trace.cpp` records the tile interval of every intermediate step of r1 for 3x^2 + 100x + 2 = 0 (the same expressions as `quadratic_roots.cpp`) in areal and poxel tile intervals and in `valid` (the Type III unum interval) at 16 and 32 bits, for the formula as written and rearranged, with exact operands and with operands known only to within one tile. It writes a self-contained HTML page (`ubox_trace.html`, or the path given as its argument): a chart of each box's relative width per step, and a row per step that draws every type's box on one number line around the exact value. The page shows the box of `-b + sqrt(d)` jumping by three orders of magnitude in the formula as written (at 32 bits, from 1 tile for `sqrt(d)` to 2047 and 4095 tiles), and the rearranged form keeping it to 3 tiles.
 
 The recorder and the page writer are `universal/utility/ubox_trace.hpp`. Any enclosure type with `lower<Real>()`, `upper<Real>()`, `lower_open()`, `upper_open()`, `isnan()` and `isexact()` can be recorded; `tile_interval<Tile>` and `valid` also report their width in tiles (`lo_key()`, `hi_key()`). `valid` is a pair of poxel tiles with the same outward rounding as `tile_interval<poxel>`, and the trace asserts that the two give the same box at every step (#1690).
+
+The documentation site publishes a generated copy of the page, `docs/demos/ubox_trace.html`, linked from the tutorial [A real with uncertainty](../../../docs/tutorials/a-real-with-uncertainty.md). Regenerate it from the repository root whenever this program or `ubox_trace.hpp` changes the trace, and commit the result:
+
+```bash
+cmake --build build --target ubox_trace
+./build/applications/precision/ubit/ubox_trace docs/demos/ubox_trace.html
+```
+
+The program checks its own assertions and prints `PASS`, and its output is the same with gcc and clang.
