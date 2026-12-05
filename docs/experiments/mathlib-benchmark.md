@@ -7,7 +7,7 @@ bits, standard posits up to 256 bits, linear and logarithmic takums, five logari
 systems, `efloat` up to 2048 bits, double-double and quad-double and their cascades, `ereal`,
 the IEEE-754 decimals and the IBM hexadecimal formats.
 
-Accuracy is reported in decimal digits, so a 4-bit posit, an IEEE double and a 2048-bit
+Accuracy is reported in decimal digits, so an 8-bit posit, an IEEE double and a 2048-bit
 `efloat` sit on one axis. Throughput is reported in evaluations per second. The result is a
 picture of the whole design space: what each additional digit costs, which formats deliver the
 precision they carry, and which do not.
@@ -196,7 +196,7 @@ What the measurements show:
 The benchmark found three defects, each filed:
 - **#2166: dfloat's math library goes through double.** decimal128's `exp` keeps 16 of its 34
   digits, and its `log` is inf for every argument above 1e308, which is most of its range.
-  decimal64's `exp` and `log` are correctly rounded only 60-65% of the time.
+  decimal64's `exp` and `log` are correctly rounded only 55-60% of the time.
 - **#2167: hfloat's math library goes through double**, `sqrt` included. hfp128 keeps 16 of its
   34 digits, and hfp64's `log` near 1 loses the bits double cannot hold.
 - **#2168: dd, qd and the cascades lose digits in `log` near 1.** The Newton step
@@ -229,7 +229,8 @@ The special-value report shows each type's conventions side by side:
 
 - More functions: `sin`, `cos`, `atan` and `pow` have hard cases of their own (argument
   reduction near multiples of pi/2, `pow` near 1).
-- A second machine and a second compiler for the throughput numbers. The accuracy numbers do
-  not depend on either.
+- A second machine and a second compiler. The throughput numbers depend on both, and so do the
+  accuracy numbers of the native types, which come from the platform's libm. The Universal
+  types' accuracy should not change, and a second platform would check that.
 - Rerun after #2166, #2167 and #2168, which should move decimal128, hfp128 and the
   multi-component `log` to their caps.

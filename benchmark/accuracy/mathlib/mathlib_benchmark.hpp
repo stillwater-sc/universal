@@ -112,7 +112,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 #if defined(__GNUC__) || defined(__clang__)
 		asm volatile("" : : "r"(&v) : "memory");
 #else
-		static const volatile void* sink;
+		static const void* volatile sink;   // the pointer is volatile, so the store is observable
 		sink = &v;
 #endif
 	}
@@ -444,7 +444,13 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			if (!to_oracle<O, kind>(x, X)) { ++row.inexact_inputs; continue; }
 			const O ref = apply_oracle(fn, X);
 			const T y = apply(fn, x);
-			if (!is_finite_value(y)) { ++row.nonfinite; digits.push_back(0.0); continue; }
+			if (!is_finite_value(y)) {
+				// a NaN or infinity for a finite reference is a result, and not a correctly rounded one
+				++row.nonfinite;
+				digits.push_back(0.0);
+				if constexpr (step != Step::None) ++cr_checked;
+				continue;
+			}
 			O Y;
 			if (!to_oracle<O, kind>(y, Y)) ++row.inexact_inputs;
 			digits.push_back(digits_of(Y, ref, row.cap));
@@ -453,22 +459,36 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				// as the Step says. Zero is not a candidate: the domains keep every reference
 				// inside the normal range, and a posit or takum never rounds a nonzero value to 0.
 				const int p = row.precision_bits;
+				// a logarithmic value reaches the reference through double, so its log2 distances
+				// are doubles too, and two candidates closer than `tie` are a tie: sqrt of an odd
+				// exponent lands exactly on a midpoint
 				auto log_distance = [&](const O& v) {
 					if (v.iszero() || ref.iszero() || (v.sign() != ref.sign())) return std::numeric_limits<double>::max();
 					return std::fabs(log2_of(v) - log2_of(ref));
 				};
-				// in log2, two candidates closer than this are a tie: a logarithmic value reaches
-				// the reference through double, and sqrt of an odd exponent lands on a midpoint
 				const double tie = std::ldexp(1.0, -(p + 16));
+				// a tapered type's neighbours can be 2^-250 apart: their log distance is taken at
+				// the reference's precision, |log(v / ref)|
+				auto log_ratio = [&](const O& v) {
+					if (v.iszero() || ref.iszero() || (v.sign() != ref.sign())) return O(-1);
+					return abs(log(v / ref));
+				};
 				const O d_lin = abs(Y - ref);
 				const double d_log = log_distance(Y);
+				const O d_ratio = (step == Step::Tapered) ? log_ratio(Y) : O(0);
 				bool nearest_lin = true, nearest_log = true;
 				for (const T& n : { step_up(y), step_down(y) }) {
 					if (!is_finite_value(n) || n == y || is_zero_value(n)) continue;
 					O N;
 					if (!to_oracle<O, kind>(n, N)) continue;
 					if (abs(N - ref) < d_lin) nearest_lin = false;
-					if (log_distance(N) < d_log - tie) nearest_log = false;
+					if constexpr (kind == Kind::Logarithmic) {
+						if (log_distance(N) < d_log - tie) nearest_log = false;
+					}
+					else if constexpr (step == Step::Tapered) {
+						const O dn = log_ratio(N);
+						if (d_ratio < O(0) || (!(dn < O(0)) && dn < d_ratio)) nearest_log = false;
+					}
 				}
 				bool ok = nearest_lin;
 				if constexpr (kind == Kind::Logarithmic) ok = nearest_log;

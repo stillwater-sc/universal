@@ -1,6 +1,6 @@
 mathlib benchmark (#2164): sqrt, exp, log
 compiler : gcc 15.2.0
-flags    : Release: -Wall -Wpedantic -Wno-narrowing -Wno-deprecated -O3 -DNDEBUG
+flags    : Release:    -Wall -Wpedantic -Wno-narrowing -Wno-deprecated -O3 -DNDEBUG   -Wall -Wpedantic -Wno-narrowing -Wno-deprecated 
 machine  : 12th Gen Intel(R) Core(TM) i7-12700K, 20 threads
 inputs   : 256 uniform in exponent + 64 near the hard cases, seed 2164
 digits   : -log10(relative error) against efloat at precision + 128 bits or more; cap = (precision + 1) * log10(2)
@@ -9,180 +9,180 @@ skipped  : ereal<32, double>: not a valid configuration: maxlimbs <= 19 for doub
 
 sqrt
 family             type               bits       evals/s   worst  median    mean     cap     CR notes
-native             float                24     1.629e+09    7.29    7.53    7.50    7.53  1.000 
-native             double               53     8.421e+08   15.97   16.26   16.22   16.26  1.000 
-native             long double          64     4.931e+08   19.30   19.57   19.54   19.57  1.000 
-fixpnt             fixpnt<8,4>           7     4.437e+07    1.22    1.98    1.93    2.41  1.000 
-fixpnt             fixpnt<12,6>         11     4.764e+07    1.56    2.71    2.70    3.61  1.000 
-fixpnt             fixpnt<16,8>         15     6.483e+07    1.78    3.47    3.44    4.82  1.000 
-fixpnt             fixpnt<24,12>        23     7.544e+06    2.27    4.76    4.91    7.22  1.000 
-fixpnt             fixpnt<32,16>        31     6.846e+06    3.04    5.96    6.00    9.63  1.000 
-cfloat             fp8                   6     7.219e+07    1.82    2.11    2.08    2.11  1.000 
-cfloat             fp16                 11     7.142e+07    3.31    3.61    3.59    3.61  1.000 
-cfloat             fp32                 24     6.833e+07    7.29    7.53    7.50    7.53  1.000 
-cfloat             fp64                 53     8.925e+07   15.97   16.26   16.22   16.26  1.000 
-cfloat             fp80                 65     2.691e+05   19.63   19.87   19.84   19.87  1.000 
-cfloat             fp128               113     1.565e+05   34.03   34.32   34.29   34.32  1.000 
-cfloat             fp256               237     6.446e+04   71.36   71.65   71.61   71.65  1.000 
-posit              posit8                4     3.872e+07    1.22    1.51    1.46    1.51  1.000 
-posit              posit16              12     3.715e+07    2.27    3.91    3.59    3.91  1.000 
-posit              posit32              28     3.627e+07    4.69    7.84    7.53    8.73  1.000 
-posit              posit64              60     3.791e+07    9.69   15.45   15.06   18.36  1.000 
-posit              posit128            124     1.053e+07   19.57   31.03   30.42   37.63  1.000 
-posit              posit256            252     5.403e+06   38.43   61.36   60.69   76.16  1.000 
-takum              takum8                4      1.18e+08    0.38    0.53    0.53    1.51  1.000 
-takum              takum16              12     1.068e+08    1.90    2.78    2.95    3.91  1.000 
-takum              takum32              28     7.174e+06    6.65    7.43    7.65    8.73  1.000 
-takum              takum_log8            4     3.089e+08    0.55    0.66    0.67    1.51  1.000 values reach the reference through double
-takum              takum_log16          12     3.212e+08    2.41    3.91    3.90    3.91  1.000 values reach the reference through double
-takum              takum_log32          28     3.148e+08    8.13    8.73    8.73    8.73  1.000 values reach the reference through double
-lns                lns8                  7     5.512e+08    2.27    2.41    2.36    2.41  1.000 values reach the reference through double
-lns                lns12                10     4.389e+08    3.17    3.31    3.25    3.31  1.000 values reach the reference through double
-lns                lns16                13     3.307e+08    4.07    4.21    4.16    4.21  1.000 values reach the reference through double
-lns                lns24                19     5.252e+07    5.88    6.02    5.96    6.02  1.000 values reach the reference through double
-lns                lns32                25     3.774e+07    7.68    7.83    7.78    7.83  1.000 values reach the reference through double
-efloat             efloat<2>            64     7.651e+07   19.30   19.57   19.54   19.57      - 
-efloat             efloat<4>           128     5.265e+07   38.55   38.83   38.81   38.83      - 
-efloat             efloat<8>           256      1.21e+07   77.09   77.36   77.34   77.36      - 
-efloat             efloat<16>          512     5.658e+06  154.16  154.43  154.40  154.43      - 
-efloat             efloat<32>         1024     3.118e+06  308.29  308.56  308.52  308.56      - 
-efloat             efloat<64>         2048     1.557e+06  616.55  616.81  616.78  616.81      - 
+native             float                24     1.246e+09    7.29    7.53    7.50    7.53  1.000 
+native             double               53     8.366e+08   15.97   16.26   16.22   16.26  1.000 
+native             long double          64     4.878e+08   19.30   19.57   19.54   19.57  1.000 
+fixpnt             fixpnt<8,4>           7     4.483e+07    1.22    1.98    1.93    2.41  1.000 
+fixpnt             fixpnt<12,6>         11     4.775e+07    1.56    2.71    2.70    3.61  1.000 
+fixpnt             fixpnt<16,8>         15     6.762e+07    1.78    3.47    3.44    4.82  1.000 
+fixpnt             fixpnt<24,12>        23     7.548e+06    2.27    4.76    4.91    7.22  1.000 
+fixpnt             fixpnt<32,16>        31     7.035e+06    3.04    5.96    6.00    9.63  1.000 
+cfloat             fp8                   6     7.124e+07    1.82    2.11    2.08    2.11  1.000 
+cfloat             fp16                 11     7.016e+07    3.31    3.61    3.59    3.61  1.000 
+cfloat             fp32                 24       6.6e+07    7.29    7.53    7.50    7.53  1.000 
+cfloat             fp64                 53     8.927e+07   15.97   16.26   16.22   16.26  1.000 
+cfloat             fp80                 65     2.683e+05   19.63   19.87   19.84   19.87  1.000 
+cfloat             fp128               113     1.572e+05   34.03   34.32   34.29   34.32  1.000 
+cfloat             fp256               237     6.327e+04   71.36   71.65   71.61   71.65  1.000 
+posit              posit8                4     3.726e+07    1.22    1.51    1.46    1.51  1.000 
+posit              posit16              12     3.651e+07    2.27    3.91    3.59    3.91  1.000 
+posit              posit32              28      3.69e+07    4.69    7.84    7.53    8.73  1.000 
+posit              posit64              60     3.792e+07    9.69   15.45   15.06   18.36  1.000 
+posit              posit128            124     1.046e+07   19.57   31.03   30.42   37.63  1.000 
+posit              posit256            252     5.386e+06   38.43   61.36   60.69   76.16  1.000 
+takum              takum8                4     1.162e+08    0.38    0.53    0.53    1.51  1.000 
+takum              takum16              12     1.077e+08    1.90    2.78    2.95    3.91  1.000 
+takum              takum32              28     7.154e+06    6.65    7.43    7.65    8.73  1.000 
+takum              takum_log8            4     3.115e+08    0.55    0.66    0.67    1.51  1.000 values reach the reference through double
+takum              takum_log16          12     3.229e+08    2.41    3.91    3.90    3.91  1.000 values reach the reference through double
+takum              takum_log32          28     3.231e+08    8.13    8.73    8.73    8.73  1.000 values reach the reference through double
+lns                lns8                  7     5.567e+08    2.27    2.41    2.36    2.41  1.000 values reach the reference through double
+lns                lns12                10     4.411e+08    3.17    3.31    3.25    3.31  1.000 values reach the reference through double
+lns                lns16                13     3.355e+08    4.07    4.21    4.16    4.21  1.000 values reach the reference through double
+lns                lns24                19     5.253e+07    5.88    6.02    5.96    6.02  1.000 values reach the reference through double
+lns                lns32                25     3.857e+07    7.68    7.83    7.78    7.83  1.000 values reach the reference through double
+efloat             efloat<2>            64     7.526e+07   19.30   19.57   19.54   19.57      - 
+efloat             efloat<4>           128     5.403e+07   38.55   38.83   38.81   38.83      - 
+efloat             efloat<8>           256     9.041e+06   77.09   77.36   77.34   77.36      - 
+efloat             efloat<16>          512     5.404e+06  154.16  154.43  154.40  154.43      - 
+efloat             efloat<32>         1024     3.205e+06  308.29  308.56  308.52  308.56      - 
+efloat             efloat<64>         2048     1.551e+06  616.55  616.81  616.78  616.81      - 
 multi-component    dd                  106     1.199e+07   31.69   32.21   32.20   32.21      - 
-multi-component    qd                  212     9.481e+05   64.12   64.12   64.12   64.12      - 
-multi-component    dd_cascade          106      1.79e+06   32.06   32.21   32.21   32.21      - 
-multi-component    td_cascade          159     1.619e+06   48.16   48.16   48.16   48.16      - 
-multi-component    qd_cascade          212     4.003e+05   64.12   64.12   64.12   64.12      - 
-ereal              ereal<2, double>    106     9.015e+04   32.21   32.21   32.21   32.21      - 
-ereal              ereal<4, double>    212     1.876e+04   64.12   64.12   64.12   64.12      - 
-ereal              ereal<8, double>    424          6112  127.94  127.94  127.94  127.94      - 
-ereal              ereal<16, double>    848          5314  255.57  255.57  255.57  255.57      - 
-decimal            decimal32            24     1.129e+06    6.32    7.09    7.11    7.53  1.000 
-decimal            decimal32_dpd        24     9.941e+05    6.32    7.09    7.11    7.53  1.000 
-decimal            decimal64            54     4.684e+05   15.37   16.15   16.16   16.56  1.000 
-decimal            decimal64_dpd        54     4.003e+05   15.37   16.15   16.16   16.56  1.000 
-decimal            decimal128          113     1.773e+05   33.36   34.32   34.12   34.32  1.000 
-decimal            decimal128_dpd      113     1.536e+05   33.36   34.32   34.12   34.32  1.000 
-hexadecimal        hfp32                24     3.402e+07    6.13    7.18    7.08    7.53      - 
-hexadecimal        hfp64                56     4.692e+07   15.99   16.53   16.63   17.16      - 
-hexadecimal        hfp128              112     2.943e+07   15.99   16.53   20.04   34.02      - 
+multi-component    qd                  212     9.483e+05   64.12   64.12   64.12   64.12      - 
+multi-component    dd_cascade          106     1.787e+06   32.06   32.21   32.21   32.21      - 
+multi-component    td_cascade          159     1.593e+06   48.16   48.16   48.16   48.16      - 
+multi-component    qd_cascade          212     4.008e+05   64.12   64.12   64.12   64.12      - 
+ereal              ereal<2, double>    106     9.134e+04   32.21   32.21   32.21   32.21      - 
+ereal              ereal<4, double>    212     1.875e+04   64.12   64.12   64.12   64.12      - 
+ereal              ereal<8, double>    424          6115  127.94  127.94  127.94  127.94      - 
+ereal              ereal<16, double>    848          5357  255.57  255.57  255.57  255.57      - 
+decimal            decimal32            24     1.123e+06    6.32    7.09    7.11    7.53  1.000 
+decimal            decimal32_dpd        24     9.929e+05    6.32    7.09    7.11    7.53  1.000 
+decimal            decimal64            54     4.645e+05   15.37   16.15   16.16   16.56  1.000 
+decimal            decimal64_dpd        54     4.031e+05   15.37   16.15   16.16   16.56  1.000 
+decimal            decimal128          113     1.768e+05   33.36   34.32   34.12   34.32  1.000 
+decimal            decimal128_dpd      113      1.54e+05   33.36   34.32   34.12   34.32  1.000 
+hexadecimal        hfp32                24     3.369e+07    6.13    7.18    7.08    7.53      - 
+hexadecimal        hfp64                56     4.676e+07   15.99   16.53   16.63   17.16      - 
+hexadecimal        hfp128              112     2.955e+07   15.99   16.53   20.04   34.02      - 
 
 exp
 family             type               bits       evals/s   worst  median    mean     cap     CR notes
-native             float                24     6.937e+08    7.25    7.53    7.49    7.53  1.000 
-native             double               53     3.573e+08   15.96   16.26   16.22   16.26  1.000 
-native             long double          64     2.739e+07   19.24   19.57   19.52   19.57  0.912 
-fixpnt             fixpnt<8,4>           7     1.107e+08    0.55    2.14    2.00    2.41  1.000 
-fixpnt             fixpnt<12,6>         11     9.205e+07    0.51    2.73    2.73    3.61  1.000 
-fixpnt             fixpnt<16,8>         15     8.177e+07    0.73    3.55    3.64    4.82  1.000 
-fixpnt             fixpnt<24,12>        23     4.171e+07    0.51    4.41    4.65    7.22  1.000 
-fixpnt             fixpnt<32,16>        31     3.529e+07    0.48    5.63    5.93    9.63  1.000 
-cfloat             fp8                   6     6.283e+07    1.95    2.11    2.09    2.11  1.000 
-cfloat             fp16                 11      6.85e+07    3.32    3.61    3.58    3.61  1.000 
-cfloat             fp32                 24     6.541e+07    7.25    7.53    7.49    7.53  1.000 
-cfloat             fp64                 53     6.687e+07   15.96   16.26   16.22   16.26  1.000 
-cfloat             fp80                 65     1.105e+06   19.58   19.87   19.84   19.87  1.000 
-cfloat             fp128               113     8.254e+05   34.02   34.32   34.28   34.32  1.000 
-cfloat             fp256               237     5.094e+05   71.34   71.65   71.62   71.65  1.000 
-posit              posit8                4     1.775e+06    0.00    1.51    1.40    1.51  1.000 
-posit              posit16              12     1.728e+06    0.39    3.91    3.62    3.91  1.000 
-posit              posit32              28     1.741e+06    0.22    8.73    8.10    8.73  1.000 
-posit              posit64              60     1.652e+06    0.20   18.36   17.09   18.36  1.000 
-posit              posit128            124      1.33e+06    1.01   37.63   35.12   37.63  1.000 
-posit              posit256            252     9.702e+05    2.29   76.16   71.18   76.16  1.000 
-takum              takum8                4     6.517e+07    0.00    1.51    1.18    1.51  1.000 
-takum              takum16              12     6.025e+07    1.70    3.90    3.52    3.91  1.000 
-takum              takum32              28     6.081e+07    6.35    8.71    8.35    8.73  1.000 
-takum              takum_log8            4      7.85e+07    0.00    1.51    1.23    1.51  1.000 values reach the reference through double
-takum              takum_log16          12     6.817e+07    1.84    3.91    3.59    3.91  1.000 values reach the reference through double
-takum              takum_log32          28     6.886e+07    6.65    8.73    8.45    8.73  1.000 values reach the reference through double
-lns                lns8                  7     3.467e+06    2.27    2.41    2.39    2.41  1.000 values reach the reference through double
-lns                lns12                10     2.054e+06    3.17    3.31    3.29    3.31  1.000 values reach the reference through double
-lns                lns16                13     1.642e+06    4.08    4.21    4.19    4.21  1.000 values reach the reference through double
-lns                lns24                19     1.042e+06    5.88    6.02    6.00    6.02  1.000 values reach the reference through double
-lns                lns32                25     7.904e+05    7.69    7.83    7.81    7.83  1.000 values reach the reference through double
-efloat             efloat<2>            64     2.114e+06   19.28   19.57   19.54   19.57      - 
-efloat             efloat<4>           128     1.753e+06   38.54   38.83   38.80   38.83      - 
-efloat             efloat<8>           256     1.185e+06   77.06   77.36   77.33   77.36      - 
-efloat             efloat<16>          512     7.125e+05  154.15  154.43  154.40  154.43      - 
-efloat             efloat<32>         1024     3.542e+05  308.27  308.56  308.52  308.56      - 
-efloat             efloat<64>         2048     1.258e+05  616.51  616.81  616.78  616.81      - 
-multi-component    dd                  106     1.179e+06   29.81   32.21   31.88   32.21      - 
-multi-component    qd                  212     2.729e+05   62.64   64.12   64.00   64.12      - 
-multi-component    dd_cascade          106     1.027e+06   29.81   32.21   31.88   32.21      - 
-multi-component    td_cascade          159     3.314e+05   45.92   48.16   47.94   48.16      - 
+native             float                24     6.965e+08    7.25    7.53    7.49    7.53  1.000 
+native             double               53      3.56e+08   15.96   16.26   16.22   16.26  1.000 
+native             long double          64     2.743e+07   19.24   19.57   19.52   19.57  0.912 
+fixpnt             fixpnt<8,4>           7     1.133e+08    0.55    2.14    2.00    2.41  1.000 
+fixpnt             fixpnt<12,6>         11     9.394e+07    0.51    2.73    2.73    3.61  1.000 
+fixpnt             fixpnt<16,8>         15     8.427e+07    0.73    3.55    3.64    4.82  1.000 
+fixpnt             fixpnt<24,12>        23     4.301e+07    0.51    4.41    4.65    7.22  1.000 
+fixpnt             fixpnt<32,16>        31     3.532e+07    0.48    5.63    5.93    9.63  1.000 
+cfloat             fp8                   6     7.145e+07    1.95    2.11    2.09    2.11  1.000 
+cfloat             fp16                 11     6.792e+07    3.32    3.61    3.58    3.61  1.000 
+cfloat             fp32                 24     6.824e+07    7.25    7.53    7.49    7.53  1.000 
+cfloat             fp64                 53     6.775e+07   15.96   16.26   16.22   16.26  1.000 
+cfloat             fp80                 65     1.092e+06   19.58   19.87   19.84   19.87  1.000 
+cfloat             fp128               113     8.285e+05   34.02   34.32   34.28   34.32  1.000 
+cfloat             fp256               237     4.922e+05   71.34   71.65   71.62   71.65  1.000 
+posit              posit8                4     1.776e+06    0.00    1.51    1.40    1.51  1.000 
+posit              posit16              12     1.735e+06    0.39    3.91    3.62    3.91  1.000 
+posit              posit32              28     1.748e+06    0.22    8.73    8.10    8.73  1.000 
+posit              posit64              60     1.613e+06    0.20   18.36   17.09   18.36  1.000 
+posit              posit128            124     1.329e+06    1.01   37.63   35.12   37.63  1.000 
+posit              posit256            252     9.538e+05    2.29   76.16   71.18   76.16  1.000 
+takum              takum8                4      7.02e+07    0.00    1.51    1.18    1.51  1.000 
+takum              takum16              12     5.991e+07    1.70    3.90    3.52    3.91  1.000 
+takum              takum32              28     6.134e+07    6.35    8.71    8.35    8.73  1.000 
+takum              takum_log8            4     7.797e+07    0.00    1.51    1.23    1.51  1.000 values reach the reference through double
+takum              takum_log16          12     6.975e+07    1.84    3.91    3.59    3.91  1.000 values reach the reference through double
+takum              takum_log32          28     7.017e+07    6.65    8.73    8.45    8.73  1.000 values reach the reference through double
+lns                lns8                  7     3.541e+06    2.27    2.41    2.39    2.41  1.000 values reach the reference through double
+lns                lns12                10     2.082e+06    3.17    3.31    3.29    3.31  1.000 values reach the reference through double
+lns                lns16                13     1.657e+06    4.08    4.21    4.19    4.21  1.000 values reach the reference through double
+lns                lns24                19     1.055e+06    5.88    6.02    6.00    6.02  1.000 values reach the reference through double
+lns                lns32                25     7.944e+05    7.69    7.83    7.81    7.83  1.000 values reach the reference through double
+efloat             efloat<2>            64     2.127e+06   19.28   19.57   19.54   19.57      - 
+efloat             efloat<4>           128     1.728e+06   38.54   38.83   38.80   38.83      - 
+efloat             efloat<8>           256     1.191e+06   77.06   77.36   77.33   77.36      - 
+efloat             efloat<16>          512     7.214e+05  154.15  154.43  154.40  154.43      - 
+efloat             efloat<32>         1024      3.51e+05  308.27  308.56  308.52  308.56      - 
+efloat             efloat<64>         2048     1.256e+05  616.51  616.81  616.78  616.81      - 
+multi-component    dd                  106     1.174e+06   29.81   32.21   31.88   32.21      - 
+multi-component    qd                  212      2.68e+05   62.64   64.12   64.00   64.12      - 
+multi-component    dd_cascade          106     1.024e+06   29.81   32.21   31.88   32.21      - 
+multi-component    td_cascade          159     3.307e+05   45.92   48.16   47.94   48.16      - 
 multi-component    qd_cascade          212     1.938e+05   62.64   64.12   64.00   64.12      - 
-ereal              ereal<2, double>    106          9091   32.21   32.21   32.21   32.21      - 
+ereal              ereal<2, double>    106          9280   32.21   32.21   32.21   32.21      - 
 ereal              ereal<4, double>    212          2080   64.12   64.12   64.12   64.12      - 
-ereal              ereal<8, double>    424           515  127.66  127.94  127.94  127.94      - 
-ereal              ereal<16, double>    848           321  255.57  255.57  255.57  255.57      - 
-decimal            decimal32            24     3.985e+05    6.31    7.22    7.13    7.53  1.000 
-decimal            decimal32_dpd        24     3.731e+05    6.31    7.22    7.13    7.53  1.000 
-decimal            decimal64            54     1.317e+05    0.00   15.83   15.57   16.56  0.592 1 non-finite results
-decimal            decimal64_dpd        54     1.265e+05    0.00   15.83   15.57   16.56  0.592 1 non-finite results
-decimal            decimal128          113     1.332e+05   -0.00   16.37   14.96   34.32  0.101 24 non-finite results
-decimal            decimal128_dpd      113     1.122e+05   -0.00   16.37   14.96   34.32  0.101 24 non-finite results
-hexadecimal        hfp32                24     3.203e+07    6.02    7.05    6.97    7.53      - 
-hexadecimal        hfp64                56     4.478e+07   15.97   16.41   16.49   17.16      - 
-hexadecimal        hfp128              112     2.886e+07   15.96   16.45   17.59   34.02      - 
+ereal              ereal<8, double>    424         511.7  127.66  127.94  127.94  127.94      - 
+ereal              ereal<16, double>    848         321.8  255.57  255.57  255.57  255.57      - 
+decimal            decimal32            24     4.013e+05    6.31    7.22    7.13    7.53  1.000 
+decimal            decimal32_dpd        24     3.676e+05    6.31    7.22    7.13    7.53  1.000 
+decimal            decimal64            54     1.294e+05    0.00   15.83   15.57   16.56  0.591 1 non-finite results
+decimal            decimal64_dpd        54     1.265e+05    0.00   15.83   15.57   16.56  0.591 1 non-finite results
+decimal            decimal128          113     1.327e+05   -0.00   16.37   14.96   34.32  0.094 24 non-finite results
+decimal            decimal128_dpd      113     1.125e+05   -0.00   16.37   14.96   34.32  0.094 24 non-finite results
+hexadecimal        hfp32                24     3.168e+07    6.02    7.05    6.97    7.53      - 
+hexadecimal        hfp64                56     4.416e+07   15.97   16.41   16.49   17.16      - 
+hexadecimal        hfp128              112     2.925e+07   15.96   16.45   17.59   34.02      - 
 
 log
 family             type               bits       evals/s   worst  median    mean     cap     CR notes
-native             float                24     6.358e+08    7.12    7.53    7.49    7.53  0.991 
-native             double               53     3.749e+08   15.99   16.26   16.22   16.26  1.000 
-native             long double          64     5.342e+07   19.23   19.57   19.53   19.57  0.891 
-fixpnt             fixpnt<8,4>           7     1.003e+08    0.92    1.82    1.78    2.41  1.000 
-fixpnt             fixpnt<12,6>         11     8.194e+07    1.21    2.58    2.50    3.61  1.000 
-fixpnt             fixpnt<16,8>         15     7.345e+07    1.51    3.35    3.21    4.82  1.000 
-fixpnt             fixpnt<24,12>        23     4.331e+07    2.14    4.70    4.47    7.22  1.000 
-fixpnt             fixpnt<32,16>        31     3.182e+07    2.76    6.05    5.80    9.63  1.000 
-cfloat             fp8                   6     6.087e+07    1.85    2.11    2.07    2.11  1.000 
-cfloat             fp16                 11     6.001e+07    3.31    3.61    3.58    3.61  1.000 
-cfloat             fp32                 24     6.013e+07    7.22    7.53    7.49    7.53  1.000 
-cfloat             fp64                 53     8.464e+07   15.99   16.26   16.22   16.26  1.000 
-cfloat             fp80                 65     9.923e+05   19.60   19.87   19.83   19.87  1.000 
-cfloat             fp128               113      7.78e+05   34.02   34.32   34.29   34.32  1.000 
-cfloat             fp256               237      5.12e+05   71.36   71.65   71.62   71.65  1.000 
-posit              posit8                4     4.753e+06    1.27    1.51    1.47    1.51  1.000 
-posit              posit16              12     2.908e+06    3.01    3.91    3.77    3.91  1.000 
-posit              posit32              28     1.921e+06    7.09    8.56    8.50    8.73  1.000 
-posit              posit64              60       1.5e+06   14.81   18.17   17.93   18.36  1.000 
-posit              posit128            124      1.23e+06   30.40   37.35   36.73   37.63  1.000 
-posit              posit256            252     9.726e+05   61.38   75.78   74.44   76.16  1.000 
-takum              takum8                4     8.066e+07    0.64    1.06    1.13    1.51  1.000 
-takum              takum16              12     7.461e+07    2.76    3.47    3.49    3.91  1.000 
-takum              takum32              28     7.619e+07    7.29    8.25    8.23    8.73  1.000 
-takum              takum_log8            4     4.787e+07    0.59    1.09    1.11    1.51  1.000 values reach the reference through double
-takum              takum_log16          12     3.372e+07    2.87    3.42    3.47    3.91  1.000 values reach the reference through double
-takum              takum_log32          28     3.342e+07    7.29    8.21    8.23    8.73  1.000 values reach the reference through double
-lns                lns8                  7     2.308e+07    2.27    2.41    2.38    2.41  1.000 values reach the reference through double
-lns                lns12                10     2.248e+07    3.17    3.31    3.29    3.31  1.000 values reach the reference through double
-lns                lns16                13     1.875e+07    4.07    4.21    4.20    4.21  1.000 values reach the reference through double
-lns                lns24                19     1.086e+07    5.88    6.02    6.00    6.02  1.000 values reach the reference through double
-lns                lns32                25     9.821e+06    7.69    7.83    7.81    7.83  1.000 values reach the reference through double
-efloat             efloat<2>            64     1.762e+06   19.29   19.57   19.54   19.57      - 
-efloat             efloat<4>           128     1.554e+06   38.53   38.83   38.81   38.83      - 
-efloat             efloat<8>           256     1.289e+06   77.08   77.36   77.33   77.36      - 
-efloat             efloat<16>          512     8.128e+05  154.14  154.43  154.40  154.43      - 
-efloat             efloat<32>         1024     4.346e+05  308.30  308.56  308.53  308.56      - 
-efloat             efloat<64>         2048     1.693e+05  616.53  616.81  616.79  616.81      - 
-multi-component    dd                  106      5.25e+05   16.72   32.21   30.62   32.21      - 
-multi-component    qd                  212     8.599e+04   49.78   64.12   63.44   64.12      - 
-multi-component    dd_cascade          106     4.432e+05   16.72   32.21   30.62   32.21      - 
-multi-component    td_cascade          159     1.525e+05   33.34   48.16   47.15   48.16      - 
-multi-component    qd_cascade          212     6.003e+04   49.78   64.12   63.44   64.12      - 
-ereal              ereal<2, double>    106          7535   32.21   32.21   32.21   32.21      - 
-ereal              ereal<4, double>    212          1273   64.12   64.12   64.12   64.12      - 
-ereal              ereal<8, double>    424         315.6  127.94  127.94  127.94  127.94      - 
-ereal              ereal<16, double>    848         202.3  255.57  255.57  255.57  255.57      - 
-decimal            decimal32            24     6.292e+05    6.32    7.11    7.07    7.53  0.997 
-decimal            decimal32_dpd        24     5.664e+05    6.32    7.11    7.07    7.53  0.997 
-decimal            decimal64            54     2.391e+05    0.00   15.91   12.26   16.56  0.651 48 non-finite results
-decimal            decimal64_dpd        54     2.226e+05    0.00   15.91   12.26   16.56  0.651 48 non-finite results
-decimal            decimal128          113     3.657e+05    0.00    0.00    1.49   34.32  0.474 244 non-finite results
-decimal            decimal128_dpd      113      3.17e+05    0.00    0.00    1.49   34.32  0.474 244 non-finite results
-hexadecimal        hfp32                24     2.817e+07    6.07    7.14    7.10    7.53      - 
-hexadecimal        hfp64                56     4.054e+07   -0.00   16.40   15.80   17.16      - 
-hexadecimal        hfp128              112     2.783e+07   -0.00   16.33   14.12   34.02      - 
+native             float                24      6.25e+08    7.12    7.53    7.49    7.53  0.991 
+native             double               53     3.705e+08   15.99   16.26   16.22   16.26  1.000 
+native             long double          64     5.274e+07   19.23   19.57   19.53   19.57  0.891 
+fixpnt             fixpnt<8,4>           7     9.902e+07    0.92    1.82    1.78    2.41  1.000 
+fixpnt             fixpnt<12,6>         11     8.361e+07    1.21    2.58    2.50    3.61  1.000 
+fixpnt             fixpnt<16,8>         15      7.42e+07    1.51    3.35    3.21    4.82  1.000 
+fixpnt             fixpnt<24,12>        23     4.288e+07    2.14    4.70    4.47    7.22  1.000 
+fixpnt             fixpnt<32,16>        31     3.263e+07    2.76    6.05    5.80    9.63  1.000 
+cfloat             fp8                   6     6.268e+07    1.85    2.11    2.07    2.11  1.000 
+cfloat             fp16                 11     5.701e+07    3.31    3.61    3.58    3.61  1.000 
+cfloat             fp32                 24     6.157e+07    7.22    7.53    7.49    7.53  1.000 
+cfloat             fp64                 53     8.537e+07   15.99   16.26   16.22   16.26  1.000 
+cfloat             fp80                 65     9.748e+05   19.60   19.87   19.83   19.87  1.000 
+cfloat             fp128               113     7.704e+05   34.02   34.32   34.29   34.32  1.000 
+cfloat             fp256               237     5.124e+05   71.36   71.65   71.62   71.65  1.000 
+posit              posit8                4     4.774e+06    1.27    1.51    1.47    1.51  1.000 
+posit              posit16              12     2.951e+06    3.01    3.91    3.77    3.91  1.000 
+posit              posit32              28     1.948e+06    7.09    8.56    8.50    8.73  1.000 
+posit              posit64              60     1.514e+06   14.81   18.17   17.93   18.36  1.000 
+posit              posit128            124     1.236e+06   30.40   37.35   36.73   37.63  1.000 
+posit              posit256            252     9.705e+05   61.38   75.78   74.44   76.16  1.000 
+takum              takum8                4     8.123e+07    0.64    1.06    1.13    1.51  1.000 
+takum              takum16              12     7.565e+07    2.76    3.47    3.49    3.91  1.000 
+takum              takum32              28     7.663e+07    7.29    8.25    8.23    8.73  1.000 
+takum              takum_log8            4     4.804e+07    0.59    1.09    1.11    1.51  1.000 values reach the reference through double
+takum              takum_log16          12     3.334e+07    2.87    3.42    3.47    3.91  1.000 values reach the reference through double
+takum              takum_log32          28      3.35e+07    7.29    8.21    8.23    8.73  1.000 values reach the reference through double
+lns                lns8                  7     2.344e+07    2.27    2.41    2.38    2.41  1.000 values reach the reference through double
+lns                lns12                10     2.249e+07    3.17    3.31    3.29    3.31  1.000 values reach the reference through double
+lns                lns16                13     1.872e+07    4.07    4.21    4.20    4.21  1.000 values reach the reference through double
+lns                lns24                19     1.095e+07    5.88    6.02    6.00    6.02  1.000 values reach the reference through double
+lns                lns32                25     9.885e+06    7.69    7.83    7.81    7.83  1.000 values reach the reference through double
+efloat             efloat<2>            64     1.747e+06   19.29   19.57   19.54   19.57      - 
+efloat             efloat<4>           128     1.528e+06   38.53   38.83   38.81   38.83      - 
+efloat             efloat<8>           256     1.297e+06   77.08   77.36   77.33   77.36      - 
+efloat             efloat<16>          512     8.203e+05  154.14  154.43  154.40  154.43      - 
+efloat             efloat<32>         1024     4.347e+05  308.30  308.56  308.53  308.56      - 
+efloat             efloat<64>         2048     1.695e+05  616.53  616.81  616.79  616.81      - 
+multi-component    dd                  106     5.233e+05   16.72   32.21   30.62   32.21      - 
+multi-component    qd                  212     8.587e+04   49.78   64.12   63.44   64.12      - 
+multi-component    dd_cascade          106     4.431e+05   16.72   32.21   30.62   32.21      - 
+multi-component    td_cascade          159     1.551e+05   33.34   48.16   47.15   48.16      - 
+multi-component    qd_cascade          212     5.953e+04   49.78   64.12   63.44   64.12      - 
+ereal              ereal<2, double>    106          7650   32.21   32.21   32.21   32.21      - 
+ereal              ereal<4, double>    212          1280   64.12   64.12   64.12   64.12      - 
+ereal              ereal<8, double>    424           317  127.94  127.94  127.94  127.94      - 
+ereal              ereal<16, double>    848         202.9  255.57  255.57  255.57  255.57      - 
+decimal            decimal32            24     6.267e+05    6.32    7.11    7.07    7.53  0.997 
+decimal            decimal32_dpd        24     5.621e+05    6.32    7.11    7.07    7.53  0.997 
+decimal            decimal64            54     2.386e+05    0.00   15.91   12.26   16.56  0.553 48 non-finite results
+decimal            decimal64_dpd        54     2.214e+05    0.00   15.91   12.26   16.56  0.553 48 non-finite results
+decimal            decimal128          113     3.639e+05    0.00    0.00    1.49   34.32  0.113 244 non-finite results
+decimal            decimal128_dpd      113      3.15e+05    0.00    0.00    1.49   34.32  0.113 244 non-finite results
+hexadecimal        hfp32                24     2.869e+07    6.07    7.14    7.10    7.53      - 
+hexadecimal        hfp64                56     4.113e+07   -0.00   16.40   15.80   17.16      - 
+hexadecimal        hfp128              112     2.782e+07   -0.00   16.33   14.12   34.02      - 
 
 special values (reported, not timed or scored)
 float:  sqrt(0)=0  sqrt(-1)=nan  exp(0)=1  exp(maxpos)=inf  exp(-maxpos)=0  log(1)=0  log(0)=-inf  log(-1)=nan  sqrt(inf)=inf  exp(inf)=inf  exp(-inf)=0  log(inf)=inf  sqrt(nan)=nan  exp(nan)=nan  log(nan)=nan

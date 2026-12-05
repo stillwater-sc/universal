@@ -199,6 +199,12 @@ try {
 		}
 	}
 
+	if (out) out.flush();
+	if (!csv.empty() && !out) {
+		std::cerr << "writing " << csv << " failed\n";
+		return EXIT_FAILURE;
+	}
+
 	if (show_specials) {
 		std::cout << "\nspecial values (reported, not timed or scored)\n";
 		for (const auto* e : selected) {

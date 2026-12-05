@@ -6,9 +6,11 @@
 file (GLOB SOURCES "./*.cpp")
 compile_multifile_target("false" accuracy_mathlib "Benchmarks/Accuracy/mathlib" ${SOURCES})
 
-# the flags the report states with its results
-string(TOUPPER "${CMAKE_BUILD_TYPE}" _mathlib_config)
-separate_arguments(_mathlib_flags UNIX_COMMAND "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${_mathlib_config}}")
-list(REMOVE_DUPLICATES _mathlib_flags)
-list(JOIN _mathlib_flags " " _mathlib_flags)
-target_compile_definitions(accuracy_mathlib PRIVATE "MATHLIB_BENCHMARK_FLAGS=\"${CMAKE_BUILD_TYPE}: ${_mathlib_flags}\"")
+# the flags the report states with its results. Multi-config generators pick the configuration at
+# build time, so it and its flags are chosen by generator expression; the configuration flags are
+# reported after the common ones, without dropping repeats (a repeated -include is two arguments).
+set(_mathlib_cfg_flags "")
+foreach(_cfg DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+  string(APPEND _mathlib_cfg_flags "$<$<CONFIG:${_cfg}>:${CMAKE_CXX_FLAGS_${_cfg}}>")
+endforeach()
+target_compile_definitions(accuracy_mathlib PRIVATE "MATHLIB_BENCHMARK_FLAGS=\"$<CONFIG>: ${CMAKE_CXX_FLAGS} ${_mathlib_cfg_flags}\"")
