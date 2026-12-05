@@ -1049,6 +1049,15 @@ public:
 		return r;
 	}
 
+	// Round s * significand * 10^exponent to ndigits, to nearest, ties to even, and take that
+	// value; sticky says the exact value exceeds significand * 10^exponent by a nonzero amount
+	// below its last digit.  For the math library's decimal kernels (#2166), which keep a guard
+	// digit past ndigits, so the digit that decides the rounding is among the dropped ones.
+	constexpr dfloat& round_to_nearest(bool s, int exponent, const wide_significand_t& significand, bool sticky) noexcept {
+		round_and_pack(s, exponent, significand, sticky);
+		return *this;
+	}
+
 protected:
 	encoding_t _encoding;
 
