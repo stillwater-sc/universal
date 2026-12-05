@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational.**
+**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational. unum2 numeric_limits, and an Experiments section on the docs site.**
 
 ### Behaviour changes
 
@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **lns**: conversion from float, double, long double, integers and other lns layouts is correctly rounded (wide layouts keep the sign of a negative exponent: `lns<80,40>`(0.5) was inf); ++/-- and nextafter step in value order; Wrapping never produces the zero/NaN pattern; integer casts follow the #2104 rule; frexp/ldexp/pow(x,int)/log2/rsqrt are exact on the exponent, min/max/classify/the truncations read the encoding, and the other transcendental functions run in efloat past double's range; `numeric_limits` has_quiet_NaN and round_to_nearest; CORDICAddSub defaults to rbits + 6 iterations ([#2154](https://github.com/stillwater-sc/universal/pull/2154))
 - **dbns**: arithmetic past double's range is exact (* /) or rounded in the log domain (+ -), and x - x is zero; conversion to float/double rounds once; integer casts follow the #2104 rule; ++/-- carry across limbs and wrap within nbits; numeric_limits exponents come from the range and epsilon is the gap above 1; ulp is never negative; quire_mul and quire_resolve are exact, and the dbns quire holds every product of the layouts quire_mul supports (fbbits <= 11, sbbits <= 8) ([#2156](https://github.com/stillwater-sc/universal/pull/2156))
 - **lindex**: integer casts truncate exactly and follow the #2104 rule; a long double past DBL_MAX converts correctly rounded; numeric_limits max_exponent/max_exponent10 come from maxpos for lbits 1 and 2; **dfixpnt**: x / 0 without the throw saturates (Saturate) or gives 0 (Modulo), silently, and text input rounds excess fraction digits half away from zero ([#2157](https://github.com/stillwater-sc/universal/pull/2157))
+
+### Added
+
+- **unum2**: Specialize std::numeric_limits, with the sorn conventions: min/max/lowest are the lattice's extreme exacts, epsilon the SORN holding the gap above 1, quiet_NaN the empty SORN ([#2160](https://github.com/stillwater-sc/universal/pull/2160))
 
 ### Fixed
 
@@ -28,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - Record the logarithmic sweeps and the round-once cast
+- The uncertainty box trace as an experiment on the docs site, in a new Experiments section ([#2162](https://github.com/stillwater-sc/universal/pull/2162))
+- Record the unum2 limits and the ubox trace experiment
+
+### CI/CD
+
+- Build the cross-compilation images on Ubuntu 26.04 ([#2158](https://github.com/stillwater-sc/universal/pull/2158))
 
 ## [5.18.0](https://github.com/stillwater-sc/universal/compare/v5.17.0...v5.18.0) (2026-11-18)
 

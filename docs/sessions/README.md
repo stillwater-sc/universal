@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-04 to 2026-12-05**: [unum2 numeric_limits, and the ubox Trace as an Experiment](./2026-12-05_unum2_limits_and_the_ubox_trace_experiment.md)
+  - Status: Complete -- 2 PRs merged, #2075 closed, a new Experiments section on the docs site
+  - Focus: Give unum2 a `std::numeric_limits` specialization, and publish the uncertainty box trace of the quadratic formula as a documented experiment.
 - **2026-12-03 to 2026-12-04**: [The Logarithmic Sweeps and the Round-Once Cast](./2026-12-04_logarithmic_sweeps_and_the_round_once_cast.md)
   - Status: Complete -- 6 PRs merged, QA sweeps #2136 and #2147 closed
   - Focus: Close the leftovers of v5.18.0, run a QA sweep of the logarithmic area, triage it with the earlier logarithmic sweep #2136 into four tracking issues, and resolve them.
@@ -317,4 +320,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-04
+**Last Updated:** 2026-12-05
