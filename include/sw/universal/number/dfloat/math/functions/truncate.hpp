@@ -11,6 +11,8 @@
 // 1234567890123456789.  The integer part is now cut from the significand directly, and the
 // result takes the preferred exponent 0 of IEEE 754-2008 roundToIntegral.
 
+#include <universal/number/dfloat/math/decimal_kernel.hpp>
+
 namespace sw { namespace universal {
 
 namespace dfloat_kernel {
@@ -19,7 +21,8 @@ enum class integral_mode { trunc, floor, ceil, round };
 
 template<typename Dfloat>
 inline Dfloat integral(const Dfloat& x, integral_mode mode) {
-	if (x.isnan() || x.isinf() || x.iszero()) return x;
+	if (x.isnan()) return quiet_nan<Dfloat>();                // a signaling NaN too, as through double
+	if (x.isinf() || x.iszero()) return x;
 	using Sig = typename Dfloat::significand_t;
 	bool s{ false };
 	int q{ 0 };

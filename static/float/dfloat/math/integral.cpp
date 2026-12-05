@@ -47,6 +47,13 @@ int VerifyIntegral(bool reportTestCases) {
 	check(trunc(Dfloat("123e5")), "123e5", "trunc(123e5)");
 	check(floor(Dfloat("9.9")), "9", "floor(9.9)");
 	check(ceil(Dfloat("9.9")), "10", "ceil(9.9)");
+	{
+		const Dfloat r = trunc(Dfloat(SpecificValue::snan));
+		if (!r.isnan(NAN_TYPE_QUIET)) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << type_tag(r) << " trunc(sNaN) is not a quiet NaN\n"; }
+		if (!floor(Dfloat(SpecificValue::snan)).isnan(NAN_TYPE_QUIET) || !ceil(Dfloat(SpecificValue::snan)).isnan(NAN_TYPE_QUIET) || !round(Dfloat(SpecificValue::snan)).isnan(NAN_TYPE_QUIET)) {
+			++fails; if (reportTestCases) std::cerr << "FAIL: " << type_tag(r) << " floor/ceil/round(sNaN) is not a quiet NaN\n";
+		}
+	}
 	return fails;
 }
 

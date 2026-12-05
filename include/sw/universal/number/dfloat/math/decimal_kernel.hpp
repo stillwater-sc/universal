@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <array>
 #include <universal/internal/blockbinary/blockbinary.hpp>
+#include <universal/number/shared/nan_encoding.hpp>
 
 namespace sw { namespace universal { namespace dfloat_kernel {
 
@@ -129,12 +130,13 @@ inline constexpr unsigned constant_fraction_digits = 224;
 // the largest fixed-point precision: the constants are read with 7 more digits than P
 inline constexpr unsigned max_precision = 210;
 
-// The fixed-point arithmetic with P fraction digits.  Int holds 2P + 24 decimal digits: a product
-// of two fixed-point values below 10^8, or an exact argument times a constant.
+// The fixed-point arithmetic with P fraction digits.  Int holds 2P + 36 decimal digits: a product
+// of two fixed-point values below 10^18 (the largest argument an exponential range check lets
+// through), or an exact argument times a constant.
 template<unsigned P>
 struct engine {
 	static_assert(P + 7 <= constant_fraction_digits, "dfloat_kernel: precision exceeds the stored constants");
-	static constexpr unsigned digits = 2 * P + 24;
+	static constexpr unsigned digits = 2 * P + 36;
 	static constexpr unsigned nbits = ((digits * 3322u) / 1000u + 64u) / 32u * 32u;
 	using Int = blockbinary<nbits, std::uint32_t, BinaryNumberType::Signed>;
 	static constexpr unsigned Q = P + 7;                 // the reductions' wider precision

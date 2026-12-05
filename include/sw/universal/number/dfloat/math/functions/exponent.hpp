@@ -31,12 +31,13 @@ inline Dfloat exp_out_of_range(bool negative) {
 	return negative ? Dfloat(0) : Dfloat(SpecificValue::infpos);
 }
 
-// is x = N 10^q with |x| >= limit, or past 10^8 (where the fixed point would not hold it)?
+// is x = N 10^q with |x| >= limit?  The limit is below 10^18 for any dfloat whose exponent fits
+// an int, so a larger x is past it without converting.
 template<typename Eng>
 inline bool past_limit(const typename Eng::Int& N, int q, long long limit) {
 	using Int = typename Eng::Int;
 	const int top = q + static_cast<int>(Eng::count_digits(N)) - 1;
-	if (top >= 8) return true;
+	if (top >= 18) return true;
 	if (top < 0) return false;
 	bool inexact{ false };
 	const Int X = Eng::scale(N, q, inexact);                       // the integer part of |x|
@@ -93,10 +94,12 @@ dfloat<ndigits, es, Encoding, bt> exp2(dfloat<ndigits, es, Encoding, bt> x) {
 			// An integer j: 2^j and 2^-j = 5^j 10^-j are computed exactly, rounded once, when they
 			// can be representable or a rounding midpoint (a midpoint ends in 5).  2^j has ndigits
 			// digits at most for j < 3.33 ndigits, and 5^j has ndigits + 1 for j < 1.44 (ndigits + 1);
-			// 4 ndigits covers both, and an exact representable 2^j keeps exponent 0.
+			// 4 ndigits covers both, and an exact representable 2^j keeps exponent 0.  Past that the
+			// result is neither, and the general path rounds it.
 			bool inexact{ false };
 			const long long j = static_cast<long long>(Eng::scale(N, q, inexact));
-			if (j <= 4 * static_cast<long long>(ndigits)) {
+			// and 5^j, 0.7 j + 1 digits, must fit the engine's integer
+			if (j <= 4 * static_cast<long long>(ndigits) && 7 * j / 10 + 2 <= static_cast<long long>(Eng::digits)) {
 				Int V(1);
 				if (s) { for (long long i = 0; i < j; ++i) V *= Int(5); }
 				else   { V <<= static_cast<int>(j); }

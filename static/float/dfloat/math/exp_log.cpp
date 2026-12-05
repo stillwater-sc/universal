@@ -300,6 +300,35 @@ int VerifyWideFallback(bool reportTestCases) {
 		++fails;
 		if (reportTestCases) std::cerr << "FAIL: dfloat<200> log(exp(1)) - 1 = " << d << '\n';
 	}
+	// 5^800 does not fit the engine's integer: exp2(-800) takes the general path, not a truncated
+	// exact power
+	const Wide p = exp2(Wide(-800)) * exp2(Wide(800));
+	const Wide dp = (p > one) ? p - one : one - p;
+	if (!(dp < tol)) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: dfloat<200> exp2(-800) exp2(800) - 1 = " << dp << '\n';
+	}
+	return fails;
+}
+
+// a dfloat with a very wide exponent: arguments past 10^8 are still in range
+int VerifyWideExponent(bool reportTestCases) {
+	using Huge = dfloat<7, 27, DecimalEncoding::BID, std::uint32_t>;
+	int fails = 0;
+	const Huge r = exp10(Huge(100000000));
+	bool s{ false };
+	int q{ 0 };
+	Huge::significand_t sig;
+	r.unpack(s, q, sig);
+	if (r.isinf() || !(sig == Huge::significand_t(1)) || q != 100000000) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> exp10(1e8) = " << r << '\n';
+	}
+	const Huge e = exp(Huge("2e8"));                                 // 10^86858896.38...
+	if (e.isinf() || e.isnan()) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> exp(2e8) = " << e << '\n';
+	}
 	return fails;
 }
 
@@ -395,6 +424,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal64>(reportTestCases), "decimal64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal128>(reportTestCases), "decimal128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFallback(reportTestCases), "dfloat<200> fallback", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent(reportTestCases), "dfloat<7,27> range", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
