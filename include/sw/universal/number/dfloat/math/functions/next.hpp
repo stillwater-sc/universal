@@ -17,6 +17,8 @@ dfloat<ndigits, es, Encoding, bt> nextafter(dfloat<ndigits, es, Encoding, bt> x,
 	if (x.isnan()) return x;
 	if (target.isnan()) return target;
 	if (x == target) return target;
+	// from an infinity toward any other value: the finite extreme of the same sign
+	if (x.isinf()) return x.isneg() ? dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxneg) : dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxpos);
 	return (x < target) ? ++x : --x;
 }
 

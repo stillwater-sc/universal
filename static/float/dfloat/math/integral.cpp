@@ -78,6 +78,9 @@ int VerifyIntegralWide(bool reportTestCases) {
 	check(nextafter(decimal128("1e400"), decimal128(SpecificValue::infpos)), "1.000000000000000000000000000000001e400", "nextafter(1e400, inf)");
 	check(nextafter(decimal128(0), decimal128(1)), "1e-6176", "nextafter(0, 1)");
 	check(nextafter(a, a), "1.000000000000000000000000000000001", "nextafter(a, a)");
+	check(nextafter(decimal128(SpecificValue::infpos), decimal128(0)), "9.999999999999999999999999999999999e6144", "nextafter(inf, 0)");
+	check(nextafter(decimal128(SpecificValue::infneg), decimal128(0)), "-9.999999999999999999999999999999999e6144", "nextafter(-inf, 0)");
+	check(nextafter(decimal128(SpecificValue::infpos), decimal128(SpecificValue::infneg)), "9.999999999999999999999999999999999e6144", "nextafter(inf, -inf)");
 	if (!nextafter(a, nan).isnan()) { ++fails; if (reportTestCases) std::cerr << "FAIL: decimal128 nextafter(a, NaN) is not NaN\n"; }
 	return fails;
 }
