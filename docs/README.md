@@ -20,6 +20,7 @@ exploring and comparing arithmetic across 42+ Universal number types:
 ## Experiments
 
 - [Tracing uncertainty through a computation: the quadratic formula](experiments/ubox-trace-quadratic.md) ([interactive trace](demos/ubox_trace.html))
+- [Math library accuracy and throughput across number systems: sqrt, exp and log](experiments/mathlib-benchmark.md)
 
 ## deep_learning
 

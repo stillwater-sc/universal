@@ -101,6 +101,7 @@ const FILE_MAP = {
 
   // -- Experiments ------------------------------------------------
   'experiments/ubox-trace-quadratic.md': 'experiments/ubox-trace-quadratic.md',
+  'experiments/mathlib-benchmark.md':    'experiments/mathlib-benchmark.md',
 
   // -- Mixed Precision --------------------------------------------
   'mixed-precision-methodology.md': 'mixed-precision/methodology.md',
