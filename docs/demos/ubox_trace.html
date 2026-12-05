@@ -1,0 +1,1787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The uncertainty box through the quadratic formula</title>
+<style>
+:root { --bg:#ffffff; --fg:#1d1f23; --muted:#5f6670; --grid:#e3e6ea; --lane:#f3f4f6; --ref:#1d1f23; --card:#fafbfc;
+  --c0:#2563eb; --c1:#d97706; --c2:#059669; --c3:#c026d3; --c4:#dc2626; --c5:#0891b2; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#15171a; --fg:#e7e9ec; --muted:#9aa1ab; --grid:#2b2f35; --lane:#1f2227; --ref:#e7e9ec; --card:#1b1e22;
+  --c0:#60a5fa; --c1:#fbbf24; --c2:#34d399; --c3:#e879f9; --c4:#f87171; --c5:#22d3ee; } }
+:root[data-theme="dark"] { --bg:#15171a; --fg:#e7e9ec; --muted:#9aa1ab; --grid:#2b2f35; --lane:#1f2227; --ref:#e7e9ec; --card:#1b1e22;
+  --c0:#60a5fa; --c1:#fbbf24; --c2:#34d399; --c3:#e879f9; --c4:#f87171; --c5:#22d3ee; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 1.6rem; margin: 0 0 8px; }
+h2 { font-size: 1.2rem; margin: 40px 0 4px; }
+p.intro, p.note { color: var(--muted); max-width: 80ch; }
+code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.85rem; }
+.formula { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; margin: 4px 0 8px; }
+.legend { display:flex; flex-wrap:wrap; gap: 6px 18px; margin: 10px 0; }
+.legend span { display:inline-flex; align-items:center; gap:6px; }
+.legend i { width: 14px; height: 10px; border-radius: 2px; display:inline-block; }
+.card { background: var(--card); border: 1px solid var(--grid); border-radius: 8px; padding: 12px; overflow-x: auto; }
+svg { display:block; max-width: 100%; height: auto; }
+svg text { fill: var(--muted); font-size: 11px; font-family: system-ui, sans-serif; }
+svg.strip text { font-size: 15px; }
+.grid { stroke: var(--grid); }
+.lane { fill: var(--lane); }
+.tick, .axisline { stroke: var(--muted); }
+.line { fill: none; stroke-width: 2; }
+.ref { stroke: var(--ref); stroke-dasharray: 3 2; }
+.box { fill-opacity: 0.35; stroke-width: 1; }
+.cap { stroke-width: 2.5; }
+.cap.open { stroke-width: 1; stroke-dasharray: 2 2; }
+table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+th, td { text-align: left; vertical-align: top; padding: 6px 8px; border-top: 1px solid var(--grid); }
+th { color: var(--muted); font-weight: 600; font-size: 0.85rem; }
+td.step { white-space: nowrap; }
+td.boxes { min-width: 260px; width: 420px; }
+td.texts div { white-space: nowrap; }
+.tiles { color: var(--muted); }
+@media (max-width: 720px) { td.texts { display:none; } }
+
+.c0 { color: var(--c0); stroke: var(--c0); fill: var(--c0); } .line.c0 { fill: none; }
+.c1 { color: var(--c1); stroke: var(--c1); fill: var(--c1); } .line.c1 { fill: none; }
+.c2 { color: var(--c2); stroke: var(--c2); fill: var(--c2); } .line.c2 { fill: none; }
+.c3 { color: var(--c3); stroke: var(--c3); fill: var(--c3); } .line.c3 { fill: none; }
+.c4 { color: var(--c4); stroke: var(--c4); fill: var(--c4); } .line.c4 { fill: none; }
+.c5 { color: var(--c5); stroke: var(--c5); fill: var(--c5); } .line.c5 { fill: none; }
+g.c0 .box, g.c1 .box, g.c2 .box, g.c3 .box, g.c4 .box, g.c5 .box { stroke: currentColor; fill: currentColor; }
+g .cap, g .arrow { stroke: currentColor; fill: currentColor; }
+td.texts div.c0, td.texts div.c1, td.texts div.c2, td.texts div.c3, td.texts div.c4, td.texts div.c5 { stroke: none; fill: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>The uncertainty box through the quadratic formula</h1>
+<p class="intro">Each step of r1 for 3x^2 + 100x + 2 = 0 is evaluated in tile intervals: guaranteed enclosures built from areal (float lattice) and poxel (posit lattice) tiles, and in valid (the Type III unum interval, a pair of poxel tiles), at 16 and 32 bits.  The chart plots the relative width of each box per step; the rows draw every type's box on one number line around the exact value (dashed).  Solid caps are closed ends, dashed caps open ends; a box narrower than the scale resolves is drawn as a thin mark.  Hover for the interval and its width in tiles.</p>
+<section>
+<h2>r1 as written, exact a, b, c</h2>
+<div class="formula">r1 = (-b + sqrt(b*b - 4*a*c)) / (2*a)   at a = 3, b = 100, c = 2</div>
+<p class="note">-b + sqrt(d) subtracts two numbers near 100 to get about -0.12: the absolute width of the box carries over, so its relative width jumps by about three orders of magnitude, and the division by 2a cannot take it back.</p>
+<div class="legend"><span class="c0"><i style="background:currentColor"></i>areal&lt;16,5&gt;</span><span class="c1"><i style="background:currentColor"></i>poxel&lt;16,2&gt;</span><span class="c2"><i style="background:currentColor"></i>valid&lt;16,2&gt;</span><span class="c3"><i style="background:currentColor"></i>areal&lt;32,8&gt;</span><span class="c4"><i style="background:currentColor"></i>poxel&lt;32,2&gt;</span><span class="c5"><i style="background:currentColor"></i>valid&lt;32,2&gt;</span></div>
+<div class="card">
+<svg class="chart" viewBox="0 0 760 340" role="img" aria-label="relative width of the box per step">
+<rect class="lane" x="84" y="34" width="526" height="14"/>
+<rect class="lane" x="84" y="230" width="526" height="14"/>
+<text class="axis" x="78" y="45" text-anchor="end">unbounded</text>
+<text class="axis" x="78" y="241" text-anchor="end">exact</text>
+<line class="grid" x1="84" x2="610" y1="218" y2="218"/>
+<text class="axis" x="78" y="222" text-anchor="end">1e-8</text>
+<line class="grid" x1="84" x2="610" y1="200.444" y2="200.444"/>
+<text class="axis" x="78" y="204.444" text-anchor="end">1e-7</text>
+<line class="grid" x1="84" x2="610" y1="182.889" y2="182.889"/>
+<text class="axis" x="78" y="186.889" text-anchor="end">1e-6</text>
+<line class="grid" x1="84" x2="610" y1="165.333" y2="165.333"/>
+<text class="axis" x="78" y="169.333" text-anchor="end">1e-5</text>
+<line class="grid" x1="84" x2="610" y1="147.778" y2="147.778"/>
+<text class="axis" x="78" y="151.778" text-anchor="end">1e-4</text>
+<line class="grid" x1="84" x2="610" y1="130.222" y2="130.222"/>
+<text class="axis" x="78" y="134.222" text-anchor="end">1e-3</text>
+<line class="grid" x1="84" x2="610" y1="112.667" y2="112.667"/>
+<text class="axis" x="78" y="116.667" text-anchor="end">1e-2</text>
+<line class="grid" x1="84" x2="610" y1="95.1111" y2="95.1111"/>
+<text class="axis" x="78" y="99.1111" text-anchor="end">1e-1</text>
+<line class="grid" x1="84" x2="610" y1="77.5556" y2="77.5556"/>
+<text class="axis" x="78" y="81.5556" text-anchor="end">1e0</text>
+<line class="grid" x1="84" x2="610" y1="60" y2="60"/>
+<text class="axis" x="78" y="64" text-anchor="end">1e1</text>
+<line class="tick" x1="84" x2="84" y1="244" y2="248"/>
+<text class="axis step" transform="translate(88,254) rotate(35)">a</text>
+<line class="tick" x1="142.444" x2="142.444" y1="244" y2="248"/>
+<text class="axis step" transform="translate(146.444,254) rotate(35)">b</text>
+<line class="tick" x1="200.889" x2="200.889" y1="244" y2="248"/>
+<text class="axis step" transform="translate(204.889,254) rotate(35)">c</text>
+<line class="tick" x1="259.333" x2="259.333" y1="244" y2="248"/>
+<text class="axis step" transform="translate(263.333,254) rotate(35)">b*b</text>
+<line class="tick" x1="317.778" x2="317.778" y1="244" y2="248"/>
+<text class="axis step" transform="translate(321.778,254) rotate(35)">4*a*c</text>
+<line class="tick" x1="376.222" x2="376.222" y1="244" y2="248"/>
+<text class="axis step" transform="translate(380.222,254) rotate(35)">d = b*b - 4*a*c</text>
+<line class="tick" x1="434.667" x2="434.667" y1="244" y2="248"/>
+<text class="axis step" transform="translate(438.667,254) rotate(35)">sqrt(d)</text>
+<line class="tick" x1="493.111" x2="493.111" y1="244" y2="248"/>
+<text class="axis step" transform="translate(497.111,254) rotate(35)">-b + sqrt(d)</text>
+<line class="tick" x1="551.556" x2="551.556" y1="244" y2="248"/>
+<text class="axis step" transform="translate(555.556,254) rotate(35)">2*a</text>
+<line class="tick" x1="610" x2="610" y1="244" y2="248"/>
+<text class="axis step" transform="translate(614,254) rotate(35)">r1 = (-b + sqrt(d)) / (2*a)</text>
+<text class="axis" x="84" y="22">relative width of the box, (hi - lo) / max(|lo|, |hi|)</text>
+<polyline class="line c0" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,126.627 434.667,123.236 493.111,77.5556 551.556,237 610,77.5556 "/>
+<circle class="dot c0" cx="84" cy="237" r="3.5"><title>areal&lt;16,5&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c0" cx="142.444" cy="237" r="3.5"><title>areal&lt;16,5&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c0" cx="200.889" cy="237" r="3.5"><title>areal&lt;16,5&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c0" cx="259.333" cy="237" r="3.5"><title>areal&lt;16,5&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c0" cx="317.778" cy="237" r="3.5"><title>areal&lt;16,5&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c0" cx="376.222" cy="126.627" r="3.5"><title>areal&lt;16,5&gt; | d = b*b - 4*a*c | (9968, 9984) | 1 tiles</title></circle>
+<circle class="dot c0" cx="434.667" cy="123.236" r="3.5"><title>areal&lt;16,5&gt; | sqrt(d) | (99.75, 100) | 3 tiles</title></circle>
+<circle class="dot c0" cx="493.111" cy="77.5556" r="3.5"><title>areal&lt;16,5&gt; | -b + sqrt(d) | (-0.25, 0) | 13311 tiles</title></circle>
+<circle class="dot c0" cx="551.556" cy="237" r="3.5"><title>areal&lt;16,5&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c0" cx="610" cy="77.5556" r="3.5"><title>areal&lt;16,5&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.041687, 0) | 10581 tiles</title></circle>
+<polyline class="line c1" points="84,237 142.444,237 200.889,237 259.333,116.106 317.778,237 376.222,110.821 434.667,114.879 493.111,74.4642 551.556,237 610,74.4642 "/>
+<circle class="dot c1" cx="84" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c1" cx="142.444" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c1" cx="200.889" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c1" cx="259.333" cy="116.106" r="3.5"><title>poxel&lt;16,2&gt; | b*b | (9984, 10048) | 1 tiles</title></circle>
+<circle class="dot c1" cx="317.778" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c1" cx="376.222" cy="110.821" r="3.5"><title>poxel&lt;16,2&gt; | d = b*b - 4*a*c | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c1" cx="434.667" cy="114.879" r="3.5"><title>poxel&lt;16,2&gt; | sqrt(d) | (99.5, 100.25) | 11 tiles</title></circle>
+<circle class="dot c1" cx="493.111" cy="74.4642" r="3.5"><title>poxel&lt;16,2&gt; | -b + sqrt(d) | (-0.5, 0.25) | 26623 tiles</title></circle>
+<circle class="dot c1" cx="551.556" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c1" cx="610" cy="74.4642" r="3.5"><title>poxel&lt;16,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.083374, 0.041687) | 16385 tiles</title></circle>
+<polyline class="line c2" points="84,237 142.444,237 200.889,237 259.333,116.106 317.778,237 376.222,110.821 434.667,114.879 493.111,74.4642 551.556,237 610,74.4642 "/>
+<circle class="dot c2" cx="84" cy="237" r="3.5"><title>valid&lt;16,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c2" cx="142.444" cy="237" r="3.5"><title>valid&lt;16,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c2" cx="200.889" cy="237" r="3.5"><title>valid&lt;16,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c2" cx="259.333" cy="116.106" r="3.5"><title>valid&lt;16,2&gt; | b*b | (9984, 10048) | 1 tiles</title></circle>
+<circle class="dot c2" cx="317.778" cy="237" r="3.5"><title>valid&lt;16,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c2" cx="376.222" cy="110.821" r="3.5"><title>valid&lt;16,2&gt; | d = b*b - 4*a*c | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c2" cx="434.667" cy="114.879" r="3.5"><title>valid&lt;16,2&gt; | sqrt(d) | (99.5, 100.25) | 11 tiles</title></circle>
+<circle class="dot c2" cx="493.111" cy="74.4642" r="3.5"><title>valid&lt;16,2&gt; | -b + sqrt(d) | (-0.5, 0.25) | 26623 tiles</title></circle>
+<circle class="dot c2" cx="551.556" cy="237" r="3.5"><title>valid&lt;16,2&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c2" cx="610" cy="74.4642" r="3.5"><title>valid&lt;16,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.083374, 0.041687) | 16385 tiles</title></circle>
+<polyline class="line c3" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,197.213 493.111,145.952 551.556,237 610,145.948 "/>
+<circle class="dot c3" cx="84" cy="237" r="3.5"><title>areal&lt;32,8&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c3" cx="142.444" cy="237" r="3.5"><title>areal&lt;32,8&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c3" cx="200.889" cy="237" r="3.5"><title>areal&lt;32,8&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c3" cx="259.333" cy="237" r="3.5"><title>areal&lt;32,8&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c3" cx="317.778" cy="237" r="3.5"><title>areal&lt;32,8&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c3" cx="376.222" cy="237" r="3.5"><title>areal&lt;32,8&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c3" cx="434.667" cy="197.213" r="3.5"><title>areal&lt;32,8&gt; | sqrt(d) | (99.8799133, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c3" cx="493.111" cy="145.952" r="3.5"><title>areal&lt;32,8&gt; | -b + sqrt(d) | (-0.12008667, -0.120071411) | 2047 tiles</title></circle>
+<circle class="dot c3" cx="551.556" cy="237" r="3.5"><title>areal&lt;32,8&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c3" cx="610" cy="145.948" r="3.5"><title>areal&lt;32,8&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0200144462, -0.0200119019) | 1365 tiles</title></circle>
+<polyline class="line c4" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,213.068 493.111,161.805 551.556,237 610,161.801 "/>
+<circle class="dot c4" cx="84" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c4" cx="142.444" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c4" cx="200.889" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c4" cx="259.333" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c4" cx="317.778" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c4" cx="376.222" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c4" cx="434.667" cy="213.068" r="3.5"><title>poxel&lt;32,2&gt; | sqrt(d) | (99.8799267, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c4" cx="493.111" cy="161.805" r="3.5"><title>poxel&lt;32,2&gt; | -b + sqrt(d) | (-0.120073318, -0.120071411) | 4095 tiles</title></circle>
+<circle class="dot c4" cx="551.556" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c4" cx="610" cy="161.801" r="3.5"><title>poxel&lt;32,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0200122199, -0.0200119019) | 1365 tiles</title></circle>
+<polyline class="line c5" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,213.068 493.111,161.805 551.556,237 610,161.801 "/>
+<circle class="dot c5" cx="84" cy="237" r="3.5"><title>valid&lt;32,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c5" cx="142.444" cy="237" r="3.5"><title>valid&lt;32,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c5" cx="200.889" cy="237" r="3.5"><title>valid&lt;32,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c5" cx="259.333" cy="237" r="3.5"><title>valid&lt;32,2&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c5" cx="317.778" cy="237" r="3.5"><title>valid&lt;32,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c5" cx="376.222" cy="237" r="3.5"><title>valid&lt;32,2&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c5" cx="434.667" cy="213.068" r="3.5"><title>valid&lt;32,2&gt; | sqrt(d) | (99.8799267, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c5" cx="493.111" cy="161.805" r="3.5"><title>valid&lt;32,2&gt; | -b + sqrt(d) | (-0.120073318, -0.120071411) | 4095 tiles</title></circle>
+<circle class="dot c5" cx="551.556" cy="237" r="3.5"><title>valid&lt;32,2&gt; | 2*a | [6, 6] | 1 tiles</title></circle>
+<circle class="dot c5" cx="610" cy="161.801" r="3.5"><title>valid&lt;32,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0200122199, -0.0200119019) | 1365 tiles</title></circle>
+</svg>
+<table>
+<tr><th>step</th><th>exact value</th><th>boxes on a common scale</th><th>intervals</th></tr>
+<tr><td class="step mono">a</td><td class="mono">3</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 3</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">3</text>
+<g class="c0"><title>areal&lt;16,5&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[3, 3] <span class="tiles">1 tile</span></div><div class="c1">[3, 3] <span class="tiles">1 tile</span></div><div class="c2">[3, 3] <span class="tiles">1 tile</span></div><div class="c3">[3, 3] <span class="tiles">1 tile</span></div><div class="c4">[3, 3] <span class="tiles">1 tile</span></div><div class="c5">[3, 3] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">b</td><td class="mono">100</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 100</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">100</text>
+<g class="c0"><title>areal&lt;16,5&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[100, 100] <span class="tiles">1 tile</span></div><div class="c1">[100, 100] <span class="tiles">1 tile</span></div><div class="c2">[100, 100] <span class="tiles">1 tile</span></div><div class="c3">[100, 100] <span class="tiles">1 tile</span></div><div class="c4">[100, 100] <span class="tiles">1 tile</span></div><div class="c5">[100, 100] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">c</td><td class="mono">2</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 2</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">2</text>
+<g class="c0"><title>areal&lt;16,5&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[2, 2] <span class="tiles">1 tile</span></div><div class="c1">[2, 2] <span class="tiles">1 tile</span></div><div class="c2">[2, 2] <span class="tiles">1 tile</span></div><div class="c3">[2, 2] <span class="tiles">1 tile</span></div><div class="c4">[2, 2] <span class="tiles">1 tile</span></div><div class="c5">[2, 2] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">b*b</td><td class="mono">10000</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b*b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 10000</title></line>
+<text class="axis" x="10" y="118">-4.80e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+4.80e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">10000</text>
+<g class="c0"><title>areal&lt;16,5&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9984, 10048) | 1 tiles</title>
+<rect class="box" x="143.333" y="19" width="266.667" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9984, 10048) | 1 tiles</title>
+<rect class="box" x="143.333" y="35" width="266.667" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c1">(9984, 10048) <span class="tiles">1 tile</span></div><div class="c2">(9984, 10048) <span class="tiles">1 tile</span></div><div class="c3">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c4">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c5">[10000, 10000] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">4*a*c</td><td class="mono">24</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 24</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">24</text>
+<g class="c0"><title>areal&lt;16,5&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[24, 24] <span class="tiles">1 tile</span></div><div class="c1">[24, 24] <span class="tiles">1 tile</span></div><div class="c2">[24, 24] <span class="tiles">1 tile</span></div><div class="c3">[24, 24] <span class="tiles">1 tile</span></div><div class="c4">[24, 24] <span class="tiles">1 tile</span></div><div class="c5">[24, 24] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">d = b*b - 4*a*c</td><td class="mono">9976</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step d = b*b - 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 9976</title></line>
+<text class="axis" x="10" y="118">-7.20e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+7.20e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">9976</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9968, 9984) | 1 tiles</title>
+<rect class="box" x="187.778" y="3" width="44.4444" height="10"/>
+<line class="cap open" x1="187.778" x2="187.778" y1="1" y2="15"/>
+<line class="cap open" x1="232.222" x2="232.222" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="54.4444" y="19" width="355.556" height="10"/>
+<line class="cap open" x1="54.4444" x2="54.4444" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="54.4444" y="35" width="355.556" height="10"/>
+<line class="cap open" x1="54.4444" x2="54.4444" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9968, 9984) <span class="tiles">1 tile</span></div><div class="c1">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c2">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c3">[9976, 9976] <span class="tiles">1 tile</span></div><div class="c4">[9976, 9976] <span class="tiles">1 tile</span></div><div class="c5">[9976, 9976] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">sqrt(d)</td><td class="mono">99.8799279135</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 99.879927913470182</title></line>
+<text class="axis" x="10" y="118">-3.80e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.80e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">99.87992791</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.75, 100) | 3 tiles</title>
+<rect class="box" x="141.604" y="3" width="131.604" height="10"/>
+<line class="cap open" x1="141.604" x2="141.604" y1="1" y2="15"/>
+<line class="cap open" x1="273.208" x2="273.208" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.5, 100.25) | 11 tiles</title>
+<rect class="box" x="10" y="19" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.5, 100.25) | 11 tiles</title>
+<rect class="box" x="10" y="35" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.8799133, 99.8799286) | 1 tiles</title>
+<rect class="box" x="208.996" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.8799267, 99.8799286) | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.8799267, 99.8799286) | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.75, 100) <span class="tiles">3 tiles</span></div><div class="c1">(99.5, 100.25) <span class="tiles">11 tiles</span></div><div class="c2">(99.5, 100.25) <span class="tiles">11 tiles</span></div><div class="c3">(99.8799133, 99.8799286) <span class="tiles">1 tile</span></div><div class="c4">(99.8799267, 99.8799286) <span class="tiles">1 tile</span></div><div class="c5">(99.8799267, 99.8799286) <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">-b + sqrt(d)</td><td class="mono">-0.12007208653</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step -b + sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.12007208652981812</title></line>
+<text class="axis" x="10" y="118">-3.80e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.80e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.1200720865</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.25, 0) | 13311 tiles</title>
+<rect class="box" x="141.604" y="3" width="131.604" height="10"/>
+<line class="cap open" x1="141.604" x2="141.604" y1="1" y2="15"/>
+<line class="cap open" x1="273.208" x2="273.208" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.5, 0.25) | 26623 tiles</title>
+<rect class="box" x="10" y="19" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.5, 0.25) | 26623 tiles</title>
+<rect class="box" x="10" y="35" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.12008667, -0.120071411) | 2047 tiles</title>
+<rect class="box" x="208.996" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.120073318, -0.120071411) | 4095 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.120073318, -0.120071411) | 4095 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.25, 0) <span class="tiles">13311 tiles</span></div><div class="c1">(-0.5, 0.25) <span class="tiles">26623 tiles</span></div><div class="c2">(-0.5, 0.25) <span class="tiles">26623 tiles</span></div><div class="c3">(-0.12008667, -0.120071411) <span class="tiles">2047 tiles</span></div><div class="c4">(-0.120073318, -0.120071411) <span class="tiles">4095 tiles</span></div><div class="c5">(-0.120073318, -0.120071411) <span class="tiles">4095 tiles</span></div></td></tr>
+<tr><td class="step mono">2*a</td><td class="mono">6</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 2*a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 6</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">6</text>
+<g class="c0"><title>areal&lt;16,5&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [6, 6] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[6, 6] <span class="tiles">1 tile</span></div><div class="c1">[6, 6] <span class="tiles">1 tile</span></div><div class="c2">[6, 6] <span class="tiles">1 tile</span></div><div class="c3">[6, 6] <span class="tiles">1 tile</span></div><div class="c4">[6, 6] <span class="tiles">1 tile</span></div><div class="c5">[6, 6] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">r1 = (-b + sqrt(d)) / (2*a)</td><td class="mono">-0.0200120144216</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step r1 = (-b + sqrt(d)) / (2*a)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.020012014421636353</title></line>
+<text class="axis" x="10" y="118">-6.34e-02</text>
+<text class="axis" x="410" y="118" text-anchor="end">+6.34e-02</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.02001201442</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.041687, 0) | 10581 tiles</title>
+<rect class="box" x="141.584" y="3" width="131.584" height="10"/>
+<line class="cap open" x1="141.584" x2="141.584" y1="1" y2="15"/>
+<line class="cap open" x1="273.167" x2="273.167" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.083374, 0.041687) | 16385 tiles</title>
+<rect class="box" x="10" y="19" width="394.751" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="404.751" x2="404.751" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.083374, 0.041687) | 16385 tiles</title>
+<rect class="box" x="10" y="35" width="394.751" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="404.751" x2="404.751" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.0200144462, -0.0200119019) | 1365 tiles</title>
+<rect class="box" x="208.996" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.0200122199, -0.0200119019) | 1365 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.0200122199, -0.0200119019) | 1365 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.041687, 0) <span class="tiles">10581 tiles</span></div><div class="c1">(-0.083374, 0.041687) <span class="tiles">16385 tiles</span></div><div class="c2">(-0.083374, 0.041687) <span class="tiles">16385 tiles</span></div><div class="c3">(-0.0200144462, -0.0200119019) <span class="tiles">1365 tiles</span></div><div class="c4">(-0.0200122199, -0.0200119019) <span class="tiles">1365 tiles</span></div><div class="c5">(-0.0200122199, -0.0200119019) <span class="tiles">1365 tiles</span></div></td></tr>
+</table>
+</div>
+</section>
+<section>
+<h2>r1 rearranged, exact a, b, c</h2>
+<div class="formula">r1 = 2*c / (-b - sqrt(b*b - 4*a*c))</div>
+<p class="note">Algebraically equal, but -b - sqrt(d) adds two numbers of the same sign: the relative width of sqrt(d) survives to the root.</p>
+<div class="legend"><span class="c0"><i style="background:currentColor"></i>areal&lt;16,5&gt;</span><span class="c1"><i style="background:currentColor"></i>poxel&lt;16,2&gt;</span><span class="c2"><i style="background:currentColor"></i>valid&lt;16,2&gt;</span><span class="c3"><i style="background:currentColor"></i>areal&lt;32,8&gt;</span><span class="c4"><i style="background:currentColor"></i>poxel&lt;32,2&gt;</span><span class="c5"><i style="background:currentColor"></i>valid&lt;32,2&gt;</span></div>
+<div class="card">
+<svg class="chart" viewBox="0 0 760 340" role="img" aria-label="relative width of the box per step">
+<rect class="lane" x="84" y="34" width="526" height="14"/>
+<rect class="lane" x="84" y="230" width="526" height="14"/>
+<text class="axis" x="78" y="45" text-anchor="end">unbounded</text>
+<text class="axis" x="78" y="241" text-anchor="end">exact</text>
+<line class="grid" x1="84" x2="610" y1="218" y2="218"/>
+<text class="axis" x="78" y="222" text-anchor="end">1e-8</text>
+<line class="grid" x1="84" x2="610" y1="195.429" y2="195.429"/>
+<text class="axis" x="78" y="199.429" text-anchor="end">1e-7</text>
+<line class="grid" x1="84" x2="610" y1="172.857" y2="172.857"/>
+<text class="axis" x="78" y="176.857" text-anchor="end">1e-6</text>
+<line class="grid" x1="84" x2="610" y1="150.286" y2="150.286"/>
+<text class="axis" x="78" y="154.286" text-anchor="end">1e-5</text>
+<line class="grid" x1="84" x2="610" y1="127.714" y2="127.714"/>
+<text class="axis" x="78" y="131.714" text-anchor="end">1e-4</text>
+<line class="grid" x1="84" x2="610" y1="105.143" y2="105.143"/>
+<text class="axis" x="78" y="109.143" text-anchor="end">1e-3</text>
+<line class="grid" x1="84" x2="610" y1="82.5714" y2="82.5714"/>
+<text class="axis" x="78" y="86.5714" text-anchor="end">1e-2</text>
+<line class="grid" x1="84" x2="610" y1="60" y2="60"/>
+<text class="axis" x="78" y="64" text-anchor="end">1e-1</text>
+<line class="tick" x1="84" x2="84" y1="244" y2="248"/>
+<text class="axis step" transform="translate(88,254) rotate(35)">a</text>
+<line class="tick" x1="142.444" x2="142.444" y1="244" y2="248"/>
+<text class="axis step" transform="translate(146.444,254) rotate(35)">b</text>
+<line class="tick" x1="200.889" x2="200.889" y1="244" y2="248"/>
+<text class="axis step" transform="translate(204.889,254) rotate(35)">c</text>
+<line class="tick" x1="259.333" x2="259.333" y1="244" y2="248"/>
+<text class="axis step" transform="translate(263.333,254) rotate(35)">b*b</text>
+<line class="tick" x1="317.778" x2="317.778" y1="244" y2="248"/>
+<text class="axis step" transform="translate(321.778,254) rotate(35)">4*a*c</text>
+<line class="tick" x1="376.222" x2="376.222" y1="244" y2="248"/>
+<text class="axis step" transform="translate(380.222,254) rotate(35)">d = b*b - 4*a*c</text>
+<line class="tick" x1="434.667" x2="434.667" y1="244" y2="248"/>
+<text class="axis step" transform="translate(438.667,254) rotate(35)">sqrt(d)</text>
+<line class="tick" x1="493.111" x2="493.111" y1="244" y2="248"/>
+<text class="axis step" transform="translate(497.111,254) rotate(35)">-b - sqrt(d)</text>
+<line class="tick" x1="551.556" x2="551.556" y1="244" y2="248"/>
+<text class="axis step" transform="translate(555.556,254) rotate(35)">2*c</text>
+<line class="tick" x1="610" x2="610" y1="244" y2="248"/>
+<text class="axis step" transform="translate(614,254) rotate(35)">r1 = 2*c / (-b - sqrt(d))</text>
+<text class="axis" x="84" y="22">relative width of the box, (hi - lo) / max(|lo|, |hi|)</text>
+<polyline class="line c0" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,100.52 434.667,96.1608 493.111,102.955 551.556,237 610,94.2304 "/>
+<circle class="dot c0" cx="84" cy="237" r="3.5"><title>areal&lt;16,5&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c0" cx="142.444" cy="237" r="3.5"><title>areal&lt;16,5&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c0" cx="200.889" cy="237" r="3.5"><title>areal&lt;16,5&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c0" cx="259.333" cy="237" r="3.5"><title>areal&lt;16,5&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c0" cx="317.778" cy="237" r="3.5"><title>areal&lt;16,5&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c0" cx="376.222" cy="100.52" r="3.5"><title>areal&lt;16,5&gt; | d = b*b - 4*a*c | (9968, 9984) | 1 tiles</title></circle>
+<circle class="dot c0" cx="434.667" cy="96.1608" r="3.5"><title>areal&lt;16,5&gt; | sqrt(d) | (99.75, 100) | 3 tiles</title></circle>
+<circle class="dot c0" cx="493.111" cy="102.955" r="3.5"><title>areal&lt;16,5&gt; | -b - sqrt(d) | (-200, -199.75) | 1 tiles</title></circle>
+<circle class="dot c0" cx="551.556" cy="237" r="3.5"><title>areal&lt;16,5&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c0" cx="610" cy="94.2304" r="3.5"><title>areal&lt;16,5&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.02005, -0.019989) | 3 tiles</title></circle>
+<polyline class="line c1" points="84,237 142.444,237 200.889,237 259.333,86.9932 317.778,237 376.222,80.1985 434.667,85.416 493.111,92.1984 551.556,237 610,87.4506 "/>
+<circle class="dot c1" cx="84" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c1" cx="142.444" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c1" cx="200.889" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c1" cx="259.333" cy="86.9932" r="3.5"><title>poxel&lt;16,2&gt; | b*b | (9984, 10048) | 1 tiles</title></circle>
+<circle class="dot c1" cx="317.778" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c1" cx="376.222" cy="80.1985" r="3.5"><title>poxel&lt;16,2&gt; | d = b*b - 4*a*c | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c1" cx="434.667" cy="85.416" r="3.5"><title>poxel&lt;16,2&gt; | sqrt(d) | (99.5, 100.25) | 11 tiles</title></circle>
+<circle class="dot c1" cx="493.111" cy="92.1984" r="3.5"><title>poxel&lt;16,2&gt; | -b - sqrt(d) | (-200.25, -199.5) | 5 tiles</title></circle>
+<circle class="dot c1" cx="551.556" cy="237" r="3.5"><title>poxel&lt;16,2&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c1" cx="610" cy="87.4506" r="3.5"><title>poxel&lt;16,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200806, -0.0199585) | 7 tiles</title></circle>
+<polyline class="line c2" points="84,237 142.444,237 200.889,237 259.333,86.9932 317.778,237 376.222,80.1985 434.667,85.416 493.111,92.1984 551.556,237 610,87.4506 "/>
+<circle class="dot c2" cx="84" cy="237" r="3.5"><title>valid&lt;16,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c2" cx="142.444" cy="237" r="3.5"><title>valid&lt;16,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c2" cx="200.889" cy="237" r="3.5"><title>valid&lt;16,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c2" cx="259.333" cy="86.9932" r="3.5"><title>valid&lt;16,2&gt; | b*b | (9984, 10048) | 1 tiles</title></circle>
+<circle class="dot c2" cx="317.778" cy="237" r="3.5"><title>valid&lt;16,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c2" cx="376.222" cy="80.1985" r="3.5"><title>valid&lt;16,2&gt; | d = b*b - 4*a*c | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c2" cx="434.667" cy="85.416" r="3.5"><title>valid&lt;16,2&gt; | sqrt(d) | (99.5, 100.25) | 11 tiles</title></circle>
+<circle class="dot c2" cx="493.111" cy="92.1984" r="3.5"><title>valid&lt;16,2&gt; | -b - sqrt(d) | (-200.25, -199.5) | 5 tiles</title></circle>
+<circle class="dot c2" cx="551.556" cy="237" r="3.5"><title>valid&lt;16,2&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c2" cx="610" cy="87.4506" r="3.5"><title>valid&lt;16,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200806, -0.0199585) | 7 tiles</title></circle>
+<polyline class="line c3" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,191.274 493.111,191.28 551.556,237 610,182.543 "/>
+<circle class="dot c3" cx="84" cy="237" r="3.5"><title>areal&lt;32,8&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c3" cx="142.444" cy="237" r="3.5"><title>areal&lt;32,8&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c3" cx="200.889" cy="237" r="3.5"><title>areal&lt;32,8&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c3" cx="259.333" cy="237" r="3.5"><title>areal&lt;32,8&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c3" cx="317.778" cy="237" r="3.5"><title>areal&lt;32,8&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c3" cx="376.222" cy="237" r="3.5"><title>areal&lt;32,8&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c3" cx="434.667" cy="191.274" r="3.5"><title>areal&lt;32,8&gt; | sqrt(d) | (99.8799133, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c3" cx="493.111" cy="191.28" r="3.5"><title>areal&lt;32,8&gt; | -b - sqrt(d) | (-199.879944, -199.879913) | 1 tiles</title></circle>
+<circle class="dot c3" cx="551.556" cy="237" r="3.5"><title>areal&lt;32,8&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c3" cx="610" cy="182.543" r="3.5"><title>areal&lt;32,8&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200120173, -0.0200120099) | 3 tiles</title></circle>
+<polyline class="line c4" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,211.659 493.111,211.664 551.556,237 610,202.927 "/>
+<circle class="dot c4" cx="84" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c4" cx="142.444" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c4" cx="200.889" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c4" cx="259.333" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c4" cx="317.778" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c4" cx="376.222" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c4" cx="434.667" cy="211.659" r="3.5"><title>poxel&lt;32,2&gt; | sqrt(d) | (99.8799267, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c4" cx="493.111" cy="211.664" r="3.5"><title>poxel&lt;32,2&gt; | -b - sqrt(d) | (-199.879929, -199.879925) | 1 tiles</title></circle>
+<circle class="dot c4" cx="551.556" cy="237" r="3.5"><title>poxel&lt;32,2&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c4" cx="610" cy="202.927" r="3.5"><title>poxel&lt;32,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.020012015, -0.0200120141) | 3 tiles</title></circle>
+<polyline class="line c5" points="84,237 142.444,237 200.889,237 259.333,237 317.778,237 376.222,237 434.667,211.659 493.111,211.664 551.556,237 610,202.927 "/>
+<circle class="dot c5" cx="84" cy="237" r="3.5"><title>valid&lt;32,2&gt; | a | [3, 3] | 1 tiles</title></circle>
+<circle class="dot c5" cx="142.444" cy="237" r="3.5"><title>valid&lt;32,2&gt; | b | [100, 100] | 1 tiles</title></circle>
+<circle class="dot c5" cx="200.889" cy="237" r="3.5"><title>valid&lt;32,2&gt; | c | [2, 2] | 1 tiles</title></circle>
+<circle class="dot c5" cx="259.333" cy="237" r="3.5"><title>valid&lt;32,2&gt; | b*b | [10000, 10000] | 1 tiles</title></circle>
+<circle class="dot c5" cx="317.778" cy="237" r="3.5"><title>valid&lt;32,2&gt; | 4*a*c | [24, 24] | 1 tiles</title></circle>
+<circle class="dot c5" cx="376.222" cy="237" r="3.5"><title>valid&lt;32,2&gt; | d = b*b - 4*a*c | [9976, 9976] | 1 tiles</title></circle>
+<circle class="dot c5" cx="434.667" cy="211.659" r="3.5"><title>valid&lt;32,2&gt; | sqrt(d) | (99.8799267, 99.8799286) | 1 tiles</title></circle>
+<circle class="dot c5" cx="493.111" cy="211.664" r="3.5"><title>valid&lt;32,2&gt; | -b - sqrt(d) | (-199.879929, -199.879925) | 1 tiles</title></circle>
+<circle class="dot c5" cx="551.556" cy="237" r="3.5"><title>valid&lt;32,2&gt; | 2*c | [4, 4] | 1 tiles</title></circle>
+<circle class="dot c5" cx="610" cy="202.927" r="3.5"><title>valid&lt;32,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.020012015, -0.0200120141) | 3 tiles</title></circle>
+</svg>
+<table>
+<tr><th>step</th><th>exact value</th><th>boxes on a common scale</th><th>intervals</th></tr>
+<tr><td class="step mono">a</td><td class="mono">3</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 3</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">3</text>
+<g class="c0"><title>areal&lt;16,5&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [3, 3] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[3, 3] <span class="tiles">1 tile</span></div><div class="c1">[3, 3] <span class="tiles">1 tile</span></div><div class="c2">[3, 3] <span class="tiles">1 tile</span></div><div class="c3">[3, 3] <span class="tiles">1 tile</span></div><div class="c4">[3, 3] <span class="tiles">1 tile</span></div><div class="c5">[3, 3] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">b</td><td class="mono">100</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 100</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">100</text>
+<g class="c0"><title>areal&lt;16,5&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [100, 100] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[100, 100] <span class="tiles">1 tile</span></div><div class="c1">[100, 100] <span class="tiles">1 tile</span></div><div class="c2">[100, 100] <span class="tiles">1 tile</span></div><div class="c3">[100, 100] <span class="tiles">1 tile</span></div><div class="c4">[100, 100] <span class="tiles">1 tile</span></div><div class="c5">[100, 100] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">c</td><td class="mono">2</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 2</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">2</text>
+<g class="c0"><title>areal&lt;16,5&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [2, 2] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[2, 2] <span class="tiles">1 tile</span></div><div class="c1">[2, 2] <span class="tiles">1 tile</span></div><div class="c2">[2, 2] <span class="tiles">1 tile</span></div><div class="c3">[2, 2] <span class="tiles">1 tile</span></div><div class="c4">[2, 2] <span class="tiles">1 tile</span></div><div class="c5">[2, 2] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">b*b</td><td class="mono">10000</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b*b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 10000</title></line>
+<text class="axis" x="10" y="118">-4.80e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+4.80e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">10000</text>
+<g class="c0"><title>areal&lt;16,5&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9984, 10048) | 1 tiles</title>
+<rect class="box" x="143.333" y="19" width="266.667" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9984, 10048) | 1 tiles</title>
+<rect class="box" x="143.333" y="35" width="266.667" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [10000, 10000] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c1">(9984, 10048) <span class="tiles">1 tile</span></div><div class="c2">(9984, 10048) <span class="tiles">1 tile</span></div><div class="c3">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c4">[10000, 10000] <span class="tiles">1 tile</span></div><div class="c5">[10000, 10000] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">4*a*c</td><td class="mono">24</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 24</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">24</text>
+<g class="c0"><title>areal&lt;16,5&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [24, 24] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[24, 24] <span class="tiles">1 tile</span></div><div class="c1">[24, 24] <span class="tiles">1 tile</span></div><div class="c2">[24, 24] <span class="tiles">1 tile</span></div><div class="c3">[24, 24] <span class="tiles">1 tile</span></div><div class="c4">[24, 24] <span class="tiles">1 tile</span></div><div class="c5">[24, 24] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">d = b*b - 4*a*c</td><td class="mono">9976</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step d = b*b - 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 9976</title></line>
+<text class="axis" x="10" y="118">-7.20e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+7.20e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">9976</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9968, 9984) | 1 tiles</title>
+<rect class="box" x="187.778" y="3" width="44.4444" height="10"/>
+<line class="cap open" x1="187.778" x2="187.778" y1="1" y2="15"/>
+<line class="cap open" x1="232.222" x2="232.222" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="54.4444" y="19" width="355.556" height="10"/>
+<line class="cap open" x1="54.4444" x2="54.4444" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="54.4444" y="35" width="355.556" height="10"/>
+<line class="cap open" x1="54.4444" x2="54.4444" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [9976, 9976] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9968, 9984) <span class="tiles">1 tile</span></div><div class="c1">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c2">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c3">[9976, 9976] <span class="tiles">1 tile</span></div><div class="c4">[9976, 9976] <span class="tiles">1 tile</span></div><div class="c5">[9976, 9976] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">sqrt(d)</td><td class="mono">99.8799279135</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 99.879927913470182</title></line>
+<text class="axis" x="10" y="118">-3.80e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.80e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">99.87992791</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.75, 100) | 3 tiles</title>
+<rect class="box" x="141.604" y="3" width="131.604" height="10"/>
+<line class="cap open" x1="141.604" x2="141.604" y1="1" y2="15"/>
+<line class="cap open" x1="273.208" x2="273.208" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.5, 100.25) | 11 tiles</title>
+<rect class="box" x="10" y="19" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.5, 100.25) | 11 tiles</title>
+<rect class="box" x="10" y="35" width="394.812" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="404.812" x2="404.812" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.8799133, 99.8799286) | 1 tiles</title>
+<rect class="box" x="208.996" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.8799267, 99.8799286) | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.8799267, 99.8799286) | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.75, 100) <span class="tiles">3 tiles</span></div><div class="c1">(99.5, 100.25) <span class="tiles">11 tiles</span></div><div class="c2">(99.5, 100.25) <span class="tiles">11 tiles</span></div><div class="c3">(99.8799133, 99.8799286) <span class="tiles">1 tile</span></div><div class="c4">(99.8799267, 99.8799286) <span class="tiles">1 tile</span></div><div class="c5">(99.8799267, 99.8799286) <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">-b - sqrt(d)</td><td class="mono">-199.879927913</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step -b - sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -199.87992791347018</title></line>
+<text class="axis" x="10" y="118">-3.80e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.80e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-199.8799279</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-200, -199.75) | 1 tiles</title>
+<rect class="box" x="146.792" y="3" width="131.604" height="10"/>
+<line class="cap open" x1="146.792" x2="146.792" y1="1" y2="15"/>
+<line class="cap open" x1="278.396" x2="278.396" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-200.25, -199.5) | 5 tiles</title>
+<rect class="box" x="15.1883" y="19" width="394.812" height="10"/>
+<line class="cap open" x1="15.1883" x2="15.1883" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-200.25, -199.5) | 5 tiles</title>
+<rect class="box" x="15.1883" y="35" width="394.812" height="10"/>
+<line class="cap open" x1="15.1883" x2="15.1883" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-199.879944, -199.879913) | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-199.879929, -199.879925) | 1 tiles</title>
+<rect class="box" x="209.001" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-199.879929, -199.879925) | 1 tiles</title>
+<rect class="box" x="209.001" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-200, -199.75) <span class="tiles">1 tile</span></div><div class="c1">(-200.25, -199.5) <span class="tiles">5 tiles</span></div><div class="c2">(-200.25, -199.5) <span class="tiles">5 tiles</span></div><div class="c3">(-199.879944, -199.879913) <span class="tiles">1 tile</span></div><div class="c4">(-199.879929, -199.879925) <span class="tiles">1 tile</span></div><div class="c5">(-199.879929, -199.879925) <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">2*c</td><td class="mono">4</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 2*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 4</title></line>
+<text class="axis" x="210" y="118" text-anchor="middle">4</text>
+<g class="c0"><title>areal&lt;16,5&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="3" width="2" height="10"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="19" width="2" height="10"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="35" width="2" height="10"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; [4, 4] | 1 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">[4, 4] <span class="tiles">1 tile</span></div><div class="c1">[4, 4] <span class="tiles">1 tile</span></div><div class="c2">[4, 4] <span class="tiles">1 tile</span></div><div class="c3">[4, 4] <span class="tiles">1 tile</span></div><div class="c4">[4, 4] <span class="tiles">1 tile</span></div><div class="c5">[4, 4] <span class="tiles">1 tile</span></div></td></tr>
+<tr><td class="step mono">r1 = 2*c / (-b - sqrt(d))</td><td class="mono">-0.0200120144216</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step r1 = 2*c / (-b - sqrt(d))">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.020012014421636353</title></line>
+<text class="axis" x="10" y="118">-6.86e-05</text>
+<text class="axis" x="410" y="118" text-anchor="end">+6.86e-05</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.02001201442</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.02005, -0.019989) | 3 tiles</title>
+<rect class="box" x="99.0348" y="3" width="178.07" height="10"/>
+<line class="cap open" x1="99.0348" x2="99.0348" y1="1" y2="15"/>
+<line class="cap open" x1="277.105" x2="277.105" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.0200806, -0.0199585) | 7 tiles</title>
+<rect class="box" x="10" y="19" width="356.139" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="366.139" x2="366.139" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.0200806, -0.0199585) | 7 tiles</title>
+<rect class="box" x="10" y="35" width="356.139" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="366.139" x2="366.139" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.0200120173, -0.0200120099) | 3 tiles</title>
+<rect class="box" x="209.002" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.020012015, -0.0200120141) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.020012015, -0.0200120141) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.02005, -0.019989) <span class="tiles">3 tiles</span></div><div class="c1">(-0.0200806, -0.0199585) <span class="tiles">7 tiles</span></div><div class="c2">(-0.0200806, -0.0199585) <span class="tiles">7 tiles</span></div><div class="c3">(-0.0200120173, -0.0200120099) <span class="tiles">3 tiles</span></div><div class="c4">(-0.020012015, -0.0200120141) <span class="tiles">3 tiles</span></div><div class="c5">(-0.020012015, -0.0200120141) <span class="tiles">3 tiles</span></div></td></tr>
+</table>
+</div>
+</section>
+<section>
+<h2>r1 as written, a, b, c within one tile</h2>
+<div class="formula">a, b, c = (prev(v), next(v)): three tiles each</div>
+<p class="note">Uncertain operands start the boxes wide.  a and b occur twice, and interval arithmetic treats each occurrence as independent (the dependency problem), so the boxes grow beyond the true range of r1.</p>
+<div class="legend"><span class="c0"><i style="background:currentColor"></i>areal&lt;16,5&gt;</span><span class="c1"><i style="background:currentColor"></i>poxel&lt;16,2&gt;</span><span class="c2"><i style="background:currentColor"></i>valid&lt;16,2&gt;</span><span class="c3"><i style="background:currentColor"></i>areal&lt;32,8&gt;</span><span class="c4"><i style="background:currentColor"></i>poxel&lt;32,2&gt;</span><span class="c5"><i style="background:currentColor"></i>valid&lt;32,2&gt;</span></div>
+<div class="card">
+<svg class="chart" viewBox="0 0 760 340" role="img" aria-label="relative width of the box per step">
+<rect class="lane" x="84" y="34" width="526" height="14"/>
+<rect class="lane" x="84" y="230" width="526" height="14"/>
+<text class="axis" x="78" y="45" text-anchor="end">unbounded</text>
+<text class="axis" x="78" y="241" text-anchor="end">exact</text>
+<line class="grid" x1="84" x2="610" y1="218" y2="218"/>
+<text class="axis" x="78" y="222" text-anchor="end">1e-8</text>
+<line class="grid" x1="84" x2="610" y1="200.444" y2="200.444"/>
+<text class="axis" x="78" y="204.444" text-anchor="end">1e-7</text>
+<line class="grid" x1="84" x2="610" y1="182.889" y2="182.889"/>
+<text class="axis" x="78" y="186.889" text-anchor="end">1e-6</text>
+<line class="grid" x1="84" x2="610" y1="165.333" y2="165.333"/>
+<text class="axis" x="78" y="169.333" text-anchor="end">1e-5</text>
+<line class="grid" x1="84" x2="610" y1="147.778" y2="147.778"/>
+<text class="axis" x="78" y="151.778" text-anchor="end">1e-4</text>
+<line class="grid" x1="84" x2="610" y1="130.222" y2="130.222"/>
+<text class="axis" x="78" y="134.222" text-anchor="end">1e-3</text>
+<line class="grid" x1="84" x2="610" y1="112.667" y2="112.667"/>
+<text class="axis" x="78" y="116.667" text-anchor="end">1e-2</text>
+<line class="grid" x1="84" x2="610" y1="95.1111" y2="95.1111"/>
+<text class="axis" x="78" y="99.1111" text-anchor="end">1e-1</text>
+<line class="grid" x1="84" x2="610" y1="77.5556" y2="77.5556"/>
+<text class="axis" x="78" y="81.5556" text-anchor="end">1e0</text>
+<line class="grid" x1="84" x2="610" y1="60" y2="60"/>
+<text class="axis" x="78" y="64" text-anchor="end">1e1</text>
+<line class="tick" x1="84" x2="84" y1="244" y2="248"/>
+<text class="axis step" transform="translate(88,254) rotate(35)">a</text>
+<line class="tick" x1="142.444" x2="142.444" y1="244" y2="248"/>
+<text class="axis step" transform="translate(146.444,254) rotate(35)">b</text>
+<line class="tick" x1="200.889" x2="200.889" y1="244" y2="248"/>
+<text class="axis step" transform="translate(204.889,254) rotate(35)">c</text>
+<line class="tick" x1="259.333" x2="259.333" y1="244" y2="248"/>
+<text class="axis step" transform="translate(263.333,254) rotate(35)">b*b</text>
+<line class="tick" x1="317.778" x2="317.778" y1="244" y2="248"/>
+<text class="axis step" transform="translate(321.778,254) rotate(35)">4*a*c</text>
+<line class="tick" x1="376.222" x2="376.222" y1="244" y2="248"/>
+<text class="axis step" transform="translate(380.222,254) rotate(35)">d = b*b - 4*a*c</text>
+<line class="tick" x1="434.667" x2="434.667" y1="244" y2="248"/>
+<text class="axis step" transform="translate(438.667,254) rotate(35)">sqrt(d)</text>
+<line class="tick" x1="493.111" x2="493.111" y1="244" y2="248"/>
+<text class="axis step" transform="translate(497.111,254) rotate(35)">-b + sqrt(d)</text>
+<line class="tick" x1="551.556" x2="551.556" y1="244" y2="248"/>
+<text class="axis step" transform="translate(555.556,254) rotate(35)">2*a</text>
+<line class="tick" x1="610" x2="610" y1="244" y2="248"/>
+<text class="axis step" transform="translate(614,254) rotate(35)">r1 = (-b + sqrt(d)) / (2*a)</text>
+<text class="axis" x="84" y="22">relative width of the box, (hi - lo) / max(|lo|, |hi|)</text>
+<polyline class="line c0" points="84,122.935 142.444,123.246 200.889,122.042 259.333,116.094 317.778,115.969 376.222,114.38 434.667,117.961 493.111,74.4642 551.556,122.935 610,74.4642 "/>
+<circle class="dot c0" cx="84" cy="122.935" r="3.5"><title>areal&lt;16,5&gt; | a | (2.99609, 3.00391) | 3 tiles</title></circle>
+<circle class="dot c0" cx="142.444" cy="123.246" r="3.5"><title>areal&lt;16,5&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c0" cx="200.889" cy="122.042" r="3.5"><title>areal&lt;16,5&gt; | c | (1.99805, 2.00391) | 3 tiles</title></circle>
+<circle class="dot c0" cx="259.333" cy="116.094" r="3.5"><title>areal&lt;16,5&gt; | b*b | (9968, 10032) | 7 tiles</title></circle>
+<circle class="dot c0" cx="317.778" cy="115.969" r="3.5"><title>areal&lt;16,5&gt; | 4*a*c | (23.9375, 24.0938) | 9 tiles</title></circle>
+<circle class="dot c0" cx="376.222" cy="114.38" r="3.5"><title>areal&lt;16,5&gt; | d = b*b - 4*a*c | (9936, 10016) | 9 tiles</title></circle>
+<circle class="dot c0" cx="434.667" cy="117.961" r="3.5"><title>areal&lt;16,5&gt; | sqrt(d) | (99.625, 100.125) | 7 tiles</title></circle>
+<circle class="dot c0" cx="493.111" cy="74.4642" r="3.5"><title>areal&lt;16,5&gt; | -b + sqrt(d) | (-0.5, 0.25) | 27647 tiles</title></circle>
+<circle class="dot c0" cx="551.556" cy="122.935" r="3.5"><title>areal&lt;16,5&gt; | 2*a | (5.99219, 6.00781) | 3 tiles</title></circle>
+<circle class="dot c0" cx="610" cy="74.4642" r="3.5"><title>areal&lt;16,5&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0834961, 0.041748) | 22191 tiles</title></circle>
+<polyline class="line c1" points="84,128.215 142.444,123.246 200.889,127.319 259.333,110.821 317.778,119.853 376.222,107.73 434.667,112.686 493.111,74.8362 551.556,128.215 610,74.8365 "/>
+<circle class="dot c1" cx="84" cy="128.215" r="3.5"><title>poxel&lt;16,2&gt; | a | (2.99805, 3.00195) | 3 tiles</title></circle>
+<circle class="dot c1" cx="142.444" cy="123.246" r="3.5"><title>poxel&lt;16,2&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c1" cx="200.889" cy="127.319" r="3.5"><title>poxel&lt;16,2&gt; | c | (1.99902, 2.00195) | 3 tiles</title></circle>
+<circle class="dot c1" cx="259.333" cy="110.821" r="3.5"><title>poxel&lt;16,2&gt; | b*b | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c1" cx="317.778" cy="119.853" r="3.5"><title>poxel&lt;16,2&gt; | 4*a*c | (23.9688, 24.0625) | 5 tiles</title></circle>
+<circle class="dot c1" cx="376.222" cy="107.73" r="3.5"><title>poxel&lt;16,2&gt; | d = b*b - 4*a*c | (9856, 10048) | 5 tiles</title></circle>
+<circle class="dot c1" cx="434.667" cy="112.686" r="3.5"><title>poxel&lt;16,2&gt; | sqrt(d) | (99.25, 100.25) | 15 tiles</title></circle>
+<circle class="dot c1" cx="493.111" cy="74.8362" r="3.5"><title>poxel&lt;16,2&gt; | -b + sqrt(d) | (-0.875, 0.375) | 29183 tiles</title></circle>
+<circle class="dot c1" cx="551.556" cy="128.215" r="3.5"><title>poxel&lt;16,2&gt; | 2*a | (5.99609, 6.00391) | 3 tiles</title></circle>
+<circle class="dot c1" cx="610" cy="74.8365" r="3.5"><title>poxel&lt;16,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.145996, 0.062561) | 18777 tiles</title></circle>
+<polyline class="line c2" points="84,128.215 142.444,123.246 200.889,127.319 259.333,110.821 317.778,119.853 376.222,107.73 434.667,112.686 493.111,74.8362 551.556,128.215 610,74.8365 "/>
+<circle class="dot c2" cx="84" cy="128.215" r="3.5"><title>valid&lt;16,2&gt; | a | (2.99805, 3.00195) | 3 tiles</title></circle>
+<circle class="dot c2" cx="142.444" cy="123.246" r="3.5"><title>valid&lt;16,2&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c2" cx="200.889" cy="127.319" r="3.5"><title>valid&lt;16,2&gt; | c | (1.99902, 2.00195) | 3 tiles</title></circle>
+<circle class="dot c2" cx="259.333" cy="110.821" r="3.5"><title>valid&lt;16,2&gt; | b*b | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c2" cx="317.778" cy="119.853" r="3.5"><title>valid&lt;16,2&gt; | 4*a*c | (23.9688, 24.0625) | 5 tiles</title></circle>
+<circle class="dot c2" cx="376.222" cy="107.73" r="3.5"><title>valid&lt;16,2&gt; | d = b*b - 4*a*c | (9856, 10048) | 5 tiles</title></circle>
+<circle class="dot c2" cx="434.667" cy="112.686" r="3.5"><title>valid&lt;16,2&gt; | sqrt(d) | (99.25, 100.25) | 15 tiles</title></circle>
+<circle class="dot c2" cx="493.111" cy="74.8362" r="3.5"><title>valid&lt;16,2&gt; | -b + sqrt(d) | (-0.875, 0.375) | 29183 tiles</title></circle>
+<circle class="dot c2" cx="551.556" cy="128.215" r="3.5"><title>valid&lt;16,2&gt; | 2*a | (5.99609, 6.00391) | 3 tiles</title></circle>
+<circle class="dot c2" cx="610" cy="74.8365" r="3.5"><title>valid&lt;16,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.145996, 0.062561) | 18777 tiles</title></circle>
+<polyline class="line c3" points="84,191.627 142.444,191.938 200.889,190.729 259.333,184.771 317.778,184.641 376.222,181.661 434.667,186.644 493.111,132.293 551.556,191.627 610,132.289 "/>
+<circle class="dot c3" cx="84" cy="191.627" r="3.5"><title>areal&lt;32,8&gt; | a | (2.99999952, 3.00000048) | 3 tiles</title></circle>
+<circle class="dot c3" cx="142.444" cy="191.938" r="3.5"><title>areal&lt;32,8&gt; | b | (99.9999847, 100.000015) | 3 tiles</title></circle>
+<circle class="dot c3" cx="200.889" cy="190.729" r="3.5"><title>areal&lt;32,8&gt; | c | (1.99999976, 2.00000048) | 3 tiles</title></circle>
+<circle class="dot c3" cx="259.333" cy="184.771" r="3.5"><title>areal&lt;32,8&gt; | b*b | (9999.99609, 10000.0039) | 7 tiles</title></circle>
+<circle class="dot c3" cx="317.778" cy="184.641" r="3.5"><title>areal&lt;32,8&gt; | 4*a*c | (23.9999924, 24.0000114) | 9 tiles</title></circle>
+<circle class="dot c3" cx="376.222" cy="181.661" r="3.5"><title>areal&lt;32,8&gt; | d = b*b - 4*a*c | (9975.99414, 9976.00586) | 11 tiles</title></circle>
+<circle class="dot c3" cx="434.667" cy="186.644" r="3.5"><title>areal&lt;32,8&gt; | sqrt(d) | (99.8798981, 99.8799591) | 7 tiles</title></circle>
+<circle class="dot c3" cx="493.111" cy="132.293" r="3.5"><title>areal&lt;32,8&gt; | -b + sqrt(d) | (-0.120117188, -0.120025635) | 12287 tiles</title></circle>
+<circle class="dot c3" cx="551.556" cy="191.627" r="3.5"><title>areal&lt;32,8&gt; | 2*a | (5.99999905, 6.00000095) | 3 tiles</title></circle>
+<circle class="dot c3" cx="610" cy="132.289" r="3.5"><title>areal&lt;32,8&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.020019535, -0.0200042687) | 8195 tiles</title></circle>
+<polyline class="line c4" points="84,212.766 142.444,207.792 200.889,211.868 259.333,195.341 317.778,204.39 376.222,190.037 434.667,194.786 493.111,142.25 551.556,212.766 610,142.248 "/>
+<circle class="dot c4" cx="84" cy="212.766" r="3.5"><title>poxel&lt;32,2&gt; | a | (2.99999997, 3.00000003) | 3 tiles</title></circle>
+<circle class="dot c4" cx="142.444" cy="207.792" r="3.5"><title>poxel&lt;32,2&gt; | b | (99.9999981, 100.000002) | 3 tiles</title></circle>
+<circle class="dot c4" cx="200.889" cy="211.868" r="3.5"><title>poxel&lt;32,2&gt; | c | (1.99999999, 2.00000003) | 3 tiles</title></circle>
+<circle class="dot c4" cx="259.333" cy="195.341" r="3.5"><title>poxel&lt;32,2&gt; | b*b | (9999.99902, 10000.001) | 3 tiles</title></circle>
+<circle class="dot c4" cx="317.778" cy="204.39" r="3.5"><title>poxel&lt;32,2&gt; | 4*a*c | (23.9999995, 24.000001) | 5 tiles</title></circle>
+<circle class="dot c4" cx="376.222" cy="190.037" r="3.5"><title>poxel&lt;32,2&gt; | d = b*b - 4*a*c | (9975.99805, 9976.00195) | 7 tiles</title></circle>
+<circle class="dot c4" cx="434.667" cy="194.786" r="3.5"><title>poxel&lt;32,2&gt; | sqrt(d) | (99.8799171, 99.8799381) | 21 tiles</title></circle>
+<circle class="dot c4" cx="493.111" cy="142.25" r="3.5"><title>poxel&lt;32,2&gt; | -b + sqrt(d) | (-0.120084763, -0.120059967) | 53247 tiles</title></circle>
+<circle class="dot c4" cx="551.556" cy="212.766" r="3.5"><title>poxel&lt;32,2&gt; | 2*a | (5.99999994, 6.00000006) | 3 tiles</title></circle>
+<circle class="dot c4" cx="610" cy="142.248" r="3.5"><title>poxel&lt;32,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0200141277, -0.020009994) | 17753 tiles</title></circle>
+<polyline class="line c5" points="84,212.766 142.444,207.792 200.889,211.868 259.333,195.341 317.778,204.39 376.222,190.037 434.667,194.786 493.111,142.25 551.556,212.766 610,142.248 "/>
+<circle class="dot c5" cx="84" cy="212.766" r="3.5"><title>valid&lt;32,2&gt; | a | (2.99999997, 3.00000003) | 3 tiles</title></circle>
+<circle class="dot c5" cx="142.444" cy="207.792" r="3.5"><title>valid&lt;32,2&gt; | b | (99.9999981, 100.000002) | 3 tiles</title></circle>
+<circle class="dot c5" cx="200.889" cy="211.868" r="3.5"><title>valid&lt;32,2&gt; | c | (1.99999999, 2.00000003) | 3 tiles</title></circle>
+<circle class="dot c5" cx="259.333" cy="195.341" r="3.5"><title>valid&lt;32,2&gt; | b*b | (9999.99902, 10000.001) | 3 tiles</title></circle>
+<circle class="dot c5" cx="317.778" cy="204.39" r="3.5"><title>valid&lt;32,2&gt; | 4*a*c | (23.9999995, 24.000001) | 5 tiles</title></circle>
+<circle class="dot c5" cx="376.222" cy="190.037" r="3.5"><title>valid&lt;32,2&gt; | d = b*b - 4*a*c | (9975.99805, 9976.00195) | 7 tiles</title></circle>
+<circle class="dot c5" cx="434.667" cy="194.786" r="3.5"><title>valid&lt;32,2&gt; | sqrt(d) | (99.8799171, 99.8799381) | 21 tiles</title></circle>
+<circle class="dot c5" cx="493.111" cy="142.25" r="3.5"><title>valid&lt;32,2&gt; | -b + sqrt(d) | (-0.120084763, -0.120059967) | 53247 tiles</title></circle>
+<circle class="dot c5" cx="551.556" cy="212.766" r="3.5"><title>valid&lt;32,2&gt; | 2*a | (5.99999994, 6.00000006) | 3 tiles</title></circle>
+<circle class="dot c5" cx="610" cy="142.248" r="3.5"><title>valid&lt;32,2&gt; | r1 = (-b + sqrt(d)) / (2*a) | (-0.0200141277, -0.020009994) | 17753 tiles</title></circle>
+</svg>
+<table>
+<tr><th>step</th><th>exact value</th><th>boxes on a common scale</th><th>intervals</th></tr>
+<tr><td class="step mono">a</td><td class="mono">3</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 3</title></line>
+<text class="axis" x="10" y="118">-3.91e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.91e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">3</text>
+<g class="c0"><title>areal&lt;16,5&gt; (2.99609, 3.00391) | 3 tiles</title>
+<rect class="box" x="10" y="3" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (2.99805, 3.00195) | 3 tiles</title>
+<rect class="box" x="110" y="19" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (2.99805, 3.00195) | 3 tiles</title>
+<rect class="box" x="110" y="35" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (2.99999952, 3.00000048) | 3 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (2.99999997, 3.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (2.99999997, 3.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(2.99609, 3.00391) <span class="tiles">3 tiles</span></div><div class="c1">(2.99805, 3.00195) <span class="tiles">3 tiles</span></div><div class="c2">(2.99805, 3.00195) <span class="tiles">3 tiles</span></div><div class="c3">(2.99999952, 3.00000048) <span class="tiles">3 tiles</span></div><div class="c4">(2.99999997, 3.00000003) <span class="tiles">3 tiles</span></div><div class="c5">(2.99999997, 3.00000003) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">b</td><td class="mono">100</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 100</title></line>
+<text class="axis" x="10" y="118">-1.25e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.25e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">100</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="3" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="19" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="35" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.9999847, 100.000015) | 3 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.9999981, 100.000002) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.9999981, 100.000002) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c1">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c2">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c3">(99.9999847, 100.000015) <span class="tiles">3 tiles</span></div><div class="c4">(99.9999981, 100.000002) <span class="tiles">3 tiles</span></div><div class="c5">(99.9999981, 100.000002) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">c</td><td class="mono">2</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 2</title></line>
+<text class="axis" x="10" y="118">-3.91e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.91e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">2</text>
+<g class="c0"><title>areal&lt;16,5&gt; (1.99805, 2.00391) | 3 tiles</title>
+<rect class="box" x="110" y="3" width="300" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (1.99902, 2.00195) | 3 tiles</title>
+<rect class="box" x="160" y="19" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (1.99902, 2.00195) | 3 tiles</title>
+<rect class="box" x="160" y="35" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (1.99999976, 2.00000048) | 3 tiles</title>
+<rect class="box" x="209.006" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (1.99999999, 2.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (1.99999999, 2.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(1.99805, 2.00391) <span class="tiles">3 tiles</span></div><div class="c1">(1.99902, 2.00195) <span class="tiles">3 tiles</span></div><div class="c2">(1.99902, 2.00195) <span class="tiles">3 tiles</span></div><div class="c3">(1.99999976, 2.00000048) <span class="tiles">3 tiles</span></div><div class="c4">(1.99999999, 2.00000003) <span class="tiles">3 tiles</span></div><div class="c5">(1.99999999, 2.00000003) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">b*b</td><td class="mono">10000</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b*b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 10000</title></line>
+<text class="axis" x="10" y="118">-8.00e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+8.00e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">10000</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9968, 10032) | 7 tiles</title>
+<rect class="box" x="130" y="3" width="160" height="10"/>
+<line class="cap open" x1="130" x2="130" y1="1" y2="15"/>
+<line class="cap open" x1="290" x2="290" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="10" y="19" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="330" x2="330" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="10" y="35" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="330" x2="330" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (9999.99609, 10000.0039) | 7 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (9999.99902, 10000.001) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (9999.99902, 10000.001) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9968, 10032) <span class="tiles">7 tiles</span></div><div class="c1">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c2">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c3">(9999.99609, 10000.0039) <span class="tiles">7 tiles</span></div><div class="c4">(9999.99902, 10000.001) <span class="tiles">3 tiles</span></div><div class="c5">(9999.99902, 10000.001) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">4*a*c</td><td class="mono">24</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 24</title></line>
+<text class="axis" x="10" y="118">-9.38e-02</text>
+<text class="axis" x="410" y="118" text-anchor="end">+9.38e-02</text>
+<text class="axis" x="210" y="118" text-anchor="middle">24</text>
+<g class="c0"><title>areal&lt;16,5&gt; (23.9375, 24.0938) | 9 tiles</title>
+<rect class="box" x="76.6667" y="3" width="333.333" height="10"/>
+<line class="cap open" x1="76.6667" x2="76.6667" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (23.9688, 24.0625) | 5 tiles</title>
+<rect class="box" x="143.333" y="19" width="200" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="17" y2="31"/>
+<line class="cap open" x1="343.333" x2="343.333" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (23.9688, 24.0625) | 5 tiles</title>
+<rect class="box" x="143.333" y="35" width="200" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="33" y2="47"/>
+<line class="cap open" x1="343.333" x2="343.333" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (23.9999924, 24.0000114) | 9 tiles</title>
+<rect class="box" x="209.004" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (23.9999995, 24.000001) | 5 tiles</title>
+<rect class="box" x="209.001" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (23.9999995, 24.000001) | 5 tiles</title>
+<rect class="box" x="209.001" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(23.9375, 24.0938) <span class="tiles">9 tiles</span></div><div class="c1">(23.9688, 24.0625) <span class="tiles">5 tiles</span></div><div class="c2">(23.9688, 24.0625) <span class="tiles">5 tiles</span></div><div class="c3">(23.9999924, 24.0000114) <span class="tiles">9 tiles</span></div><div class="c4">(23.9999995, 24.000001) <span class="tiles">5 tiles</span></div><div class="c5">(23.9999995, 24.000001) <span class="tiles">5 tiles</span></div></td></tr>
+<tr><td class="step mono">d = b*b - 4*a*c</td><td class="mono">9976</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step d = b*b - 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 9976</title></line>
+<text class="axis" x="10" y="118">-1.20e+02</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.20e+02</text>
+<text class="axis" x="210" y="118" text-anchor="middle">9976</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9936, 10016) | 9 tiles</title>
+<rect class="box" x="143.333" y="3" width="133.333" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="1" y2="15"/>
+<line class="cap open" x1="276.667" x2="276.667" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9856, 10048) | 5 tiles</title>
+<rect class="box" x="10" y="19" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="330" x2="330" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9856, 10048) | 5 tiles</title>
+<rect class="box" x="10" y="35" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="330" x2="330" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (9975.99414, 9976.00586) | 11 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (9975.99805, 9976.00195) | 7 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (9975.99805, 9976.00195) | 7 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9936, 10016) <span class="tiles">9 tiles</span></div><div class="c1">(9856, 10048) <span class="tiles">5 tiles</span></div><div class="c2">(9856, 10048) <span class="tiles">5 tiles</span></div><div class="c3">(9975.99414, 9976.00586) <span class="tiles">11 tiles</span></div><div class="c4">(9975.99805, 9976.00195) <span class="tiles">7 tiles</span></div><div class="c5">(9975.99805, 9976.00195) <span class="tiles">7 tiles</span></div></td></tr>
+<tr><td class="step mono">sqrt(d)</td><td class="mono">99.8799279135</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 99.879927913470182</title></line>
+<text class="axis" x="10" y="118">-6.30e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+6.30e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">99.87992791</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.625, 100.125) | 7 tiles</title>
+<rect class="box" x="129.061" y="3" width="158.748" height="10"/>
+<line class="cap open" x1="129.061" x2="129.061" y1="1" y2="15"/>
+<line class="cap open" x1="287.81" x2="287.81" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.25, 100.25) | 15 tiles</title>
+<rect class="box" x="10" y="19" width="317.497" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="327.497" x2="327.497" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.25, 100.25) | 15 tiles</title>
+<rect class="box" x="10" y="35" width="317.497" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="327.497" x2="327.497" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.8798981, 99.8799591) | 7 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.8799171, 99.8799381) | 21 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.8799171, 99.8799381) | 21 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.625, 100.125) <span class="tiles">7 tiles</span></div><div class="c1">(99.25, 100.25) <span class="tiles">15 tiles</span></div><div class="c2">(99.25, 100.25) <span class="tiles">15 tiles</span></div><div class="c3">(99.8798981, 99.8799591) <span class="tiles">7 tiles</span></div><div class="c4">(99.8799171, 99.8799381) <span class="tiles">21 tiles</span></div><div class="c5">(99.8799171, 99.8799381) <span class="tiles">21 tiles</span></div></td></tr>
+<tr><td class="step mono">-b + sqrt(d)</td><td class="mono">-0.12007208653</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step -b + sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.12007208652981812</title></line>
+<text class="axis" x="10" y="118">-7.55e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+7.55e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.1200720865</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.5, 0.25) | 27647 tiles</title>
+<rect class="box" x="109.347" y="3" width="198.694" height="10"/>
+<line class="cap open" x1="109.347" x2="109.347" y1="1" y2="15"/>
+<line class="cap open" x1="308.042" x2="308.042" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.875, 0.375) | 29183 tiles</title>
+<rect class="box" x="10" y="19" width="331.157" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="341.157" x2="341.157" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.875, 0.375) | 29183 tiles</title>
+<rect class="box" x="10" y="35" width="331.157" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="341.157" x2="341.157" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.120117188, -0.120025635) | 12287 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.120084763, -0.120059967) | 53247 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.120084763, -0.120059967) | 53247 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.5, 0.25) <span class="tiles">27647 tiles</span></div><div class="c1">(-0.875, 0.375) <span class="tiles">29183 tiles</span></div><div class="c2">(-0.875, 0.375) <span class="tiles">29183 tiles</span></div><div class="c3">(-0.120117188, -0.120025635) <span class="tiles">12287 tiles</span></div><div class="c4">(-0.120084763, -0.120059967) <span class="tiles">53247 tiles</span></div><div class="c5">(-0.120084763, -0.120059967) <span class="tiles">53247 tiles</span></div></td></tr>
+<tr><td class="step mono">2*a</td><td class="mono">6</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 2*a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 6</title></line>
+<text class="axis" x="10" y="118">-7.81e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+7.81e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">6</text>
+<g class="c0"><title>areal&lt;16,5&gt; (5.99219, 6.00781) | 3 tiles</title>
+<rect class="box" x="10" y="3" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (5.99609, 6.00391) | 3 tiles</title>
+<rect class="box" x="110" y="19" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (5.99609, 6.00391) | 3 tiles</title>
+<rect class="box" x="110" y="35" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (5.99999905, 6.00000095) | 3 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (5.99999994, 6.00000006) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (5.99999994, 6.00000006) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(5.99219, 6.00781) <span class="tiles">3 tiles</span></div><div class="c1">(5.99609, 6.00391) <span class="tiles">3 tiles</span></div><div class="c2">(5.99609, 6.00391) <span class="tiles">3 tiles</span></div><div class="c3">(5.99999905, 6.00000095) <span class="tiles">3 tiles</span></div><div class="c4">(5.99999994, 6.00000006) <span class="tiles">3 tiles</span></div><div class="c5">(5.99999994, 6.00000006) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">r1 = (-b + sqrt(d)) / (2*a)</td><td class="mono">-0.0200120144216</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step r1 = (-b + sqrt(d)) / (2*a)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.020012014421636353</title></line>
+<text class="axis" x="10" y="118">-1.26e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.26e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.02001201442</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.0834961, 0.041748) | 22191 tiles</title>
+<rect class="box" x="109.219" y="3" width="198.825" height="10"/>
+<line class="cap open" x1="109.219" x2="109.219" y1="1" y2="15"/>
+<line class="cap open" x1="308.044" x2="308.044" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.145996, 0.062561) | 18777 tiles</title>
+<rect class="box" x="10" y="19" width="331.085" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="341.085" x2="341.085" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.145996, 0.062561) | 18777 tiles</title>
+<rect class="box" x="10" y="35" width="331.085" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="341.085" x2="341.085" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.020019535, -0.0200042687) | 8195 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.0200141277, -0.020009994) | 17753 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.0200141277, -0.020009994) | 17753 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.0834961, 0.041748) <span class="tiles">22191 tiles</span></div><div class="c1">(-0.145996, 0.062561) <span class="tiles">18777 tiles</span></div><div class="c2">(-0.145996, 0.062561) <span class="tiles">18777 tiles</span></div><div class="c3">(-0.020019535, -0.0200042687) <span class="tiles">8195 tiles</span></div><div class="c4">(-0.0200141277, -0.020009994) <span class="tiles">17753 tiles</span></div><div class="c5">(-0.0200141277, -0.020009994) <span class="tiles">17753 tiles</span></div></td></tr>
+</table>
+</div>
+</section>
+<section>
+<h2>r1 rearranged, a, b, c within one tile</h2>
+<div class="formula">r1 = 2*c / (-b - sqrt(b*b - 4*a*c))</div>
+<p class="note">The rearranged form avoids the cancellation.  a and b still occur twice, so its box can be wider than the true range of r1.  At 32 bits it ends in 9 to 15 tiles, against 8195 to 17753 as written.</p>
+<div class="legend"><span class="c0"><i style="background:currentColor"></i>areal&lt;16,5&gt;</span><span class="c1"><i style="background:currentColor"></i>poxel&lt;16,2&gt;</span><span class="c2"><i style="background:currentColor"></i>valid&lt;16,2&gt;</span><span class="c3"><i style="background:currentColor"></i>areal&lt;32,8&gt;</span><span class="c4"><i style="background:currentColor"></i>poxel&lt;32,2&gt;</span><span class="c5"><i style="background:currentColor"></i>valid&lt;32,2&gt;</span></div>
+<div class="card">
+<svg class="chart" viewBox="0 0 760 340" role="img" aria-label="relative width of the box per step">
+<rect class="lane" x="84" y="34" width="526" height="14"/>
+<rect class="lane" x="84" y="230" width="526" height="14"/>
+<text class="axis" x="78" y="45" text-anchor="end">unbounded</text>
+<text class="axis" x="78" y="241" text-anchor="end">exact</text>
+<line class="grid" x1="84" x2="610" y1="218" y2="218"/>
+<text class="axis" x="78" y="222" text-anchor="end">1e-8</text>
+<line class="grid" x1="84" x2="610" y1="195.429" y2="195.429"/>
+<text class="axis" x="78" y="199.429" text-anchor="end">1e-7</text>
+<line class="grid" x1="84" x2="610" y1="172.857" y2="172.857"/>
+<text class="axis" x="78" y="176.857" text-anchor="end">1e-6</text>
+<line class="grid" x1="84" x2="610" y1="150.286" y2="150.286"/>
+<text class="axis" x="78" y="154.286" text-anchor="end">1e-5</text>
+<line class="grid" x1="84" x2="610" y1="127.714" y2="127.714"/>
+<text class="axis" x="78" y="131.714" text-anchor="end">1e-4</text>
+<line class="grid" x1="84" x2="610" y1="105.143" y2="105.143"/>
+<text class="axis" x="78" y="109.143" text-anchor="end">1e-3</text>
+<line class="grid" x1="84" x2="610" y1="82.5714" y2="82.5714"/>
+<text class="axis" x="78" y="86.5714" text-anchor="end">1e-2</text>
+<line class="grid" x1="84" x2="610" y1="60" y2="60"/>
+<text class="axis" x="78" y="64" text-anchor="end">1e-1</text>
+<line class="tick" x1="84" x2="84" y1="244" y2="248"/>
+<text class="axis step" transform="translate(88,254) rotate(35)">a</text>
+<line class="tick" x1="142.444" x2="142.444" y1="244" y2="248"/>
+<text class="axis step" transform="translate(146.444,254) rotate(35)">b</text>
+<line class="tick" x1="200.889" x2="200.889" y1="244" y2="248"/>
+<text class="axis step" transform="translate(204.889,254) rotate(35)">c</text>
+<line class="tick" x1="259.333" x2="259.333" y1="244" y2="248"/>
+<text class="axis step" transform="translate(263.333,254) rotate(35)">b*b</text>
+<line class="tick" x1="317.778" x2="317.778" y1="244" y2="248"/>
+<text class="axis step" transform="translate(321.778,254) rotate(35)">4*a*c</text>
+<line class="tick" x1="376.222" x2="376.222" y1="244" y2="248"/>
+<text class="axis step" transform="translate(380.222,254) rotate(35)">d = b*b - 4*a*c</text>
+<line class="tick" x1="434.667" x2="434.667" y1="244" y2="248"/>
+<text class="axis step" transform="translate(438.667,254) rotate(35)">sqrt(d)</text>
+<line class="tick" x1="493.111" x2="493.111" y1="244" y2="248"/>
+<text class="axis step" transform="translate(497.111,254) rotate(35)">-b - sqrt(d)</text>
+<line class="tick" x1="551.556" x2="551.556" y1="244" y2="248"/>
+<text class="axis step" transform="translate(555.556,254) rotate(35)">2*c</text>
+<line class="tick" x1="610" x2="610" y1="244" y2="248"/>
+<text class="axis step" transform="translate(614,254) rotate(35)">r1 = 2*c / (-b - sqrt(d))</text>
+<text class="axis" x="84" y="22">relative width of the box, (hi - lo) / max(|lo|, |hi|)</text>
+<polyline class="line c0" points="84,95.7734 142.444,96.173 200.889,94.6252 259.333,86.9775 317.778,86.8168 376.222,84.7745 434.667,89.3784 493.111,92.1984 551.556,94.6252 610,83.4909 "/>
+<circle class="dot c0" cx="84" cy="95.7734" r="3.5"><title>areal&lt;16,5&gt; | a | (2.99609, 3.00391) | 3 tiles</title></circle>
+<circle class="dot c0" cx="142.444" cy="96.173" r="3.5"><title>areal&lt;16,5&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c0" cx="200.889" cy="94.6252" r="3.5"><title>areal&lt;16,5&gt; | c | (1.99805, 2.00391) | 3 tiles</title></circle>
+<circle class="dot c0" cx="259.333" cy="86.9775" r="3.5"><title>areal&lt;16,5&gt; | b*b | (9968, 10032) | 7 tiles</title></circle>
+<circle class="dot c0" cx="317.778" cy="86.8168" r="3.5"><title>areal&lt;16,5&gt; | 4*a*c | (23.9375, 24.0938) | 9 tiles</title></circle>
+<circle class="dot c0" cx="376.222" cy="84.7745" r="3.5"><title>areal&lt;16,5&gt; | d = b*b - 4*a*c | (9936, 10016) | 9 tiles</title></circle>
+<circle class="dot c0" cx="434.667" cy="89.3784" r="3.5"><title>areal&lt;16,5&gt; | sqrt(d) | (99.625, 100.125) | 7 tiles</title></circle>
+<circle class="dot c0" cx="493.111" cy="92.1984" r="3.5"><title>areal&lt;16,5&gt; | -b - sqrt(d) | (-200.25, -199.5) | 5 tiles</title></circle>
+<circle class="dot c0" cx="551.556" cy="94.6252" r="3.5"><title>areal&lt;16,5&gt; | 2*c | (3.99609, 4.00781) | 3 tiles</title></circle>
+<circle class="dot c0" cx="610" cy="83.4909" r="3.5"><title>areal&lt;16,5&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0201111, -0.019928) | 11 tiles</title></circle>
+<polyline class="line c1" points="84,102.562 142.444,96.173 200.889,101.41 259.333,80.1985 317.778,91.8115 376.222,76.2239 434.667,82.5959 493.111,85.416 551.556,101.41 610,81.9946 "/>
+<circle class="dot c1" cx="84" cy="102.562" r="3.5"><title>poxel&lt;16,2&gt; | a | (2.99805, 3.00195) | 3 tiles</title></circle>
+<circle class="dot c1" cx="142.444" cy="96.173" r="3.5"><title>poxel&lt;16,2&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c1" cx="200.889" cy="101.41" r="3.5"><title>poxel&lt;16,2&gt; | c | (1.99902, 2.00195) | 3 tiles</title></circle>
+<circle class="dot c1" cx="259.333" cy="80.1985" r="3.5"><title>poxel&lt;16,2&gt; | b*b | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c1" cx="317.778" cy="91.8115" r="3.5"><title>poxel&lt;16,2&gt; | 4*a*c | (23.9688, 24.0625) | 5 tiles</title></circle>
+<circle class="dot c1" cx="376.222" cy="76.2239" r="3.5"><title>poxel&lt;16,2&gt; | d = b*b - 4*a*c | (9856, 10048) | 5 tiles</title></circle>
+<circle class="dot c1" cx="434.667" cy="82.5959" r="3.5"><title>poxel&lt;16,2&gt; | sqrt(d) | (99.25, 100.25) | 15 tiles</title></circle>
+<circle class="dot c1" cx="493.111" cy="85.416" r="3.5"><title>poxel&lt;16,2&gt; | -b - sqrt(d) | (-200.5, -199) | 11 tiles</title></circle>
+<circle class="dot c1" cx="551.556" cy="101.41" r="3.5"><title>poxel&lt;16,2&gt; | 2*c | (3.99805, 4.00391) | 3 tiles</title></circle>
+<circle class="dot c1" cx="610" cy="81.9946" r="3.5"><title>poxel&lt;16,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0201416, -0.019928) | 13 tiles</title></circle>
+<polyline class="line c2" points="84,102.562 142.444,96.173 200.889,101.41 259.333,80.1985 317.778,91.8115 376.222,76.2239 434.667,82.5959 493.111,85.416 551.556,101.41 610,81.9946 "/>
+<circle class="dot c2" cx="84" cy="102.562" r="3.5"><title>valid&lt;16,2&gt; | a | (2.99805, 3.00195) | 3 tiles</title></circle>
+<circle class="dot c2" cx="142.444" cy="96.173" r="3.5"><title>valid&lt;16,2&gt; | b | (99.875, 100.125) | 3 tiles</title></circle>
+<circle class="dot c2" cx="200.889" cy="101.41" r="3.5"><title>valid&lt;16,2&gt; | c | (1.99902, 2.00195) | 3 tiles</title></circle>
+<circle class="dot c2" cx="259.333" cy="80.1985" r="3.5"><title>valid&lt;16,2&gt; | b*b | (9920, 10048) | 3 tiles</title></circle>
+<circle class="dot c2" cx="317.778" cy="91.8115" r="3.5"><title>valid&lt;16,2&gt; | 4*a*c | (23.9688, 24.0625) | 5 tiles</title></circle>
+<circle class="dot c2" cx="376.222" cy="76.2239" r="3.5"><title>valid&lt;16,2&gt; | d = b*b - 4*a*c | (9856, 10048) | 5 tiles</title></circle>
+<circle class="dot c2" cx="434.667" cy="82.5959" r="3.5"><title>valid&lt;16,2&gt; | sqrt(d) | (99.25, 100.25) | 15 tiles</title></circle>
+<circle class="dot c2" cx="493.111" cy="85.416" r="3.5"><title>valid&lt;16,2&gt; | -b - sqrt(d) | (-200.5, -199) | 11 tiles</title></circle>
+<circle class="dot c2" cx="551.556" cy="101.41" r="3.5"><title>valid&lt;16,2&gt; | 2*c | (3.99805, 4.00391) | 3 tiles</title></circle>
+<circle class="dot c2" cx="610" cy="81.9946" r="3.5"><title>valid&lt;16,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0201416, -0.019928) | 13 tiles</title></circle>
+<polyline class="line c3" points="84,184.091 142.444,184.492 200.889,182.937 259.333,175.277 317.778,175.109 376.222,171.279 434.667,177.685 493.111,180.511 551.556,182.937 610,173.56 "/>
+<circle class="dot c3" cx="84" cy="184.091" r="3.5"><title>areal&lt;32,8&gt; | a | (2.99999952, 3.00000048) | 3 tiles</title></circle>
+<circle class="dot c3" cx="142.444" cy="184.492" r="3.5"><title>areal&lt;32,8&gt; | b | (99.9999847, 100.000015) | 3 tiles</title></circle>
+<circle class="dot c3" cx="200.889" cy="182.937" r="3.5"><title>areal&lt;32,8&gt; | c | (1.99999976, 2.00000048) | 3 tiles</title></circle>
+<circle class="dot c3" cx="259.333" cy="175.277" r="3.5"><title>areal&lt;32,8&gt; | b*b | (9999.99609, 10000.0039) | 7 tiles</title></circle>
+<circle class="dot c3" cx="317.778" cy="175.109" r="3.5"><title>areal&lt;32,8&gt; | 4*a*c | (23.9999924, 24.0000114) | 9 tiles</title></circle>
+<circle class="dot c3" cx="376.222" cy="171.279" r="3.5"><title>areal&lt;32,8&gt; | d = b*b - 4*a*c | (9975.99414, 9976.00586) | 11 tiles</title></circle>
+<circle class="dot c3" cx="434.667" cy="177.685" r="3.5"><title>areal&lt;32,8&gt; | sqrt(d) | (99.8798981, 99.8799591) | 7 tiles</title></circle>
+<circle class="dot c3" cx="493.111" cy="180.511" r="3.5"><title>areal&lt;32,8&gt; | -b - sqrt(d) | (-199.879974, -199.879883) | 5 tiles</title></circle>
+<circle class="dot c3" cx="551.556" cy="182.937" r="3.5"><title>areal&lt;32,8&gt; | 2*c | (3.99999952, 4.00000095) | 3 tiles</title></circle>
+<circle class="dot c3" cx="610" cy="173.56" r="3.5"><title>areal&lt;32,8&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200120248, -0.0200120062) | 9 tiles</title></circle>
+<polyline class="line c4" points="84,211.27 142.444,204.876 200.889,210.116 259.333,188.866 317.778,200.501 376.222,182.048 434.667,188.153 493.111,192.589 551.556,210.116 610,189.337 "/>
+<circle class="dot c4" cx="84" cy="211.27" r="3.5"><title>poxel&lt;32,2&gt; | a | (2.99999997, 3.00000003) | 3 tiles</title></circle>
+<circle class="dot c4" cx="142.444" cy="204.876" r="3.5"><title>poxel&lt;32,2&gt; | b | (99.9999981, 100.000002) | 3 tiles</title></circle>
+<circle class="dot c4" cx="200.889" cy="210.116" r="3.5"><title>poxel&lt;32,2&gt; | c | (1.99999999, 2.00000003) | 3 tiles</title></circle>
+<circle class="dot c4" cx="259.333" cy="188.866" r="3.5"><title>poxel&lt;32,2&gt; | b*b | (9999.99902, 10000.001) | 3 tiles</title></circle>
+<circle class="dot c4" cx="317.778" cy="200.501" r="3.5"><title>poxel&lt;32,2&gt; | 4*a*c | (23.9999995, 24.000001) | 5 tiles</title></circle>
+<circle class="dot c4" cx="376.222" cy="182.048" r="3.5"><title>poxel&lt;32,2&gt; | d = b*b - 4*a*c | (9975.99805, 9976.00195) | 7 tiles</title></circle>
+<circle class="dot c4" cx="434.667" cy="188.153" r="3.5"><title>poxel&lt;32,2&gt; | sqrt(d) | (99.8799171, 99.8799381) | 21 tiles</title></circle>
+<circle class="dot c4" cx="493.111" cy="192.589" r="3.5"><title>poxel&lt;32,2&gt; | -b - sqrt(d) | (-199.87994, -199.879913) | 13 tiles</title></circle>
+<circle class="dot c4" cx="551.556" cy="210.116" r="3.5"><title>poxel&lt;32,2&gt; | 2*c | (3.99999997, 4.00000006) | 3 tiles</title></circle>
+<circle class="dot c4" cx="610" cy="189.337" r="3.5"><title>poxel&lt;32,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200120164, -0.0200120127) | 15 tiles</title></circle>
+<polyline class="line c5" points="84,211.27 142.444,204.876 200.889,210.116 259.333,188.866 317.778,200.501 376.222,182.048 434.667,188.153 493.111,192.589 551.556,210.116 610,189.337 "/>
+<circle class="dot c5" cx="84" cy="211.27" r="3.5"><title>valid&lt;32,2&gt; | a | (2.99999997, 3.00000003) | 3 tiles</title></circle>
+<circle class="dot c5" cx="142.444" cy="204.876" r="3.5"><title>valid&lt;32,2&gt; | b | (99.9999981, 100.000002) | 3 tiles</title></circle>
+<circle class="dot c5" cx="200.889" cy="210.116" r="3.5"><title>valid&lt;32,2&gt; | c | (1.99999999, 2.00000003) | 3 tiles</title></circle>
+<circle class="dot c5" cx="259.333" cy="188.866" r="3.5"><title>valid&lt;32,2&gt; | b*b | (9999.99902, 10000.001) | 3 tiles</title></circle>
+<circle class="dot c5" cx="317.778" cy="200.501" r="3.5"><title>valid&lt;32,2&gt; | 4*a*c | (23.9999995, 24.000001) | 5 tiles</title></circle>
+<circle class="dot c5" cx="376.222" cy="182.048" r="3.5"><title>valid&lt;32,2&gt; | d = b*b - 4*a*c | (9975.99805, 9976.00195) | 7 tiles</title></circle>
+<circle class="dot c5" cx="434.667" cy="188.153" r="3.5"><title>valid&lt;32,2&gt; | sqrt(d) | (99.8799171, 99.8799381) | 21 tiles</title></circle>
+<circle class="dot c5" cx="493.111" cy="192.589" r="3.5"><title>valid&lt;32,2&gt; | -b - sqrt(d) | (-199.87994, -199.879913) | 13 tiles</title></circle>
+<circle class="dot c5" cx="551.556" cy="210.116" r="3.5"><title>valid&lt;32,2&gt; | 2*c | (3.99999997, 4.00000006) | 3 tiles</title></circle>
+<circle class="dot c5" cx="610" cy="189.337" r="3.5"><title>valid&lt;32,2&gt; | r1 = 2*c / (-b - sqrt(d)) | (-0.0200120164, -0.0200120127) | 15 tiles</title></circle>
+</svg>
+<table>
+<tr><th>step</th><th>exact value</th><th>boxes on a common scale</th><th>intervals</th></tr>
+<tr><td class="step mono">a</td><td class="mono">3</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step a">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 3</title></line>
+<text class="axis" x="10" y="118">-3.91e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.91e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">3</text>
+<g class="c0"><title>areal&lt;16,5&gt; (2.99609, 3.00391) | 3 tiles</title>
+<rect class="box" x="10" y="3" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (2.99805, 3.00195) | 3 tiles</title>
+<rect class="box" x="110" y="19" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (2.99805, 3.00195) | 3 tiles</title>
+<rect class="box" x="110" y="35" width="200" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (2.99999952, 3.00000048) | 3 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (2.99999997, 3.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (2.99999997, 3.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(2.99609, 3.00391) <span class="tiles">3 tiles</span></div><div class="c1">(2.99805, 3.00195) <span class="tiles">3 tiles</span></div><div class="c2">(2.99805, 3.00195) <span class="tiles">3 tiles</span></div><div class="c3">(2.99999952, 3.00000048) <span class="tiles">3 tiles</span></div><div class="c4">(2.99999997, 3.00000003) <span class="tiles">3 tiles</span></div><div class="c5">(2.99999997, 3.00000003) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">b</td><td class="mono">100</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 100</title></line>
+<text class="axis" x="10" y="118">-1.25e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.25e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">100</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="3" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="19" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.875, 100.125) | 3 tiles</title>
+<rect class="box" x="10" y="35" width="400" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.9999847, 100.000015) | 3 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.9999981, 100.000002) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.9999981, 100.000002) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c1">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c2">(99.875, 100.125) <span class="tiles">3 tiles</span></div><div class="c3">(99.9999847, 100.000015) <span class="tiles">3 tiles</span></div><div class="c4">(99.9999981, 100.000002) <span class="tiles">3 tiles</span></div><div class="c5">(99.9999981, 100.000002) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">c</td><td class="mono">2</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 2</title></line>
+<text class="axis" x="10" y="118">-3.91e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+3.91e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">2</text>
+<g class="c0"><title>areal&lt;16,5&gt; (1.99805, 2.00391) | 3 tiles</title>
+<rect class="box" x="110" y="3" width="300" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (1.99902, 2.00195) | 3 tiles</title>
+<rect class="box" x="160" y="19" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (1.99902, 2.00195) | 3 tiles</title>
+<rect class="box" x="160" y="35" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (1.99999976, 2.00000048) | 3 tiles</title>
+<rect class="box" x="209.006" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (1.99999999, 2.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (1.99999999, 2.00000003) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(1.99805, 2.00391) <span class="tiles">3 tiles</span></div><div class="c1">(1.99902, 2.00195) <span class="tiles">3 tiles</span></div><div class="c2">(1.99902, 2.00195) <span class="tiles">3 tiles</span></div><div class="c3">(1.99999976, 2.00000048) <span class="tiles">3 tiles</span></div><div class="c4">(1.99999999, 2.00000003) <span class="tiles">3 tiles</span></div><div class="c5">(1.99999999, 2.00000003) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">b*b</td><td class="mono">10000</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step b*b">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 10000</title></line>
+<text class="axis" x="10" y="118">-8.00e+01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+8.00e+01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">10000</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9968, 10032) | 7 tiles</title>
+<rect class="box" x="130" y="3" width="160" height="10"/>
+<line class="cap open" x1="130" x2="130" y1="1" y2="15"/>
+<line class="cap open" x1="290" x2="290" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="10" y="19" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="330" x2="330" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9920, 10048) | 3 tiles</title>
+<rect class="box" x="10" y="35" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="330" x2="330" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (9999.99609, 10000.0039) | 7 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (9999.99902, 10000.001) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (9999.99902, 10000.001) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9968, 10032) <span class="tiles">7 tiles</span></div><div class="c1">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c2">(9920, 10048) <span class="tiles">3 tiles</span></div><div class="c3">(9999.99609, 10000.0039) <span class="tiles">7 tiles</span></div><div class="c4">(9999.99902, 10000.001) <span class="tiles">3 tiles</span></div><div class="c5">(9999.99902, 10000.001) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">4*a*c</td><td class="mono">24</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 24</title></line>
+<text class="axis" x="10" y="118">-9.38e-02</text>
+<text class="axis" x="410" y="118" text-anchor="end">+9.38e-02</text>
+<text class="axis" x="210" y="118" text-anchor="middle">24</text>
+<g class="c0"><title>areal&lt;16,5&gt; (23.9375, 24.0938) | 9 tiles</title>
+<rect class="box" x="76.6667" y="3" width="333.333" height="10"/>
+<line class="cap open" x1="76.6667" x2="76.6667" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (23.9688, 24.0625) | 5 tiles</title>
+<rect class="box" x="143.333" y="19" width="200" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="17" y2="31"/>
+<line class="cap open" x1="343.333" x2="343.333" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (23.9688, 24.0625) | 5 tiles</title>
+<rect class="box" x="143.333" y="35" width="200" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="33" y2="47"/>
+<line class="cap open" x1="343.333" x2="343.333" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (23.9999924, 24.0000114) | 9 tiles</title>
+<rect class="box" x="209.004" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (23.9999995, 24.000001) | 5 tiles</title>
+<rect class="box" x="209.001" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (23.9999995, 24.000001) | 5 tiles</title>
+<rect class="box" x="209.001" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(23.9375, 24.0938) <span class="tiles">9 tiles</span></div><div class="c1">(23.9688, 24.0625) <span class="tiles">5 tiles</span></div><div class="c2">(23.9688, 24.0625) <span class="tiles">5 tiles</span></div><div class="c3">(23.9999924, 24.0000114) <span class="tiles">9 tiles</span></div><div class="c4">(23.9999995, 24.000001) <span class="tiles">5 tiles</span></div><div class="c5">(23.9999995, 24.000001) <span class="tiles">5 tiles</span></div></td></tr>
+<tr><td class="step mono">d = b*b - 4*a*c</td><td class="mono">9976</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step d = b*b - 4*a*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 9976</title></line>
+<text class="axis" x="10" y="118">-1.20e+02</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.20e+02</text>
+<text class="axis" x="210" y="118" text-anchor="middle">9976</text>
+<g class="c0"><title>areal&lt;16,5&gt; (9936, 10016) | 9 tiles</title>
+<rect class="box" x="143.333" y="3" width="133.333" height="10"/>
+<line class="cap open" x1="143.333" x2="143.333" y1="1" y2="15"/>
+<line class="cap open" x1="276.667" x2="276.667" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (9856, 10048) | 5 tiles</title>
+<rect class="box" x="10" y="19" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="330" x2="330" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (9856, 10048) | 5 tiles</title>
+<rect class="box" x="10" y="35" width="320" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="330" x2="330" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (9975.99414, 9976.00586) | 11 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (9975.99805, 9976.00195) | 7 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (9975.99805, 9976.00195) | 7 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(9936, 10016) <span class="tiles">9 tiles</span></div><div class="c1">(9856, 10048) <span class="tiles">5 tiles</span></div><div class="c2">(9856, 10048) <span class="tiles">5 tiles</span></div><div class="c3">(9975.99414, 9976.00586) <span class="tiles">11 tiles</span></div><div class="c4">(9975.99805, 9976.00195) <span class="tiles">7 tiles</span></div><div class="c5">(9975.99805, 9976.00195) <span class="tiles">7 tiles</span></div></td></tr>
+<tr><td class="step mono">sqrt(d)</td><td class="mono">99.8799279135</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 99.879927913470182</title></line>
+<text class="axis" x="10" y="118">-6.30e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+6.30e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">99.87992791</text>
+<g class="c0"><title>areal&lt;16,5&gt; (99.625, 100.125) | 7 tiles</title>
+<rect class="box" x="129.061" y="3" width="158.748" height="10"/>
+<line class="cap open" x1="129.061" x2="129.061" y1="1" y2="15"/>
+<line class="cap open" x1="287.81" x2="287.81" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (99.25, 100.25) | 15 tiles</title>
+<rect class="box" x="10" y="19" width="317.497" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="327.497" x2="327.497" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (99.25, 100.25) | 15 tiles</title>
+<rect class="box" x="10" y="35" width="317.497" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="327.497" x2="327.497" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (99.8798981, 99.8799591) | 7 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (99.8799171, 99.8799381) | 21 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (99.8799171, 99.8799381) | 21 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(99.625, 100.125) <span class="tiles">7 tiles</span></div><div class="c1">(99.25, 100.25) <span class="tiles">15 tiles</span></div><div class="c2">(99.25, 100.25) <span class="tiles">15 tiles</span></div><div class="c3">(99.8798981, 99.8799591) <span class="tiles">7 tiles</span></div><div class="c4">(99.8799171, 99.8799381) <span class="tiles">21 tiles</span></div><div class="c5">(99.8799171, 99.8799381) <span class="tiles">21 tiles</span></div></td></tr>
+<tr><td class="step mono">-b - sqrt(d)</td><td class="mono">-199.879927913</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step -b - sqrt(d)">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -199.87992791347018</title></line>
+<text class="axis" x="10" y="118">-8.80e-01</text>
+<text class="axis" x="410" y="118" text-anchor="end">+8.80e-01</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-199.8799279</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-200.25, -199.5) | 5 tiles</title>
+<rect class="box" x="125.886" y="3" width="170.469" height="10"/>
+<line class="cap open" x1="125.886" x2="125.886" y1="1" y2="15"/>
+<line class="cap open" x1="296.354" x2="296.354" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-200.5, -199) | 11 tiles</title>
+<rect class="box" x="69.063" y="19" width="340.937" height="10"/>
+<line class="cap open" x1="69.063" x2="69.063" y1="17" y2="31"/>
+<line class="cap open" x1="410" x2="410" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-200.5, -199) | 11 tiles</title>
+<rect class="box" x="69.063" y="35" width="340.937" height="10"/>
+<line class="cap open" x1="69.063" x2="69.063" y1="33" y2="47"/>
+<line class="cap open" x1="410" x2="410" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-199.879974, -199.879883) | 5 tiles</title>
+<rect class="box" x="209" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-199.87994, -199.879913) | 13 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-199.87994, -199.879913) | 13 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-200.25, -199.5) <span class="tiles">5 tiles</span></div><div class="c1">(-200.5, -199) <span class="tiles">11 tiles</span></div><div class="c2">(-200.5, -199) <span class="tiles">11 tiles</span></div><div class="c3">(-199.879974, -199.879883) <span class="tiles">5 tiles</span></div><div class="c4">(-199.87994, -199.879913) <span class="tiles">13 tiles</span></div><div class="c5">(-199.87994, -199.879913) <span class="tiles">13 tiles</span></div></td></tr>
+<tr><td class="step mono">2*c</td><td class="mono">4</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step 2*c">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value 4</title></line>
+<text class="axis" x="10" y="118">-7.81e-03</text>
+<text class="axis" x="410" y="118" text-anchor="end">+7.81e-03</text>
+<text class="axis" x="210" y="118" text-anchor="middle">4</text>
+<g class="c0"><title>areal&lt;16,5&gt; (3.99609, 4.00781) | 3 tiles</title>
+<rect class="box" x="110" y="3" width="300" height="10"/>
+<line class="cap open" x1="110" x2="110" y1="1" y2="15"/>
+<line class="cap open" x1="410" x2="410" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (3.99805, 4.00391) | 3 tiles</title>
+<rect class="box" x="160" y="19" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="17" y2="31"/>
+<line class="cap open" x1="310" x2="310" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (3.99805, 4.00391) | 3 tiles</title>
+<rect class="box" x="160" y="35" width="150" height="10"/>
+<line class="cap open" x1="160" x2="160" y1="33" y2="47"/>
+<line class="cap open" x1="310" x2="310" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (3.99999952, 4.00000095) | 3 tiles</title>
+<rect class="box" x="209.006" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (3.99999997, 4.00000006) | 3 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (3.99999997, 4.00000006) | 3 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(3.99609, 4.00781) <span class="tiles">3 tiles</span></div><div class="c1">(3.99805, 4.00391) <span class="tiles">3 tiles</span></div><div class="c2">(3.99805, 4.00391) <span class="tiles">3 tiles</span></div><div class="c3">(3.99999952, 4.00000095) <span class="tiles">3 tiles</span></div><div class="c4">(3.99999997, 4.00000006) <span class="tiles">3 tiles</span></div><div class="c5">(3.99999997, 4.00000006) <span class="tiles">3 tiles</span></div></td></tr>
+<tr><td class="step mono">r1 = 2*c / (-b - sqrt(d))</td><td class="mono">-0.0200120144216</td><td class="boxes">
+<svg class="strip" viewBox="0 0 420 120" role="img" aria-label="boxes of step r1 = 2*c / (-b - sqrt(d))">
+<line class="axisline" x1="10" x2="410" y1="100" y2="100"/>
+<line class="ref" x1="210" x2="210" y1="2" y2="100"><title>exact value -0.020012014421636353</title></line>
+<text class="axis" x="10" y="118">-1.30e-04</text>
+<text class="axis" x="410" y="118" text-anchor="end">+1.30e-04</text>
+<text class="axis" x="210" y="118" text-anchor="middle">-0.02001201442</text>
+<g class="c0"><title>areal&lt;16,5&gt; (-0.0201111, -0.019928) | 11 tiles</title>
+<rect class="box" x="57.0997" y="3" width="282.598" height="10"/>
+<line class="cap open" x1="57.0997" x2="57.0997" y1="1" y2="15"/>
+<line class="cap open" x1="339.698" x2="339.698" y1="1" y2="15"/>
+</g>
+<g class="c1"><title>poxel&lt;16,2&gt; (-0.0201416, -0.019928) | 13 tiles</title>
+<rect class="box" x="10" y="19" width="329.698" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="17" y2="31"/>
+<line class="cap open" x1="339.698" x2="339.698" y1="17" y2="31"/>
+</g>
+<g class="c2"><title>valid&lt;16,2&gt; (-0.0201416, -0.019928) | 13 tiles</title>
+<rect class="box" x="10" y="35" width="329.698" height="10"/>
+<line class="cap open" x1="10" x2="10" y1="33" y2="47"/>
+<line class="cap open" x1="339.698" x2="339.698" y1="33" y2="47"/>
+</g>
+<g class="c3"><title>areal&lt;32,8&gt; (-0.0200120248, -0.0200120062) | 9 tiles</title>
+<rect class="box" x="208.998" y="51" width="2" height="10"/>
+</g>
+<g class="c4"><title>poxel&lt;32,2&gt; (-0.0200120164, -0.0200120127) | 15 tiles</title>
+<rect class="box" x="209" y="67" width="2" height="10"/>
+</g>
+<g class="c5"><title>valid&lt;32,2&gt; (-0.0200120164, -0.0200120127) | 15 tiles</title>
+<rect class="box" x="209" y="83" width="2" height="10"/>
+</g>
+</svg>
+</td><td class="texts mono"><div class="c0">(-0.0201111, -0.019928) <span class="tiles">11 tiles</span></div><div class="c1">(-0.0201416, -0.019928) <span class="tiles">13 tiles</span></div><div class="c2">(-0.0201416, -0.019928) <span class="tiles">13 tiles</span></div><div class="c3">(-0.0200120248, -0.0200120062) <span class="tiles">9 tiles</span></div><div class="c4">(-0.0200120164, -0.0200120127) <span class="tiles">15 tiles</span></div><div class="c5">(-0.0200120164, -0.0200120127) <span class="tiles">15 tiles</span></div></td></tr>
+</table>
+</div>
+</section>
+</main>
+</body>
+</html>
