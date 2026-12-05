@@ -49,7 +49,7 @@ inline bool past_limit(const typename Eng::Int& N, int q, long long limit) {
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> exp(dfloat<ndigits, es, Encoding, bt> x) {
 	using Dfloat = dfloat<ndigits, es, Encoding, bt>;
-	if (x.isnan()) return x;
+	if (x.isnan()) return dfloat_kernel::quiet_nan<Dfloat>();
 	if (x.isinf()) return x.isneg() ? Dfloat(0) : x;
 	if (x.iszero()) return Dfloat(1);
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(231, 100);
@@ -76,7 +76,7 @@ dfloat<ndigits, es, Encoding, bt> exp(dfloat<ndigits, es, Encoding, bt> x) {
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> exp2(dfloat<ndigits, es, Encoding, bt> x) {
 	using Dfloat = dfloat<ndigits, es, Encoding, bt>;
-	if (x.isnan()) return x;
+	if (x.isnan()) return dfloat_kernel::quiet_nan<Dfloat>();
 	if (x.isinf()) return x.isneg() ? Dfloat(0) : x;
 	if (x.iszero()) return Dfloat(1);
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(333, 100);
@@ -90,11 +90,13 @@ dfloat<ndigits, es, Encoding, bt> exp2(dfloat<ndigits, es, Encoding, bt> x) {
 		dfloat_kernel::strip(N, q);
 		if (dfloat_kernel::past_limit<Eng>(N, q, limit)) { overflow = true; res = dfloat_kernel::exp_out_of_range<Dfloat>(s); return true; }
 		if (q >= 0) {
-			// an integer j: 2^j, or 2^-j = 5^j 10^-j, is computed exactly when it has few enough
-			// digits to be representable or a rounding midpoint (a midpoint ends in 5)
+			// An integer j: 2^j and 2^-j = 5^j 10^-j are computed exactly, rounded once, when they
+			// can be representable or a rounding midpoint (a midpoint ends in 5).  2^j has ndigits
+			// digits at most for j < 3.33 ndigits, and 5^j has ndigits + 1 for j < 1.44 (ndigits + 1);
+			// 4 ndigits covers both, and an exact representable 2^j keeps exponent 0.
 			bool inexact{ false };
 			const long long j = static_cast<long long>(Eng::scale(N, q, inexact));
-			if (j <= 3 * static_cast<long long>(ndigits)) {
+			if (j <= 4 * static_cast<long long>(ndigits)) {
 				Int V(1);
 				if (s) { for (long long i = 0; i < j; ++i) V *= Int(5); }
 				else   { V <<= static_cast<int>(j); }
@@ -120,7 +122,7 @@ dfloat<ndigits, es, Encoding, bt> exp2(dfloat<ndigits, es, Encoding, bt> x) {
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> exp10(dfloat<ndigits, es, Encoding, bt> x) {
 	using Dfloat = dfloat<ndigits, es, Encoding, bt>;
-	if (x.isnan()) return x;
+	if (x.isnan()) return dfloat_kernel::quiet_nan<Dfloat>();
 	if (x.isinf()) return x.isneg() ? Dfloat(0) : x;
 	if (x.iszero()) return Dfloat(1);
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(1, 1);
@@ -162,7 +164,7 @@ dfloat<ndigits, es, Encoding, bt> exp10(dfloat<ndigits, es, Encoding, bt> x) {
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> expm1(dfloat<ndigits, es, Encoding, bt> x) {
 	using Dfloat = dfloat<ndigits, es, Encoding, bt>;
-	if (x.isnan()) return x;
+	if (x.isnan()) return dfloat_kernel::quiet_nan<Dfloat>();
 	if (x.isinf()) return x.isneg() ? Dfloat(-1) : x;
 	if (x.iszero()) return x;                                               // expm1(+-0) is +-0
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(231, 100);

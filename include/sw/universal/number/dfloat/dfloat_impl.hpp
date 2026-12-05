@@ -510,10 +510,11 @@ public:
 			--exp;
 		}
 		if (s) {
-			// Negative: next = closer to zero = decrement magnitude
+			// Negative: next = closer to zero = decrement magnitude; -minpos steps to -0
 			sig -= significand_t(1);
-			if (sig.iszero()) { setzero(); return *this; }
-			if (sig < lo_bound) {
+			if (sig.iszero()) { setzero(); setsign(true); return *this; }
+			// below lo_bound borrow a decade, except at emin, where the subnormal coefficient stays
+			if (sig < lo_bound && exp > emin) {
 				sig = hi_bound - significand_t(1);
 				--exp;
 				if (exp < emin) { setzero(); return *this; }
@@ -559,7 +560,8 @@ public:
 			// Positive: previous = decrement significand
 			sig -= significand_t(1);
 			if (sig.iszero()) { setzero(); return *this; }
-			if (sig < lo_bound) {
+			// below lo_bound borrow a decade, except at emin, where the subnormal coefficient stays
+			if (sig < lo_bound && exp > emin) {
 				sig = hi_bound - significand_t(1);
 				--exp;
 				if (exp < emin) { setzero(); return *this; }

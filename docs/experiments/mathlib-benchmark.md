@@ -207,9 +207,11 @@ What the measurements show:
 - **The platform's `long double` `expl`/`logl` are correctly rounded 89-91% of the time**, and
   glibc 2.43's `logf` 99%. Its hardest cases sit a fraction of an ulp past a rounding midpoint.
 
-- **The decimal formats are correctly rounded throughout** since #2166, in BID and DPD alike.
-  Their `exp` and `log` are decimal-native: integer arithmetic on a decimal fixed point, rounded
-  once, at 2e5 (decimal32) to 5e4 (decimal128) evaluations per second.
+- **Every decimal result passes the correct-rounding check** since #2166, in BID and DPD alike.
+  Their `exp` and `log` are decimal-native: integer arithmetic on a decimal fixed point with a
+  counted error bound, rounded once after a Ziv test, at 2e5 (decimal32) to 5e4 (decimal128)
+  evaluations per second. The check covers the benchmark's inputs; the regression test
+  `static/float/dfloat/math/exp_log.cpp` checks a further table against mpmath.
 
 The benchmark found three defects, each filed:
 - **#2166: dfloat's math library went through double** (fixed). decimal128's `exp` kept 16 of

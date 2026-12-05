@@ -16,11 +16,11 @@ namespace sw { namespace universal {
 
 namespace dfloat_kernel {
 
-// The special values of log, log2 and log10: NaN for NaN and for x < 0 (EDOM), -inf for +-0 (a
+// The special values of log, log2 and log10: a quiet NaN for a NaN and for x < 0 (EDOM), -inf for +-0 (a
 // pole, ERANGE), +inf for +inf.  Returns true when x is one of them.
 template<typename Dfloat>
 inline bool log_special(const Dfloat& x, Dfloat& r) {
-	if (x.isnan()) { r = x; return true; }
+	if (x.isnan()) { r = quiet_nan<Dfloat>(); return true; }
 	if (x.iszero()) { errno = ERANGE; r = Dfloat(SpecificValue::infneg); return true; }
 	if (x.isneg()) { errno = EDOM; r.setnan(NAN_TYPE_QUIET); return true; }
 	if (x.isinf()) { r = x; return true; }
@@ -152,7 +152,7 @@ dfloat<ndigits, es, Encoding, bt> log10(dfloat<ndigits, es, Encoding, bt> x) {
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> log1p(dfloat<ndigits, es, Encoding, bt> x) {
 	using Dfloat = dfloat<ndigits, es, Encoding, bt>;
-	if (x.isnan()) return x;
+	if (x.isnan()) return dfloat_kernel::quiet_nan<Dfloat>();
 	if (x.iszero()) return x;                                              // log1p(+-0) is +-0
 	const Dfloat minus_one(-1);
 	if (x == minus_one) { errno = ERANGE; return Dfloat(SpecificValue::infneg); }

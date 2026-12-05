@@ -85,6 +85,30 @@ int VerifyIntegralWide(bool reportTestCases) {
 	return fails;
 }
 
+// stepping toward zero through the subnormals: below the smallest normal the coefficient keeps
+// its digits at emin instead of borrowing a decade (2e-101 stepped to 0), and the last step
+// keeps the sign (-1e-101 stepped to +0)
+int VerifySubnormalSteps(bool reportTestCases) {
+	int fails = 0;
+	auto check = [&](const decimal32& r, const char* expected, const char* what) {
+		const decimal32 e(expected);
+		if (r.isnan() || !(r == e) || r.sign() != e.sign()) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: decimal32 " << what << " = " << r << ", expected " << expected << '\n';
+		}
+	};
+	const decimal32 zero(0);
+	check(nextafter(decimal32("2e-101"), zero), "1e-101", "nextafter(2e-101, 0)");
+	check(nextafter(decimal32("-2e-101"), zero), "-1e-101", "nextafter(-2e-101, 0)");
+	check(nextafter(decimal32("1e-95"), zero), "9.99999e-96", "nextafter(1e-95, 0)");
+	check(nextafter(decimal32("-1e-95"), zero), "-9.99999e-96", "nextafter(-1e-95, 0)");
+	check(nextafter(decimal32("1e-94"), zero), "9.999999e-95", "nextafter(1e-94, 0)");
+	check(nextafter(decimal32("-1e-94"), zero), "-9.999999e-95", "nextafter(-1e-94, 0)");
+	check(nextafter(decimal32("1e-101"), zero), "0", "nextafter(1e-101, 0)");
+	check(nextafter(decimal32("-1e-101"), zero), "-0", "nextafter(-1e-101, 0)");
+	return fails;
+}
+
 int VerifyClassify(bool reportTestCases) {
 	int fails = 0;
 	auto check = [&](int got, int expected, const char* what) {
@@ -146,6 +170,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegral<decimal128>(reportTestCases), "decimal128", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegral<decimal64_dpd>(reportTestCases), "decimal64 DPD", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegralWide(reportTestCases), "decimal128 wide", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySubnormalSteps(reportTestCases), "subnormal steps", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyClassify(reportTestCases), "fpclassify", test_tag);
 #endif
 

@@ -265,6 +265,41 @@ int VerifyExactCases(bool reportTestCases) {
 	same(exp2(Dfloat(-3)), Dfloat("0.125"), "exp2(-3)");
 	same(log2(Dfloat(1024)), Dfloat(10), "log2(1024)");
 	same(log2(Dfloat("0.125")), Dfloat(-3), "log2(0.125)");
+	// every 2^j with ndigits digits or fewer is exact and keeps exponent 0 (2^49 in decimal64 was
+	// 5629499534213120e-1, the right value with exponent -1)
+	{
+		Dfloat p(1);
+		const Dfloat limit = exp10(Dfloat(static_cast<int>(Dfloat::ndigits)));
+		for (int j = 1; p * Dfloat(2) < limit; ++j) {
+			p *= Dfloat(2);
+			const Dfloat r = exp2(Dfloat(j));
+			bool s{ false };
+			int q{ 1 };
+			typename Dfloat::significand_t sig;
+			r.unpack(s, q, sig);
+			if (!(r == p) || q != 0) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: " << type_tag(r) << " exp2(" << j << ") = " << r << " at exponent " << q << ", expected " << p << " at exponent 0\n";
+				break;
+			}
+		}
+	}
+	return fails;
+}
+
+// a dfloat wider than the stored constants (195 digits or more) still compiles and evaluates, at
+// max_precision: about 200 correct digits
+int VerifyWideFallback(bool reportTestCases) {
+	using Wide = dfloat<200, 12, DecimalEncoding::BID, std::uint32_t>;
+	int fails = 0;
+	const Wide e = exp(Wide(1));
+	const Wide l = log(e);
+	const Wide one(1), tol("1e-190");
+	const Wide d = (l > one) ? l - one : one - l;
+	if (!(d < tol) || !(log10(Wide(1000)) == Wide(3))) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: dfloat<200> log(exp(1)) - 1 = " << d << '\n';
+	}
 	return fails;
 }
 
@@ -277,6 +312,10 @@ int VerifySpecialValues(bool reportTestCases) {
 	const Dfloat inf(SpecificValue::infpos), ninf(SpecificValue::infneg), nan(SpecificValue::qnan);
 	const Dfloat zero(0), nzero(-zero);
 	check(exp(nan).isnan() && log(nan).isnan() && expm1(nan).isnan() && log1p(nan).isnan(), "f(NaN) is not NaN");
+	// a signaling NaN argument gives a quiet NaN, as the double shims did
+	const Dfloat snan(SpecificValue::snan);
+	check(exp(snan).isnan(NAN_TYPE_QUIET) && exp2(snan).isnan(NAN_TYPE_QUIET) && exp10(snan).isnan(NAN_TYPE_QUIET) && expm1(snan).isnan(NAN_TYPE_QUIET), "exp family of sNaN is not a quiet NaN");
+	check(log(snan).isnan(NAN_TYPE_QUIET) && log2(snan).isnan(NAN_TYPE_QUIET) && log10(snan).isnan(NAN_TYPE_QUIET) && log1p(snan).isnan(NAN_TYPE_QUIET), "log family of sNaN is not a quiet NaN");
 	check(exp(inf).isinf() && !exp(inf).isneg(), "exp(inf) is not inf");
 	check(exp(ninf).iszero(), "exp(-inf) is not 0");
 	check(exp2(ninf).iszero() && exp10(ninf).iszero(), "exp2/exp10(-inf) is not 0");
@@ -355,6 +394,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal32>(reportTestCases), "decimal32 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal64>(reportTestCases), "decimal64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal128>(reportTestCases), "decimal128 special values", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideFallback(reportTestCases), "dfloat<200> fallback", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

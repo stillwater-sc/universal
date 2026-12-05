@@ -19,7 +19,7 @@
 // inside (V - err, V + err).  Rounding is monotone, so when V - err and V + err round to the same
 // dfloat, so does the exact result.  The first try uses P = ndigits + 16; the rare argument whose
 // result lies too close to a rounding midpoint is evaluated again with P = 2 ndigits + 40, which
-// is then rounded as it is.  Exact results (exp(0), log(1), log10(10^k), exp10(k), exp2(k),
+// is then rounded as it is (P is capped at max_precision; see ziv below).  Exact results (exp(0), log(1), log10(10^k), exp10(k), exp2(k),
 // log2(2^k)) are produced exactly and never reach the check, since an exact midpoint would never
 // be decided.
 //
@@ -347,6 +347,14 @@ inline Dfloat round_to(bool neg, int e, Int V) {
 	return r;
 }
 
+// the result for a NaN argument: a quiet NaN, also for a signaling one
+template<typename Dfloat>
+inline Dfloat quiet_nan() {
+	Dfloat r;
+	r.setnan(NAN_TYPE_QUIET);
+	return r;
+}
+
 // the significand of a dfloat as an engine integer, with its sign and exponent
 template<typename Eng, typename Dfloat>
 inline typename Eng::Int significand_of(const Dfloat& x, bool& s, int& q) {
@@ -367,16 +375,24 @@ inline bool decide(Dfloat& r, bool neg, int e, const Int& V, const Int& err, boo
 	return true;
 }
 
-// evaluate at P = ndigits + 16, and again at the wider precision when that is not decided
+// Evaluate at P = ndigits + 16, and again at the wider precision when that is not decided.  The
+// second evaluation is rounded as it is, without a test: with ndigits + 24 or more guard digits,
+// a result that is still undecided would have to lie within 10^-(2 ndigits + 30) of a midpoint.
+// A dfloat wider than max_precision - 16 digits (195 or more) is evaluated once at max_precision
+// and rounded as it is: about 200 correct digits, not correct rounding.
 template<typename Dfloat, typename Kernel>
 inline Dfloat ziv(const Kernel& kernel) {
 	constexpr unsigned n = Dfloat::ndigits;
-	static_assert(n + 16 <= max_precision, "dfloat_kernel: ndigits too large for the stored constants");
-	constexpr unsigned P1 = n + 16;
-	constexpr unsigned P2 = (2 * n + 40 < max_precision) ? 2 * n + 40 : max_precision;
 	Dfloat r;
-	if (kernel.template operator()<P1>(r, false)) return r;
-	kernel.template operator()<P2>(r, true);
+	if constexpr (n + 16 > max_precision) {
+		kernel.template operator()<max_precision>(r, true);
+	}
+	else {
+		constexpr unsigned P1 = n + 16;
+		constexpr unsigned P2 = (2 * n + 40 < max_precision) ? 2 * n + 40 : max_precision;
+		if (kernel.template operator()<P1>(r, false)) return r;
+		kernel.template operator()<P2>(r, true);
+	}
 	return r;
 }
 

@@ -19,6 +19,7 @@ dfloat<ndigits, es, Encoding, bt> nextafter(dfloat<ndigits, es, Encoding, bt> x,
 	if (x == target) return target;
 	// from an infinity toward any other value: the finite extreme of the same sign
 	if (x.isinf()) return x.isneg() ? dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxneg) : dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxpos);
+	// stepping to zero keeps the sign of x: nextafter(-minpos, 0) is -0 (operator++ gives -0 there)
 	return (x < target) ? ++x : --x;
 }
 
