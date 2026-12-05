@@ -8,6 +8,7 @@
 //
 // Every member comes from the extreme encodings, none from a value-domain formula; see the
 // numeric_limits table of docs/level-index-design.md.
+#include <math/constexpr_math.hpp>                  // exp, for max_exponent from maxpos (#2152)
 #include <universal/utility/decimal_digits.hpp>
 
 namespace std {
@@ -44,9 +45,18 @@ public:
 	// min() = 2^(min_exponent - 1) = 2^-fbits
 	static constexpr int min_exponent   = 1 - static_cast<int>(LINDEX::fbits);
 	static constexpr int min_exponent10 = sw::universal::decimal_min_exponent10(min_exponent);
-	// the true value is about log2(phi(2^lbits)), far past any int: saturate
-	static constexpr int max_exponent   = std::numeric_limits<int>::max();
-	static constexpr int max_exponent10 = std::numeric_limits<int>::max();
+	// From maxpos (#2152): 2^(max_exponent - 1) <= maxpos < 2^max_exponent and 10^max_exponent10 <=
+	// maxpos. maxpos = phi(2^lbits - 2^-fbits), whose index is f = 1 - 2^-fbits: e^f for lbits = 1 and
+	// e^(e^(e^f)) for lbits = 2 (lindex<4,2>: 181.3; lindex<16,2>: 3795151). From lbits = 3, log2(maxpos)
+	// is far past any int, which saturates. They were INT_MAX for every layout.
+	static constexpr double top_index = 1.0 - 1.0 / static_cast<double>(1ull << LINDEX::fbits);
+	static constexpr double log_maxpos() {   // ln(maxpos), for lbits 1 and 2
+		if constexpr (LINDEX::lbits == 1) return top_index;
+		else return sw::math::constexpr_math::exp(sw::math::constexpr_math::exp(top_index));
+	}
+	static constexpr int floor_int(double x) { const int i = static_cast<int>(x); return (static_cast<double>(i) > x) ? i - 1 : i; }
+	static constexpr int max_exponent   = (LINDEX::lbits <= 2) ? floor_int(log_maxpos() / 0.6931471805599453) + 1 : std::numeric_limits<int>::max();
+	static constexpr int max_exponent10 = (LINDEX::lbits <= 2) ? floor_int(log_maxpos() / 2.302585092994046) : std::numeric_limits<int>::max();
 	static constexpr bool has_infinity      = false;
 	static constexpr bool has_quiet_NaN     = true;   // NaR
 	static constexpr bool has_signaling_NaN = false;

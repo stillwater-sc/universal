@@ -1094,9 +1094,15 @@ inline bool operator< (const rational<nnbits,nBase,nbt>& lhs, const rational<nnb
 template<unsigned nnbits, typename nBase, typename nbt>
 inline bool operator> (const rational<nnbits,nBase,nbt>& lhs, const rational<nnbits,nBase,nbt>& rhs) { return  operator< (rhs, lhs); }
 template<unsigned nnbits, typename nBase, typename nbt>
-inline bool operator<=(const rational<nnbits,nBase,nbt>& lhs, const rational<nnbits,nBase,nbt>& rhs) { return operator< (lhs, rhs) || operator==(lhs, rhs); }
+inline bool operator<=(const rational<nnbits,nBase,nbt>& lhs, const rational<nnbits,nBase,nbt>& rhs) {
+	if (lhs.isnan() || rhs.isnan()) return false;
+	return rational_exact::compare(lhs, rhs) <= 0;   // one cross-multiplication, not two (#2152)
+}
 template<unsigned nnbits, typename nBase, typename nbt>
-inline bool operator>=(const rational<nnbits,nBase,nbt>& lhs, const rational<nnbits,nBase,nbt>& rhs) { return operator> (lhs, rhs) || operator==(lhs, rhs); }
+inline bool operator>=(const rational<nnbits,nBase,nbt>& lhs, const rational<nnbits,nBase,nbt>& rhs) {
+	if (lhs.isnan() || rhs.isnan()) return false;
+	return rational_exact::compare(lhs, rhs) >= 0;
+}
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///  binary arithmetic operators

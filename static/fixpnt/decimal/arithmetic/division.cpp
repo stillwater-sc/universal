@@ -102,6 +102,13 @@ try {
 			}
 		}
 	}
+	// with the throw on, x / 0 throws dfixpnt_divide_by_zero, in both modes (#2152)
+	{
+		bool thrownSat = false, thrownMod = false;
+		try { dfixpnt<4, 2, DecimalEncoding::BCD, false> a(1.5), z(0); a /= z; } catch (const dfixpnt_divide_by_zero&) { thrownSat = true; }
+		try { dfixpnt<4, 2, DecimalEncoding::BCD, true>  a(1.5), z(0); a /= z; } catch (const dfixpnt_divide_by_zero&) { thrownMod = true; }
+		if (!thrownSat || !thrownMod) nrOfFailedTestCases += ReportTestResult(1, "x / 0 throws dfixpnt_divide_by_zero", test_tag);
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

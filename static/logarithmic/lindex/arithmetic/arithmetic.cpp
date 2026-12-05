@@ -125,9 +125,9 @@ int VerifySampled(const lv::ArithmeticVector (&vectors)[N], bool reportTestCases
 
 // identities that hold exactly on encodings: x - x = 0, x / x = 1, x * 1 = x / 1 = x,
 // x + 0 = x, commutativity, and the sign symmetries of round-to-nearest-even
-template<unsigned nbits, unsigned lbits>
+template<unsigned nbits, unsigned lbits, typename bt = std::uint8_t>
 int VerifyIdentities(unsigned nrSamples, bool reportTestCases) {
-	using L = lindex<nbits, lbits>;
+	using L = lindex<nbits, lbits, bt>;
 	constexpr std::uint64_t mask = (nbits == 64) ? ~0ull : ((1ull << nbits) - 1ull);
 	std::mt19937_64 rng(16950);
 	L one(1.0), zero(0);
@@ -149,6 +149,54 @@ int VerifyIdentities(unsigned nrSamples, bool reportTestCases) {
 		check(x + y == y + x && x * y == y * x, "commutative", x, y);
 		check(-(x + y) == (-x) + (-y) && x - y == -(y - x), "sign symmetry of +", x, y);
 		check((-(x * y) == (-x) * y && -(x / y) == x / (-y)) || y.iszero(), "sign symmetry of * /", x, y);
+	}
+	return fails;
+}
+
+// + - * / against qd_cascade in the value domain (#2152): the operands are random encodings up to
+// level 3 (values below phi(4) = 3814279.1, products inside qd_cascade's range), their values are
+// phi in qd_cascade, the operation runs there, and the result is converted once. Guards for lbits 1
+// (fbits 62 at lindex<64,1>, the widest grid fixed_multiply and fixed_divide handle) and lbits 4.
+template<unsigned nbits, unsigned lbits, typename bt = std::uint8_t>
+int VerifyAgainstQd(unsigned nrSamples, bool reportTestCases) {
+	using L = lindex<nbits, lbits, bt>;
+	constexpr unsigned fbits = L::fbits;
+	constexpr std::uint64_t levels = (lbits >= 2) ? 4u : 2u;   // lbits 1 has levels 0 and 1
+	std::mt19937_64 rng(2152u + nbits + lbits);
+	int fails = 0;
+	auto valueOf = [](std::uint64_t mag) {
+		const int l = static_cast<int>(mag >> fbits);
+		return level_index::phi(level_index::point<qd_cascade>{ l, L::template index_in<qd_cascade>(mag) });
+	};
+	for (unsigned k = 0; k < nrSamples; ++k) {
+		const std::uint64_t ma = rng() % (levels << fbits), mb = rng() % (levels << fbits);
+		if (ma == 0 || mb == 0) continue;
+		L a, b;
+		a.setbits(ma);
+		b.setbits(mb);
+		const qd_cascade x = valueOf(ma), y = valueOf(mb);
+		const char ops[4] = { '+', '-', '*', '/' };
+		for (char op : ops) {
+			L c;
+			qd_cascade r;
+			switch (op) {
+			case '+': c = a + b; r = x + y; break;
+			case '-': c = a - b; r = x - y; break;
+			case '*': c = a * b; r = x * y; break;
+			default:  c = a / b; r = x / y; break;
+			}
+			L ref;
+			if (r.iszero()) ref.setzero();
+			else {
+				const bool negative = r < qd_cascade(0.0);
+				const qd_cascade m = negative ? -r : r;
+				ref = L::from_value(dd_cascade(m[0], m[1]), negative);
+			}
+			if (c.raw_bits() != ref.raw_bits()) {
+				++fails;
+				if (reportTestCases && fails < 10) std::cerr << "FAIL: " << type_tag(a) << ' ' << to_hex(a) << ' ' << op << ' ' << to_hex(b) << " = " << to_hex(c) << ", expected " << to_hex(ref) << '\n';
+			}
+		}
 	}
 	return fails;
 }
@@ -222,6 +270,15 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases(reportTestCases), "lindex<16,3>", "special cases");
 	nrOfFailedTestCases += ReportTestResult((VerifyIdentities<16, 3>(2000, reportTestCases)), "lindex<16,3>", "identities");
 	nrOfFailedTestCases += ReportTestResult((VerifyIdentities<64, 3>(200, reportTestCases)), "lindex<64,3>", "identities");
+	// lbits 4 (levels 8-15 and their saturation), fbits 62 (lindex<64,1>), and blocks wider than a byte (#2152)
+	nrOfFailedTestCases += ReportTestResult((VerifyIdentities<64, 4, std::uint32_t>(300, reportTestCases)), "lindex<64,4,uint32_t>", "identities");
+	nrOfFailedTestCases += ReportTestResult((VerifyIdentities<24, 4, std::uint16_t>(2000, reportTestCases)), "lindex<24,4,uint16_t>", "identities");
+	nrOfFailedTestCases += ReportTestResult((VerifyIdentities<64, 1, std::uint64_t>(300, reportTestCases)), "lindex<64,1,uint64_t>", "identities");
+	nrOfFailedTestCases += ReportTestResult((VerifyAgainstQd<64, 1, std::uint64_t>(300, reportTestCases)), "lindex<64,1,uint64_t>", "+ - * / against qd_cascade");
+	nrOfFailedTestCases += ReportTestResult((VerifyAgainstQd<32, 1, std::uint32_t>(500, reportTestCases)), "lindex<32,1,uint32_t>", "+ - * / against qd_cascade");
+	nrOfFailedTestCases += ReportTestResult((VerifyAgainstQd<40, 4, std::uint16_t>(300, reportTestCases)), "lindex<40,4,uint16_t>", "+ - * / against qd_cascade");
+	nrOfFailedTestCases += ReportTestResult((VerifyAgainstQd<24, 4>(1000, reportTestCases)), "lindex<24,4>", "+ - * / against qd_cascade");
+	nrOfFailedTestCases += ReportTestResult((VerifyAgainstQd<64, 4, std::uint64_t>(300, reportTestCases)), "lindex<64,4,uint64_t>", "+ - * / against qd_cascade");
 #endif
 
 #if REGRESSION_LEVEL_2

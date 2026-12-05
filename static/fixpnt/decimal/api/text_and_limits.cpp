@@ -59,6 +59,29 @@ int VerifyLimits(const char* label) {
 	return CheckLimits<D>(label);
 }
 
+// excess fraction digits round half away from zero, as the conversion from a double and * and / do
+// (USER decision on #2152): assign("0.999") on dfixpnt<4,2> was 0.99 while dfixpnt(0.999) was 1.00
+template<typename D>
+int VerifyTextRounding() {
+	int fails = 0;
+	D v;
+	v.assign("0.999");
+	fails += CheckTrue(v.to_string() == "1.00" && v == D(0.999), "assign(\"0.999\") rounds to 1.00, as D(0.999)");
+	v.assign("0.994");
+	fails += CheckTrue(v.to_string() == "0.99", "assign(\"0.994\") rounds down to 0.99");
+	v.assign("0.995");
+	fails += CheckTrue(v.to_string() == "1.00", "assign(\"0.995\") rounds half away from zero to 1.00");
+	v.assign("-0.995");
+	fails += CheckTrue(v.to_string() == "-1.00", "assign(\"-0.995\") rounds half away from zero to -1.00");
+	v.assign("1.2349");
+	fails += CheckTrue(v.to_string() == "1.23", "assign(\"1.2349\"): only the first dropped digit decides");
+	// the carry past the integer digits: Saturate clamps to 99.99, Modulo drops it to 0.00
+	v.assign("99.996");
+	if constexpr (D::arithmetic) fails += CheckTrue(v.to_string() == "0.00", "Modulo assign(\"99.996\") wraps to 0.00");
+	else fails += CheckTrue(v.to_string() == "99.99", "Saturate assign(\"99.996\") clamps to 99.99");
+	return fails;
+}
+
 // assign() and operator>> took any character as a digit: assign("abc") was 123.00
 template<typename D>
 int VerifyText() {
@@ -157,6 +180,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLimits<dfixpnt<9, 3, DecimalEncoding::DPD>>("dfixpnt<9,3,DPD>"), test_tag, "numeric_limits, DPD");
 	nrOfFailedTestCases += ReportTestResult(VerifyText<dfixpnt<6, 2, DecimalEncoding::BCD>>(), test_tag, "assign, parse, operator>>, BCD");
 	nrOfFailedTestCases += ReportTestResult(VerifyText<dfixpnt<6, 2, DecimalEncoding::DPD>>(), test_tag, "assign, parse, operator>>, DPD");
+	nrOfFailedTestCases += ReportTestResult(VerifyTextRounding<dfixpnt<4, 2, DecimalEncoding::BCD, false>>(), test_tag, "excess fraction digits round, Saturate");
+	nrOfFailedTestCases += ReportTestResult(VerifyTextRounding<dfixpnt<4, 2, DecimalEncoding::DPD, true>>(), test_tag, "excess fraction digits round, Modulo");
 	nrOfFailedTestCases += ReportTestResult(VerifyText<dfixpnt<6, 2, DecimalEncoding::BCD, Saturate>>(), test_tag, "assign, parse, operator>>, BCD Saturate");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroSign<dfixpnt<4, 2, DecimalEncoding::BCD>>(), test_tag, "ceil and floor zero sign");
 #endif
