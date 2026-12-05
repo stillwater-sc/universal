@@ -8,7 +8,6 @@
 #include <array>
 #include <string>       // std::string: assign() and to_string() stay in the core
 #include <cstdint>
-#include <cstdio>       // fprintf(stderr, ...) for the division-by-zero diagnostic (#1334)
 #include <cmath>
 #include <cassert>
 #include <limits>
@@ -350,8 +349,14 @@ public:
 #if DFIXPNT_THROW_ARITHMETIC_EXCEPTION
 			throw dfixpnt_divide_by_zero();
 #else
-			if (!std::is_constant_evaluated()) {
-				std::fprintf(stderr, "dfixpnt: division by zero\n");
+			// the fixpnt rule (#1894, #2152): Saturate gives maxpos or maxneg by the dividend's sign,
+			// Modulo gives 0, and nothing is printed. It returned the dividend unchanged and wrote a
+			// line to stderr.
+			if constexpr (arithmetic) {
+				setzero();
+			}
+			else {
+				if (_sign) maxneg(); else maxpos();
 			}
 			return *this;
 #endif
@@ -546,6 +551,18 @@ public:
 		for (unsigned i = 0; i < radix && i < frac_part.size(); ++i) {
 			unsigned digit_val = static_cast<unsigned>(frac_part[i] - '0');
 			_block.setdigit(radix - 1 - i, digit_val);
+		}
+		// excess fraction digits round half away from zero, as the conversion from a double and * and
+		// / do (USER decision on #2152): the first dropped digit decides. Text truncated, so
+		// assign("0.999") on dfixpnt<4,2> was 0.99 while dfixpnt(0.999) was 1.00. The carry can pass
+		// the integer digits: Saturate clamps, Modulo drops it.
+		if (frac_part.size() > radix && frac_part[radix] >= '5') {
+			blockdecimal<ndigits + 1, DecimalEncoding::BCD, bt> m;
+			m.clear();
+			for (unsigned i = 0; i < ndigits; ++i) m.setdigit(i, _block.digit(i));
+			increment(m);
+			const bool negative = _sign;
+			set_magnitude(m, negative);
 		}
 
 		if (_block.iszero()) _sign = false;

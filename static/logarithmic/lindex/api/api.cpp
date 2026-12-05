@@ -9,6 +9,7 @@
 // fields of an encoding and the text layer.  Conversion against the oracle is in
 // conversion/conversion.cpp, ordering in logic/logic.cpp.
 #include <universal/utility/directives.hpp>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <sstream>
@@ -79,7 +80,15 @@ int VerifyNumericLimits(bool reportTestCases) {
 		fails += check(double(limits::epsilon()) == std::ldexp(1.0, 1 - limits::digits), tag + " epsilon value", reportTestCases);
 		fails += check(double(limits::min()) == std::ldexp(1.0, limits::min_exponent - 1), tag + " min_exponent", reportTestCases);
 	}
-	fails += check(limits::max_exponent == std::numeric_limits<int>::max(), tag + " max_exponent saturates", reportTestCases);
+	if constexpr (lbits >= 3) {
+		fails += check(limits::max_exponent == std::numeric_limits<int>::max(), tag + " max_exponent saturates", reportTestCases);
+	}
+	else {
+		// from maxpos (#2152): 2^(max_exponent - 1) <= maxpos < 2^max_exponent, 10^max_exponent10 <= maxpos < 10 times that
+		const double mp = double(limits::max());
+		fails += check(std::ldexp(1.0, limits::max_exponent - 1) <= mp && mp < std::ldexp(1.0, limits::max_exponent), tag + " max_exponent from maxpos", reportTestCases);
+		fails += check(std::pow(10.0, limits::max_exponent10) <= mp && mp < std::pow(10.0, limits::max_exponent10 + 1), tag + " max_exponent10 from maxpos", reportTestCases);
+	}
 	fails += check(!limits::has_infinity && limits::has_quiet_NaN && !limits::has_signaling_NaN, tag + " nan/inf", reportTestCases);
 	fails += check(limits::quiet_NaN().isnar() && limits::infinity().isnar(), tag + " NaR", reportTestCases);
 	fails += check(limits::has_denorm == std::denorm_absent && !limits::is_iec559 && limits::is_bounded && !limits::is_modulo, tag + " properties", reportTestCases);
@@ -193,6 +202,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 3, std::uint8_t>(reportTestCases), "lindex<16,3>", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<32, 3, std::uint32_t>(reportTestCases), "lindex<32,3>", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<64, 3, std::uint64_t>(reportTestCases), "lindex<64,3>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 1, std::uint16_t>(reportTestCases), "lindex<16,1>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 2, std::uint16_t>(reportTestCases), "lindex<16,2>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<16, 4, std::uint16_t>(reportTestCases), "lindex<16,4>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<3, 1, std::uint8_t>(reportTestCases), "lindex< 3,1>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<4, 2, std::uint8_t>(reportTestCases), "lindex< 4,2>", "numeric_limits");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyText(reportTestCases), "lindex<16,3>", "text");
 	nrOfFailedTestCases += ReportTestResult(VerifyFields(reportTestCases), "lindex<32,3>", "fields");

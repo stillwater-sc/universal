@@ -126,6 +126,80 @@ int VerifyBinaryExhaustive(bool reportTestCases) {
 	return VerifyAgainstReference<R>(pairs, values, Frac{ -16, 1 }, Frac{ 15, 1 }, reportTestCases);
 }
 
+// multi-limb rationals (#2152): arithmetic was covered only for rational<5,base2> and 1-2 digit types.
+// Fractions with 15-bit fields keep every exact result inside a long long and inside the type, so each
+// result must be the reduced exact fraction.
+template<typename R>
+int VerifyMultiLimbExact(int trials, bool reportTestCases) {
+	int fails = 0;
+	std::mt19937_64 rng(2152u + R::nbits);
+	for (int t = 0; t < trials; ++t) {
+		const long long an = static_cast<long long>(rng() % 65535) - 32767, ad = 1 + static_cast<long long>(rng() % 32767);
+		const long long bn = static_cast<long long>(rng() % 65535) - 32767, bd = 1 + static_cast<long long>(rng() % 32767);
+		R a, b;
+		a.set(an, ad);
+		b.set(bn, bd);
+		const Frac x = reduce(an, ad), y = reduce(bn, bd);
+		const Frac sum = reduce(x.n * y.d + y.n * x.d, x.d * y.d), dif = reduce(x.n * y.d - y.n * x.d, x.d * y.d), pro = reduce(x.n * y.n, x.d * y.d);
+		auto same = [](const R& r, const Frac& f) { const Frac v = value(r); return v.n == f.n && v.d == f.d; };
+		bool ok = same(a + b, sum) && same(a - b, dif) && same(a * b, pro);
+		if (y.n != 0) ok = ok && same(a / b, reduce(x.n * y.d, x.d * y.n));
+		if (!ok) {
+			++fails;
+			if (reportTestCases && fails < 8) std::cerr << "FAIL " << type_tag(a) << ' ' << an << '/' << ad << " op " << bn << '/' << bd << '\n';
+		}
+	}
+	return fails;
+}
+
+// the gcd on a wide operand, past 64 bits, takes Stein's binary algorithm (#2152: it was Euclid's with a
+// bit-serial %): gcd(3 2^70, 9 2^68) = 3 2^68, and operands inside 64 bits take native integers
+inline int VerifyWideGcd(bool reportTestCases) {
+	using Wide = blockbinary<136, std::uint32_t, BinaryNumberType::Signed>;
+	auto make = [](unsigned long long m, int shift) { Wide w; w.clear(); w.setbits(m); w <<= shift; return w; };
+	int fails = 0;
+	if (!(rational_exact::gcd(make(3, 70), make(9, 68)) == make(3, 68))) ++fails;
+	if (!(rational_exact::gcd(make(1ull << 40, 30), make(3, 0)) == make(1, 0))) ++fails;
+	if (!(rational_exact::gcd(make(12, 0), make(18, 0)) == make(6, 0))) ++fails;
+	if (!(rational_exact::gcd(make(0, 0), make(7, 100)) == make(7, 100))) ++fails;
+	if (reportTestCases && fails) std::cerr << "FAIL wide gcd\n";
+	return fails;
+}
+
+// the closest-rational rule on a tie: two representable values equally close to the exact result keep
+// the smaller denominator (best_rational). Every product of rational<5,base2> that lands on such a tie.
+inline int VerifyTieRule(bool reportTestCases) {
+	using R = rational<5, base2, std::uint8_t>;
+	const std::vector<Frac> values = representable<R>(-16, 15, 16);
+	int fails = 0, ties = 0;
+	for (long long an = -16; an <= 15; ++an) for (long long ad = 1; ad <= 15; ++ad)
+	for (long long bn = -16; bn <= 15; ++bn) for (long long bd = 1; bd <= 15; ++bd) {
+		const Frac exact = reduce(an * bn, ad * bd);
+		if (cmp(exact, Frac{ 15, 1 }) > 0 || cmp(exact, Frac{ -16, 1 }) < 0) continue;
+		// the closest values
+		const Frac* best = nullptr;
+		std::vector<Frac> nearest;
+		for (const Frac& v : values) {
+			if (best == nullptr || closer(exact, v, *best) < 0) { best = &v; nearest.assign(1, v); }
+			else if (closer(exact, v, *best) == 0) nearest.push_back(v);
+		}
+		if (nearest.size() < 2) continue;
+		++ties;
+		long long minD = nearest[0].d;
+		for (const Frac& v : nearest) if (v.d < minD) minD = v.d;
+		R a, b;
+		a.set(an, ad);
+		b.set(bn, bd);
+		const Frac got = value(a * b);
+		if (got.d != minD) {
+			++fails;
+			if (reportTestCases && fails < 5) std::cerr << "FAIL tie " << an << '/' << ad << " * " << bn << '/' << bd << " = " << got.n << '/' << got.d << '\n';
+		}
+	}
+	if (ties == 0) { ++fails; if (reportTestCases) std::cerr << "FAIL: no tie found, the test is vacuous\n"; }
+	return fails;
+}
+
 // random pairs of a digit-base rational whose fields reach +-bound
 template<typename R>
 int VerifyDigitRandom(long long bound, int trials, bool reportTestCases) {
@@ -272,6 +346,10 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecificValues<rational<3, base16, std::uint8_t>>(reportTestCases), "rational<3,base16>", "specific values");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyExactComparison(reportTestCases), "rational", "exact comparison");
+	nrOfFailedTestCases += ReportTestResult(VerifyMultiLimbExact<rational<32, base2, std::uint8_t>>(3000, reportTestCases), "rational<32,base2,uint8_t>", "multi-limb exact");
+	nrOfFailedTestCases += ReportTestResult(VerifyMultiLimbExact<rational<40, base2, std::uint16_t>>(3000, reportTestCases), "rational<40,base2,uint16_t>", "multi-limb exact");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideGcd(reportTestCases), "blockbinary<136>", "binary gcd");
+	nrOfFailedTestCases += ReportTestResult(VerifyTieRule(reportTestCases), "rational<5,base2>", "ties keep the smaller denominator");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyWideQuotientNotSaturated(reportTestCases), "rational<16,base2>", "no false saturation");
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<rational<8, base2, std::uint8_t>>(reportTestCases), "rational<8,base2>", "numeric_limits");
