@@ -44,6 +44,10 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	void register_hfloat();
 }}}
 
+// the build's flags, which CMake writes into a generated header; a direct compile reports "unknown"
+#if __has_include("mathlib_flags.hpp")
+#include "mathlib_flags.hpp"
+#endif
 #ifndef MATHLIB_BENCHMARK_FLAGS
 #define MATHLIB_BENCHMARK_FLAGS "unknown"
 #endif
