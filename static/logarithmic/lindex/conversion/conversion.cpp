@@ -195,9 +195,20 @@ int VerifyIntegerEdges(bool reportTestCases) {
 		--b1;
 		b2 = b1; --b2;
 		b3 = b2; --b3;
+		// the floor of the value in qd_cascade, its limbs summed modulo 2^64. (lindex<64,3>'s encodings are
+		// about 3500 apart here, the first at 2^64 - 3108, so no encoding below 2^64 has a dd_cascade floor
+		// led by exactly 2^64; the cast's handling of that limb is a guard)
+		auto limb = [](double d) -> unsigned long long {
+			if (d >= 18446744073709551616.0) return 0ull;
+			return (d >= 0.0) ? static_cast<unsigned long long>(d) : ~static_cast<unsigned long long>(-d) + 1ull;
+		};
 		for (const L& v : { b1, b2, b3 }) {
+			const std::uint64_t mag = v.magnitude_bits();
+			const qd_cascade value = level_index::phi(level_index::point<qd_cascade>{ static_cast<int>(mag >> L::fbits), L::template index_in<qd_cascade>(mag) });
+			const qd_cascade f = floor(value);
+			const unsigned long long expected = limb(f[0]) + limb(f[1]) + limb(f[2]) + limb(f[3]);
 			const unsigned long long u = static_cast<unsigned long long>(v);
-			check(v < top && u < std::numeric_limits<unsigned long long>::max() - 1u && u > 18446744073709551616.0 - 1.0e5, "an encoding just below 2^64 truncates to its floor");
+			check(v < top && u == expected, "an encoding just below 2^64 truncates to its exact floor");
 		}
 	}
 	return fails;
