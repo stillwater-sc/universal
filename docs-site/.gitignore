@@ -5,6 +5,7 @@ dist/
 # Static assets copied by sync-content.mjs
 public/img/
 public/presentations/
+public/demos/
 
 # Generated Doxygen C++ API reference (built in CI / by `npm run api`)
 public/api/

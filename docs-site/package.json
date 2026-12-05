@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "sync": "node sync-content.mjs",
-    "clean": "rm -rf src/content/docs/ dist/ public/img/ public/presentations/ public/api/ .astro/",
+    "clean": "rm -rf src/content/docs/ dist/ public/img/ public/presentations/ public/demos/ public/api/ .astro/",
     "api": "doxygen Doxyfile",
     "dev": "node sync-content.mjs && astro dev",
     "build": "node sync-content.mjs && astro build",

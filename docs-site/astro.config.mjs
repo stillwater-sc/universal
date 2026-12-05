@@ -156,6 +156,10 @@ export default defineConfig({
           items: [{ autogenerate: { directory: 'tutorials' } }],
         },
         {
+          label: 'Experiments',
+          items: [{ autogenerate: { directory: 'experiments' } }],
+        },
+        {
           label: 'Mixed Precision',
           items: [{ autogenerate: { directory: 'mixed-precision' } }],
         },

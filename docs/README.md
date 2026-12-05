@@ -17,6 +17,10 @@ exploring and comparing arithmetic across 42+ Universal number types:
 3. [posit refinement](posit-refinement-viz.md)
 4. [arbitrary precision type design](arbitrary-precision-design.md)
 
+## Experiments
+
+- [Tracing uncertainty through a computation: the quadratic formula](experiments/ubox-trace-quadratic.md) ([interactive trace](demos/ubox_trace.html))
+
 ## deep_learning
 
 Contains a spreadsheet that compares different 8-bit arithmetic types.
