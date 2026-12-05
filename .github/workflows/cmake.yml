@@ -231,7 +231,7 @@ jobs:
             artifact: linux-ppc64le-gcc
             cross: ppc64le
             toolchain: cmake/toolchains/ppc64le-linux-gnu.cmake
-            container: ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-3
+            container: ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-4
             cmake_flags: -DUNIVERSAL_BUILD_CI_LITE=ON
           # ARM64 on a NATIVE GitHub-hosted ARM64 runner (no QEMU). Compiling and
           # running the tests natively is both faster and higher fidelity than the

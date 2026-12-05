@@ -10,9 +10,10 @@
 #   docker build --target ppc64le -t universal-ci-cross:ppc64le docker/ci-cross
 #
 # The toolchain packages are the ones the jobs installed before, with apt's default
-# recommends. On Ubuntu 26.04 the QEMU emulators come from qemu-user: since QEMU 9.1 it
-# ships them statically linked as qemu-<arch> (no -static names), and qemu-user-static
-# is gone. The toolchain files in cmake/toolchains find either name.
+# recommends. The stages build on Ubuntu 26.04, except POWER (see its stage). On 26.04
+# the QEMU emulators come from qemu-user: since QEMU 9.1 it ships them statically
+# linked as qemu-<arch> (no -static names), and qemu-user-static is gone. The
+# toolchain files in cmake/toolchains find either name.
 
 # -- base: what every CI job step needs inside the container -----------------
 # git: actions/checkout makes a real clone (CMake embeds the commit hash)
@@ -20,6 +21,16 @@
 # zstd: the cache actions compress with it; without it they fall back to gzip and miss
 # gh: tools/scripts/ci-drop-ccache-generation.sh calls the GitHub API
 FROM ubuntu:26.04 AS base
+LABEL org.opencontainers.image.source="https://github.com/stillwater-sc/universal"
+LABEL org.opencontainers.image.description="Universal cross-compilation CI toolchains"
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get -o Acquire::Retries=5 update \
+ && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+        ca-certificates ccache cmake gh git make zstd \
+ && rm -rf /var/lib/apt/lists/*
+
+# -- base-24.04: the same packages on Ubuntu 24.04, for the POWER stage -------
+FROM ubuntu:24.04 AS base-24.04
 LABEL org.opencontainers.image.source="https://github.com/stillwater-sc/universal"
 LABEL org.opencontainers.image.description="Universal cross-compilation CI toolchains"
 ARG DEBIAN_FRONTEND=noninteractive
@@ -38,10 +49,15 @@ RUN apt-get -o Acquire::Retries=5 update \
 ENV QEMU_LD_PREFIX=/usr/riscv64-linux-gnu
 
 # -- POWER 64 LE: GCC cross + QEMU user mode ---------------------------------
-FROM base AS ppc64le
+# Stays on Ubuntu 24.04 (GCC 13, qemu-user-static 8.2). Ubuntu 26.04's
+# powerpc64le-linux-gnu GCC 15 makes long double IEEE binary128 instead of IBM
+# double-double, and ten CI_LITE tests fail with it (float subnormal and long double
+# limb paths). The same failures occur under QEMU 8.2 and 10.2, so they come from
+# the toolchain, not the emulator. Move this stage to base once they are fixed.
+FROM base-24.04 AS ppc64le
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get -o Acquire::Retries=5 update \
- && apt-get -o Acquire::Retries=5 install -y g++-powerpc64le-linux-gnu qemu-user \
+ && apt-get -o Acquire::Retries=5 install -y g++-powerpc64le-linux-gnu qemu-user-static \
  && rm -rf /var/lib/apt/lists/*
 ENV QEMU_LD_PREFIX=/usr/powerpc64le-linux-gnu
 
