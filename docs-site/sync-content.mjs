@@ -99,6 +99,9 @@ const FILE_MAP = {
   'tutorials/multi-component.md': 'tutorials/multi-component.md',
   'tutorials/ucalc-repl.md': 'tutorials/ucalc-repl.md',
 
+  // -- Experiments ------------------------------------------------
+  'experiments/ubox-trace-quadratic.md': 'experiments/ubox-trace-quadratic.md',
+
   // -- Mixed Precision --------------------------------------------
   'mixed-precision-methodology.md': 'mixed-precision/methodology.md',
   'mixed-precision-sdk.md': 'mixed-precision/sdk.md',
@@ -162,6 +165,7 @@ const SITE_FILES = {
   'getting-started/first-program.md': 'getting-started/first-program.md',
   'getting-started/installation.md': 'getting-started/installation.md',
   'tutorials/index.md':             'tutorials/index.md',
+  'experiments/index.md':           'experiments/index.md',
   'build/index.md':                 'build/index.md',
   'contributing/index.md':          'contributing/index.md',
   'design/index.md':                'design/index.md',

@@ -55,11 +55,11 @@ The expected outcomes were checked against exact arithmetic before the applicati
 
 The recorder and the page writer are `universal/utility/ubox_trace.hpp`. Any enclosure type with `lower<Real>()`, `upper<Real>()`, `lower_open()`, `upper_open()`, `isnan()` and `isexact()` can be recorded; `tile_interval<Tile>` and `valid` also report their width in tiles (`lo_key()`, `hi_key()`). `valid` is a pair of poxel tiles with the same outward rounding as `tile_interval<poxel>`, and the trace asserts that the two give the same box at every step (#1690).
 
-The documentation site publishes a generated copy of the page, `docs/demos/ubox_trace.html`, linked from the tutorial [A real with uncertainty](../../../docs/tutorials/a-real-with-uncertainty.md). Regenerate it from the repository root whenever this program or `ubox_trace.hpp` changes the trace, and commit the result:
+The experiment is written up, with its why, what, how and history, in [Tracing uncertainty through a computation](../../../docs/experiments/ubox-trace-quadratic.md). The documentation site publishes a generated copy of the page, `docs/demos/ubox_trace.html`, and the write-up shows two of its charts, `docs/img/experiments/ubox-trace-as-written.png` and `ubox-trace-rearranged.png`. Regenerate the page from the repository root whenever this program or `ubox_trace.hpp` changes the trace, then update the charts and the numbers in the write-up, and commit the result:
 
 ```bash
-cmake --build build --target ubox_trace
-./build/applications/precision/ubit/ubox_trace docs/demos/ubox_trace.html
+cmake --build build --target ubit_ubox_trace
+./build/applications/precision/ubit/ubit_ubox_trace docs/demos/ubox_trace.html
 ```
 
 The program checks its own assertions and prints `PASS`, and its output is the same with gcc and clang.
