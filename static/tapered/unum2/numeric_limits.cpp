@@ -7,12 +7,17 @@
 #include <universal/utility/directives.hpp>
 #include <cmath>
 #include <iostream>
+#include <iomanip>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <universal/number/unum2/unum2.hpp>
 #include <universal/verification/test_reporters.hpp>
 
 namespace sw { namespace universal {
+
+	template<typename L> struct lattice_values;
+	template<int... exacts> struct lattice_values<lattice<exacts...>> { static constexpr int values[] = { exacts... }; };
 
 	// every member of numeric_limits<unum2<L>> against the lattice's exacts: largest is e_k, gap the
 	// distance from 1 to e_2 (0 when 1 is the only exact)
@@ -47,6 +52,13 @@ namespace sw { namespace universal {
 		check(limits::has_infinity && limits::has_quiet_NaN && !limits::has_signaling_NaN && limits::has_denorm == std::denorm_absent, "special values");
 		check(limits::is_bounded && !limits::is_modulo && !limits::is_iec559 && !limits::traps, "properties");
 		check(limits::round_style == std::round_indeterminate, "round_style: a conversion encloses");
+		// max_digits10 significant digits tell every two adjacent exacts and their reciprocals apart
+		auto text = [](double v) { std::ostringstream os; os << std::setprecision(limits::max_digits10) << v; return os.str(); };
+		const int count = static_cast<int>(sizeof(lattice_values<L>::values) / sizeof(int));
+		for (int i = 1; i < count; ++i) {
+			const double a = lattice_values<L>::values[i - 1], b = lattice_values<L>::values[i];
+			check(text(a) != text(b) && text(1.0 / a) != text(1.0 / b), "max_digits10 separates adjacent exacts");
+		}
 		return fails;
 	}
 
@@ -90,6 +102,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<lattice<1>>(1, 0, 0, reportTestCases), "unum2<lattice<1>>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<lattice<1, 3>>(3, 2, 0, reportTestCases), "unum2<lattice<1,3>>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<lattice<1, 2, 4, 8>>(8, 1, 1, reportTestCases), "unum2<lattice<1,2,4,8>>", test_tag);
+	// a nonuniform lattice: 100 and 101 need three significant digits, which the gap above 1 does not show
+	nrOfFailedTestCases += ReportTestResult(VerifyNumericLimits<lattice<1, 2, 100, 101>>(101, 1, 1, reportTestCases), "unum2<lattice<1,2,100,101>>", test_tag);
 	static_assert(std::numeric_limits<unum2<linear_8bit>>::max_exponent == 6, "32 < 2^6");
 	static_assert(std::numeric_limits<unum2<linear_8bit>>::min_exponent == -4, "2^-5 = 1/32");
 #endif

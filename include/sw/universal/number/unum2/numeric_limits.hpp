@@ -21,6 +21,8 @@
 //   quiet_NaN()        the empty SORN: no value at all, as for sorn
 //   digits             the largest d with w <= 2^(1-d), so a d-digit binary format is no finer at 1; the
 //                      exacts are integers, so w >= 1 and digits is 1, or 0 for lattice<1>
+//   max_digits10       floor(log10(e_k)) + 2: enough significant digits to tell every two exacts apart,
+//                      since adjacent exacts differ by at least 1/e_k relative
 //   min_exponent ...   from 1/e_k and e_k: 2^(min_exponent-1) <= 1/e_k < 2^min_exponent and
 //                      2^(max_exponent-1) <= e_k < 2^max_exponent
 //   round_style        round_indeterminate: a conversion encloses a value, it does not round it
@@ -102,7 +104,11 @@ public:
 
 	static constexpr int digits       = C::digits();
 	static constexpr int digits10     = (digits > 1 ? (digits - 1) * 301 / 1000 : 0);   // floor((digits-1) * log10(2))
-	static constexpr int max_digits10 = (digits > 0 ? 2 + digits * 301 / 1000 : 1);   // ceil(1 + digits * log10(2))
+	// enough significant decimal digits to tell every two exacts apart, from the whole lattice: adjacent
+	// exacts are at least 1 apart and at most e_k, so their relative gap is at least 1/e_k, and
+	// floor(log10(e_k)) + 2 digits separate them, reciprocals included (lattice<1,2,100,101>: 100 and
+	// 101 need 3; the gap above 1 alone gave 2)
+	static constexpr int max_digits10 = sw::universal::unum2_limits::floor_log10(static_cast<double>(C::largest)) + 2;
 	static constexpr bool is_signed   = true;
 	static constexpr bool is_integer  = false;
 	static constexpr bool is_exact    = false;   // results are sets: an operation on exacts can give an interval
