@@ -60,6 +60,7 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-05**: [The Math Library Benchmark, and the POWER QEMU Bug](./2026-12-05_mathlib_benchmark_and_the_power_qemu_bug.md)
 - **2026-12-04 to 2026-12-05**: [unum2 numeric_limits, and the ubox Trace as an Experiment](./2026-12-05_unum2_limits_and_the_ubox_trace_experiment.md)
   - Status: Complete -- 2 PRs merged, #2075 closed, a new Experiments section on the docs site
   - Focus: Give unum2 a `std::numeric_limits` specialization, and publish the uncertainty box trace of the quadratic formula as a documented experiment.

@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational. unum2 numeric_limits, and an Experiments section on the docs site.**
+**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational. unum2 numeric_limits, a math library benchmark across every number system, and an Experiments section on the docs site.**
 
 ### Behaviour changes
 
@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **math**: A benchmark of sqrt, exp and log in 56 number systems, in evaluations per second and decimal digits of accuracy against an MPFR-checked efloat reference, with a committed baseline and a write-up in the docs site's Experiments section ([#2169](https://github.com/stillwater-sc/universal/pull/2169))
 - **unum2**: Specialize std::numeric_limits, with the sorn conventions: min/max/lowest are the lattice's extreme exacts, epsilon the SORN holding the gap above 1, quiet_NaN the empty SORN ([#2160](https://github.com/stillwater-sc/universal/pull/2160))
 
 ### Fixed
@@ -34,9 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the logarithmic sweeps and the round-once cast
 - The uncertainty box trace as an experiment on the docs site, in a new Experiments section ([#2162](https://github.com/stillwater-sc/universal/pull/2162))
 - Record the unum2 limits and the ubox trace experiment
+- Record the math library benchmark and the POWER QEMU bug
 
 ### CI/CD
 
+- Record that the POWER failures on Ubuntu 26.04 are a QEMU bug, and keep the POWER image on 24.04 ([#2165](https://github.com/stillwater-sc/universal/pull/2165))
 - Build the cross-compilation images on Ubuntu 26.04 ([#2158](https://github.com/stillwater-sc/universal/pull/2158))
 
 ## [5.18.0](https://github.com/stillwater-sc/universal/compare/v5.17.0...v5.18.0) (2026-11-18)
