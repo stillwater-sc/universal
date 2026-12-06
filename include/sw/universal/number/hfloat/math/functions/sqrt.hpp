@@ -10,6 +10,7 @@
 // to be hfloat(std::sqrt(double(a))): 53 bits, so hfp128 kept 16 of its 34 digits.
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <universal/internal/limbs/limb_kernels.hpp>
 
 namespace sw { namespace universal {
