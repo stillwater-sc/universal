@@ -38,6 +38,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <array>
+#include <vector>
 #include <universal/internal/blockbinary/blockbinary.hpp>
 #include <universal/number/shared/nan_encoding.hpp>
 
@@ -144,10 +145,11 @@ struct engine {
 	using Int = blockbinary<nbits, std::uint32_t, BinaryNumberType::Signed>;
 	static constexpr unsigned Q = P + 7;                 // the reductions' wider precision
 
-	// 10^n, n <= digits
+	// 10^n, n <= digits.  The table lives on the heap: for a wide dfloat it is megabytes
+	// (dfloat<1600>: 3237 integers of 1348 bytes), too large for a stack temporary.
 	static const Int& p10(unsigned n) {
-		static const std::array<Int, digits + 1> table = [] {
-			std::array<Int, digits + 1> t{};
+		static const std::vector<Int> table = [] {
+			std::vector<Int> t(digits + 1);
 			t[0] = Int(1);
 			const Int ten(10);
 			for (unsigned i = 1; i <= digits; ++i) t[i] = t[i - 1] * ten;
