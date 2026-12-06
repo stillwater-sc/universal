@@ -209,6 +209,24 @@ public:
 		return *this;
 	}
 
+	// Assign the exact value f * 2^scale2, truncated to ndigits hex digits: the one rounding step of
+	// every operation, for the hex-native math library (#2167). Past emax it saturates to maxpos /
+	// maxneg, and below the smallest normal it is zero. A register narrower than the fraction is
+	// widened, and the range is decided in long long before any int arithmetic on the scale, so
+	// every int scale is accepted.
+	template<unsigned C>
+	constexpr hfloat& assign_truncated(bool negative, const hfloat_detail::wide<C>& f, int scale2) noexcept {
+		constexpr unsigned W = (C > fbits) ? C : fbits;
+		const hfloat_detail::wide<W> g = f.template resize<W>();
+		const int m = g.msb();
+		if (m < 0) { setzero(); return *this; }
+		const long long t = static_cast<long long>(m) + scale2;   // the value lies in [2^t, 2^(t+1))
+		if (t >= 4LL * emax) { if (negative) maxneg(); else maxpos(); return *this; }
+		if (t < 4LL * (emin - 1)) { setzero(); return *this; }
+		normalize_chop(negative, 0, g, -scale2);                   // |scale2| <= |t| + m here
+		return *this;
+	}
+
 	// prefix operators
 	constexpr hfloat operator-() const {
 		hfloat negated(*this);
@@ -402,10 +420,16 @@ public:
 	}
 
 	constexpr bool iszero() const noexcept {
-		// zero when fraction is all zeros (exponent and sign don't matter)
-		// In IBM HFP, zero is represented as all-zeros
+		// zero when the fraction is all zeros: the exponent and the sign don't matter. The canonical
+		// zero is all zeros, but setbits() accepts a zero fraction under any exponent field, and
+		// decode() reads that as zero too. The mask used to keep the exponent bits, so such an
+		// encoding was not zero here: sqrt and log looped on its zero significand, and min/max
+		// ordered it by its exponent (#2167).
 		for (unsigned i = 0; i < nrBlocks; ++i) {
-			bt mask = (i == MSU) ? bt(MSU_MASK & ~(bt(1) << ((nbits - 1) % bitsInBlock))) : BLOCK_MASK;
+			const unsigned lo = i * bitsInBlock;
+			if (lo >= fbits) break;
+			bt mask = BLOCK_MASK;
+			if (fbits - lo < bitsInBlock) mask = bt((bt(1) << (fbits - lo)) - 1u);
 			if ((_block[i] & mask) != 0) return false;
 		}
 		return true;

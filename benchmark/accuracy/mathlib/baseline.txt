@@ -62,9 +62,9 @@ decimal            decimal64            54     4.672e+05   15.37   16.15   16.16
 decimal            decimal64_dpd        54     4.015e+05   15.37   16.15   16.16   16.56  1.000 
 decimal            decimal128          113     1.763e+05   33.36   34.32   34.12   34.32  1.000 
 decimal            decimal128_dpd      113     1.473e+05   33.36   34.32   34.12   34.32  1.000 
-hexadecimal        hfp32                24     3.237e+07    6.13    7.18    7.08    7.53      - 
-hexadecimal        hfp64                56     4.996e+07   15.99   16.53   16.63   17.16      - 
-hexadecimal        hfp128              112     2.955e+07   15.99   16.53   20.04   34.02      - 
+hexadecimal        hfp32                24     2.773e+07    6.13    7.18    7.08    7.53      - 
+hexadecimal        hfp64                56     2.528e+07   15.72   16.86   16.74   17.16      - 
+hexadecimal        hfp128              112     1.769e+07   32.60   33.65   33.57   34.02      - 
 
 exp
 family             type               bits       evals/s   worst  median    mean     cap     CR notes
@@ -121,9 +121,9 @@ decimal            decimal64            54     1.136e+05   15.32   16.22   16.14
 decimal            decimal64_dpd        54     1.057e+05   15.32   16.22   16.14   16.56  1.000 
 decimal            decimal128          113     5.619e+04   33.30   34.22   34.04   34.32  1.000 
 decimal            decimal128_dpd      113      4.89e+04   33.30   34.22   34.04   34.32  1.000 
-hexadecimal        hfp32                24     3.193e+07    6.02    7.05    6.97    7.53      - 
-hexadecimal        hfp64                56      4.44e+07   15.97   16.41   16.49   17.16      - 
-hexadecimal        hfp128              112     2.873e+07   15.96   16.45   17.59   34.02      - 
+hexadecimal        hfp32                24     3.777e+05    6.02    7.05    6.97    7.53      - 
+hexadecimal        hfp64                56     2.463e+05   15.66   16.61   16.56   17.16      - 
+hexadecimal        hfp128              112     1.591e+05   32.53   33.56   33.45   34.02      - 
 
 log
 family             type               bits       evals/s   worst  median    mean     cap     CR notes
@@ -180,9 +180,9 @@ decimal            decimal64            54     1.139e+05   15.44   16.30   16.24
 decimal            decimal64_dpd        54     1.049e+05   15.44   16.30   16.24   16.56  1.000 
 decimal            decimal128          113     5.467e+04   33.33   34.22   34.06   34.32  1.000 
 decimal            decimal128_dpd      113     4.813e+04   33.33   34.22   34.06   34.32  1.000 
-hexadecimal        hfp32                24     2.833e+07    6.07    7.14    7.10    7.53      - 
-hexadecimal        hfp64                56     4.144e+07   -0.00   16.40   15.80   17.16      - 
-hexadecimal        hfp128              112     2.787e+07   -0.00   16.33   14.12   34.02      - 
+hexadecimal        hfp32                24     4.795e+05    6.07    7.14    7.10    7.53      - 
+hexadecimal        hfp64                56     3.025e+05   15.74   16.71   16.71   17.16      - 
+hexadecimal        hfp128              112     1.868e+05   32.57   33.61   33.58   34.02      - 
 
 special values (reported, not timed or scored)
 float:  sqrt(0)=0  sqrt(-1)=nan  exp(0)=1  exp(maxpos)=inf  exp(-maxpos)=0  log(1)=0  log(0)=-inf  log(-1)=nan  sqrt(inf)=inf  exp(inf)=inf  exp(-inf)=0  log(inf)=inf  sqrt(nan)=nan  exp(nan)=nan  log(nan)=nan
