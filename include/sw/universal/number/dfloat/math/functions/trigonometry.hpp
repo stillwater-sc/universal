@@ -19,9 +19,11 @@
 //                   pi/2 - atan(s/|x|) above, so acos near 1 is atan(s/|x|) with s tiny and exact
 //   atan2           atan of the smaller over the larger magnitude, placed in its quadrant
 //
-// sin, cos and tan of arguments past the stored digits of 2/pi (only for es > 12) return a quiet
-// NaN and set errno to EDOM.  As in the kernel, a dfloat of 195 digits or more is evaluated once
-// at max_precision: about 200 correct digits, not correct rounding.
+// sin, cos and tan of arguments past the stored digits of 2/pi (es > 12, or a significand wider
+// than 1605 digits) return a quiet NaN and set errno to EDOM.  As in the kernel (see ziv), correct
+// rounding is certified up to 85 digits; from 86 to 194 the second evaluation is capped at
+// max_precision and rounded as it is, and from 195 a single evaluation is: about 200 correct
+// digits, so a result within 10^-(210 - ndigits) of a rounding midpoint can round the wrong way.
 #include <cerrno>
 #include <universal/number/dfloat/math/decimal_kernel.hpp>
 #include <universal/number/dfloat/math/decimal_trig_kernel.hpp>
@@ -112,12 +114,16 @@ inline Dfloat quarter_pi_multiple(bool neg, unsigned k) {
 	});
 }
 
-// z = (Nn 10^qn) / (Nd 10^qd) as Z 10^qz, Z of P + 12 digits with an error of 3 units
+// z = (Nn 10^qn) / (Nd 10^qd) as Z 10^qz, Z of P + 12 digits with an error of 3 units; exact when
+// no digit was dropped
 template<typename Eng>
-inline typename Eng::Int ratio(const typename Eng::Int& Nn, int qn, const typename Eng::Int& Nd, int qd, int& qz) {
+inline typename Eng::Int ratio(const typename Eng::Int& Nn, int qn, const typename Eng::Int& Nd, int qd, int& qz, bool& exact) {
+	using Int = typename Eng::Int;
 	const int G = static_cast<int>(Eng::Q) + 5 + static_cast<int>(Eng::count_digits(Nd)) - static_cast<int>(Eng::count_digits(Nn));
 	bool inexact{ false };
-	const typename Eng::Int Z = Eng::scale(Nn, G, inexact) / Nd;
+	const Int M = Eng::scale(Nn, G, inexact);
+	const Int Z = M / Nd;
+	exact = !inexact && (M % Nd).iszero();
 	qz = qn - qd - G;
 	return Z;
 }
@@ -136,12 +142,15 @@ inline typename Eng::Int asin_atan(const typename Eng::Int& N, int q, bool& big,
 	int u = 2 * (static_cast<int>(Eng::Q) + 5) - static_cast<int>(Eng::count_digits(Dn));
 	if (u & 1) ++u;
 	bool inexact{ false };
-	const Int root = isqrt(Eng::scale(Dn, u, inexact));            // s = root 10^qs, error <= 2
+	const Int radicand = Eng::scale(Dn, u, inexact);
+	const Int root = isqrt(radicand);                               // s = root 10^qs, error <= 2
+	const bool rootExact = !inexact && root * root == radicand;
 	const int qs = -(u / 2) - static_cast<int>(m);
 	int qz{ 0 };
-	const Int Z = big ? ratio<Eng>(root, qs, N, q, qz) : ratio<Eng>(N, q, root, qs, qz);
+	bool exact{ false };
+	const Int Z = big ? ratio<Eng>(root, qs, N, q, qz, exact) : ratio<Eng>(N, q, root, qs, qz, exact);
 	const unsigned long long eZ = static_cast<unsigned long long>(static_cast<long long>((Int(2) * Z) / root)) + 3;
-	return atan_ratio<Eng>(Z, qz, eZ, e, err);
+	return atan_ratio<Eng>(Z, qz, eZ, exact && rootExact, e, err);
 }
 
 // the factor F with asin(x) = x F, for |x| < 0.1: the sum of u_n / (2n + 1),
@@ -354,10 +363,11 @@ dfloat<ndigits, es, Encoding, bt> atan2(dfloat<ndigits, es, Encoding, bt> y, dfl
 		const Int Nx = dfloat_kernel::significand_of<Eng>(x, s, qx);
 		const Int Ny = dfloat_kernel::significand_of<Eng>(y, s, qy);
 		int qz{ 0 };
-		const Int Z = steep ? dfloat_kernel::ratio<Eng>(Nx, qx, Ny, qy, qz) : dfloat_kernel::ratio<Eng>(Ny, qy, Nx, qx, qz);
+		bool exact{ false };
+		const Int Z = steep ? dfloat_kernel::ratio<Eng>(Nx, qx, Ny, qy, qz, exact) : dfloat_kernel::ratio<Eng>(Ny, qy, Nx, qx, qz, exact);
 		int e{ 0 };
 		Int err;
-		Int V = dfloat_kernel::atan_ratio<Eng>(Z, qz, 3, e, err);           // atan of the smaller over the larger
+		Int V = dfloat_kernel::atan_ratio<Eng>(Z, qz, 3, exact, e, err);           // atan of the smaller over the larger
 		if (!steep && !xneg) return dfloat_kernel::decide(res, sy, e, V, err, last);
 		const Int& pih = dfloat_kernel::pi_half_P<Eng>();
 		const Int A = dfloat_kernel::to_fixed<Eng>(V, e, err);

@@ -442,9 +442,13 @@ inline bool decide(Dfloat& r, bool neg, int e, const Int& V, const Int& err, boo
 }
 
 // Evaluate at P = ndigits + 16, and again at the wider precision when that is not decided.  The
-// second evaluation is rounded as it is, without a test: with ndigits + 24 or more guard digits,
-// a result that is still undecided would have to lie within 10^-(2 ndigits + 30) of a midpoint.
-// A dfloat wider than max_precision - 16 digits (195 or more) is evaluated once at max_precision
+// second evaluation, at 2 ndigits + 40, is rounded as it is, without a test: with ndigits + 24 or
+// more guard digits, a result that is still undecided would have to lie within 10^-(2 ndigits + 30)
+// of a midpoint.  That holds while 2 ndigits + 40 <= max_precision, up to 85 digits.  From 86 to
+// 194 digits the second evaluation is capped at max_precision, with only 210 - ndigits guard
+// digits, so an argument built to land within that of a midpoint (cos(1e-75 + 1e-224) in 150
+// digits) can round the wrong way: a decided first evaluation is still correctly rounded.  A
+// dfloat wider than max_precision - 16 digits (195 or more) is evaluated once at max_precision
 // and rounded as it is: about 200 correct digits, not correct rounding.
 template<typename Dfloat, typename Kernel>
 inline Dfloat ziv(const Kernel& kernel) {

@@ -374,9 +374,12 @@ int VerifyCorrectRounding(bool reportTestCases, const Case (&cases)[N]) {
 int VerifyDistinctArguments(bool reportTestCases) {
 	int fails = 0;
 	const decimal128 a("1e30"), b("1000000000000000000000000000001");
-	if (sin(a) == sin(b) || cos(a) == cos(b) || tan(a) == tan(b)) {
+	const decimal128 r[6] = { sin(a), sin(b), cos(a), cos(b), tan(a), tan(b) };
+	bool finite = true;
+	for (const decimal128& v : r) finite = finite && !v.isnan() && !v.isinf();
+	if (!finite || r[0] == r[1] || r[2] == r[3] || r[4] == r[5]) {
 		++fails;
-		if (reportTestCases) std::cerr << "FAIL: decimal128 1e30 and 1e30 + 1 have the same sin, cos or tan\n";
+		if (reportTestCases) std::cerr << "FAIL: decimal128 1e30 and 1e30 + 1 have a nonfinite or the same sin, cos or tan\n";
 	}
 	return fails;
 }
@@ -434,32 +437,41 @@ int VerifySpecialValues(bool reportTestCases) {
 	check(atan2(one, ninf) == pi && atan2(-one, ninf) == -pi, "atan2(+-y, -inf) is not +-pi");
 	check(atan2(nan, one).isnan() && atan2(one, nan).isnan(), "atan2 with a NaN is not NaN");
 	check(atan2(one, one) == pi_4 && atan2(-one, -one) == -pi3_4 && atan2(-one, one) == -pi_4, "atan2(+-1, +-1) is wrong");
-	// atan2 underflows to +-0 with ERANGE when |y/x| is below the smallest subnormal
+	// atan2 below the smallest subnormal: the rounding boundary is minpos / 2, the midpoint between
+	// 0 and minpos.  Far below it the angle underflows to +0 with ERANGE; above it, at 3/4 minpos,
+	// it rounds up to minpos.
 	{
 		const Dfloat smallest(SpecificValue::minpos);
 		errno = 0;
 		const Dfloat r = atan2(smallest, Dfloat("1e10"));
 		check(pzero(r) && errno == ERANGE, "atan2(minpos, 1e10) is not +0 with ERANGE");
+		check(atan2(Dfloat(3) * smallest, Dfloat(4)) == smallest, "atan2(3 minpos, 4) is not minpos");
+		check(nzero_(atan2(-smallest, Dfloat(4))), "atan2(-minpos, 4) is not -0");
 	}
 	return fails;
 }
 
-// A dfloat with a wider exponent field reaches arguments past the stored digits of 2/pi (6600
-// fraction digits): no digit of the answer is known, so sin, cos and tan are NaN with EDOM.
+// A dfloat with a wider exponent field reaches arguments past the stored digits of 2/pi (8000
+// fraction digits): the reduction window cannot be read, so sin, cos and tan are NaN with EDOM.
 // Arguments inside the stored digits keep their values.
 int VerifyPastStoredDigits(bool reportTestCases) {
 	using Huge = dfloat<7, 27, DecimalEncoding::BID, std::uint32_t>;
 	int fails = 0;
 	errno = 0;
-	const Huge r = sin(Huge("1e7000"));
+	const Huge r = sin(Huge("1e9000"));
 	if (!r.isnan() || errno != EDOM) {
 		++fails;
-		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> sin(1e7000) = " << r << ", expected NaN with EDOM\n";
+		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> sin(1e9000) = " << r << ", expected NaN with EDOM\n";
 	}
 	const Huge s = cos(Huge("1e6000"));
 	if (!(s == Huge("-6.888261e-1"))) {
 		++fails;
 		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> cos(1e6000) = " << s << ", expected -6.888261e-1\n";
+	}
+	const Huge u = sin(Huge("1e7000"));                     // past decimal128, inside the stored digits
+	if (!(u == Huge("-4.074543e-1"))) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: dfloat<7,27> sin(1e7000) = " << u << ", expected -4.074543e-1\n";
 	}
 	return fails;
 }
@@ -487,6 +499,18 @@ int VerifyWide(bool reportTestCases) {
 	close(atan(Wide("0.7")),
 		"0.6107259643892086165437588764902360938185030661288276158428677300002315242905175259244566500045283295042801123500753002279714427981797270282951489955914263072662135351897623735904412800039643966497722498761",
 		"atan(0.7)");
+	// 300 digits near a multiple of pi/2: the reduction cancels about 280 digits and reads 2/pi to
+	// digit 6650, past digit 6600
+	{
+		using Wide300 = dfloat<300, 12, DecimalEncoding::BID, std::uint32_t>;
+		const Wide300 r = cos(Wide300("13446006308604098922328047305361364561914700221390431050142876541235227428762766588657244017091170848135267399069200390057793570378760446270205492273470539439813382887967744031195540807161108760474335518479259635888564605404814438454338314671509610717060475593275970592898930911758250004364e5845"));
+		const Wide300 e("1.8856661049906916865599622621576626784112146885427955449302631600797813389808920740163011139440176275140948135629680584787403304936491052351486986580338734550597692305227483541207909592395734132123955e-290");
+		const Wide300 d = (r > e) ? r - e : e - r;
+		if (r.isnan() || !(d < e * Wide300("1e-185"))) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: dfloat<300> cos near a multiple of pi/2 = " << r << '\n';
+		}
+	}
 	close(acos(Wide("0." + std::string(40, '9'))),
 		"0.00000000000000000001414213562373095048801688724209698078569683660489967848968753085396767559279428453047847385173206700049813738124217870982069957735235545426188718814193643811894566303164036485616600015741850019716603426569",
 		"acos(1 - 1e-40)");
@@ -542,7 +566,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal64>(reportTestCases), "decimal64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal128>(reportTestCases), "decimal128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPastStoredDigits(reportTestCases), "dfloat<7,27> past 2/pi", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyWide(reportTestCases), "dfloat<200>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWide(reportTestCases), "dfloat<200> and dfloat<300>", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

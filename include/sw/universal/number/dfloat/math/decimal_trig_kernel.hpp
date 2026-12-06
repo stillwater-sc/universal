@@ -21,11 +21,15 @@
 // closest arguments to a multiple of pi/2 cancel 10, 19 and 38 digits of y in decimal32, decimal64
 // and decimal128 (decimal128 9308532438209917461067659354862169e4639), well inside the stored digits.
 //
-// 2/pi is stored to 6600 fraction digits: every dfloat with es <= 12 (decimal128 and narrower,
-// whatever ndigits) reaches at most 10^6144, and its window ends before digit 6144 + 210 + 14 plus
-// the cancellation.  A wider exponent field (es > 12, such as dfloat<7,27>) can hold arguments
-// past the stored digits: there sin, cos and tan return a quiet NaN with errno EDOM, since no
-// digit of the answer is known.
+// 2/pi is stored to 8000 fraction digits.  A window ends at digit top + 1 + F, with |x| < 10^(top + 1),
+// and F at most P + ndigits + 40 (P <= 210): up to ndigits + 26 digits of cancellation, where the
+// closest approach of an ndigits-digit significand to a multiple of pi/2 cancels about ndigits + 4.
+// A dfloat with es <= 12 has top <= 6144, so every argument of every such dfloat up to 1605 digits
+// is reduced.  Past that, a window can run off the stored digits: an argument of a wider exponent
+// field (es > 12, such as dfloat<7,27>) beyond about 10^7700, or of a wider significand that lies
+// close enough to a multiple of pi/2.  There sin, cos and tan return a quiet NaN with errno EDOM:
+// a limit of the stored table, not of the arguments (the digits it does hold may still fix the
+// leading digits of r, but not the P + 12 the result needs).
 //
 // The series, for |r| <= pi/4:
 //   sin r = r S(r^2),  S = sum (-1)^n r^(2n) / (2n + 1)!   (r exact or relative, so tiny r keeps
@@ -111,7 +115,7 @@ inline constexpr char atan0p9_digits[] =
 	"2989164666194192233404515238941572069149805146539477746809435184756995"
 	"42449374688255";
 inline constexpr unsigned atan0p9_int = 0;
-// 2/pi, 6600 fraction digits
+// 2/pi, 8000 fraction digits
 inline constexpr char two_over_pi_digits[] =
 	"6366197723675813430755350534900574481378385829618257949906693762355871905369061403604552110650123438"
 	"2429137090703183214757164738445831461151186964292679935691695986774963631029231098558770123075486957"
@@ -178,10 +182,24 @@ inline constexpr char two_over_pi_digits[] =
 	"9296787943122255052072353754656242870147328545051868489704377141604438528730510604804680902117171586"
 	"2237843281975363627630427680158185847665600862693440716385274915679945373643476128023186548412514449"
 	"4279552705614570101633483924325934076124852744988912724203380494760762586528943755489818522949091235"
-	"1593201640757943654694970357672496226916764952013225379992878526321545524216983157380033821312125404";
+	"1593201640757943654694970357672496226916764952013225379992878526321545524216983157380033821312125404"
+	"7537364029492242382617749449955085170515922969415629624714762313777242109705056707132023288594584915"
+	"7447718677196813218677331375263221425945629273776239819875741509273469064525204344943520851521731573"
+	"7824856191915781693494423402530817599277305436667493677746271356051276488112649180013320489443674350"
+	"2368078363248966147179963817955243990356795632463246541555665357611694888199393500896944836403336390"
+	"2671668403366718280893271588428411715539588052398135981697661340242503375685809735458561372976262926"
+	"9910213621617924024710450276338985845731906175600033530608458084064946572447919492761100476576485446"
+	"7848182774410534440942384856186811604862718567494298734349268932401898385335909299081796755405376614"
+	"5504036615025706975380066488557487722699482515263818592791007688308409469731562507628364716776511048"
+	"4898046894187084625617334308824666462586978985092224916533281238133622055366872778421286005705312003"
+	"5182072531870198913868075346297013700067976924276625372426504173648820855326351884460301816253162628"
+	"0993954594789611488149039477124597442509615369331499769328714315100294228742817514951877360934761164"
+	"5787845794599078877738109869771841235774877016210663556284264825030203972151990663347174445125498044"
+	"1988602461513497431822347188851743505785237502881288528098422626445198852411034764513841730073737307"
+	"6621171383429398388601702615972084487397889285295220661992116396787072604720899327700509488799168537";
 inline constexpr unsigned two_over_pi_int = 0;
 
-inline constexpr unsigned two_over_pi_fraction_digits = 6600;
+inline constexpr unsigned two_over_pi_fraction_digits = 8000;
 
 // atan(i/10) for i = 1..9; atan(1) is pi/4
 inline constexpr const char* atan_table[10] = { nullptr,
@@ -358,10 +376,10 @@ inline typename Eng::Int atan_fixed(const typename Eng::Int& Y, unsigned long lo
 	return tneg ? atan_tenth<Eng>(i) - At : atan_tenth<Eng>(i) + At;
 }
 
-// atan(z) for 0 < z = Z 10^qz <= 1, Z with a relative error of eZ units: V 10^e with an error of
-// err units.  z < 0.1 keeps the factor form (relative); otherwise e = -P.
+// atan(z) for 0 < z = Z 10^qz <= 1, Z with a relative error of eZ units (none when exact): V 10^e
+// with an error of err units.  z < 0.1 keeps the factor form (relative); otherwise e = -P.
 template<typename Eng>
-inline typename Eng::Int atan_ratio(const typename Eng::Int& Z, int qz, unsigned long long eZ, int& e, typename Eng::Int& err) {
+inline typename Eng::Int atan_ratio(const typename Eng::Int& Z, int qz, unsigned long long eZ, bool exact, int& e, typename Eng::Int& err) {
 	using Int = typename Eng::Int;
 	const int ip = static_cast<int>(Eng::Q) - 7;
 	const int top = qz + static_cast<int>(Eng::count_digits(Z)) - 1;
@@ -372,8 +390,9 @@ inline typename Eng::Int atan_ratio(const typename Eng::Int& Z, int qz, unsigned
 		err = Z * Int(static_cast<long long>(ea)) + Int(static_cast<long long>(eZ + 2)) * Eng::S();
 		// atan(z) < z.  When the series vanished (z^2 below a unit) V would be z itself, and a z that
 		// is an exact rounding midpoint (atan2(-997735e-48, 4e15) in decimal32: 2.4943375e-58) would
-		// round up, away from the true value just below it: keep V below z.
-		if (A == Eng::S()) return Z * A - Int(1);
+		// round up, away from the true value just below it: keep V below z.  Only an exact z: a
+		// truncated Z lies below the true z, which can be just above the midpoint Z lands on.
+		if (exact && A == Eng::S()) return Z * A - Int(1);
 		return Z * A;
 	}
 	bool inexact{ false };
