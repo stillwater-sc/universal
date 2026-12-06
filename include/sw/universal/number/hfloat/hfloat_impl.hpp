@@ -420,10 +420,16 @@ public:
 	}
 
 	constexpr bool iszero() const noexcept {
-		// zero when fraction is all zeros (exponent and sign don't matter)
-		// In IBM HFP, zero is represented as all-zeros
+		// zero when the fraction is all zeros: the exponent and the sign don't matter. The canonical
+		// zero is all zeros, but setbits() accepts a zero fraction under any exponent field, and
+		// decode() reads that as zero too. The mask used to keep the exponent bits, so such an
+		// encoding was not zero here: sqrt and log looped on its zero significand, and min/max
+		// ordered it by its exponent (#2167).
 		for (unsigned i = 0; i < nrBlocks; ++i) {
-			bt mask = (i == MSU) ? bt(MSU_MASK & ~(bt(1) << ((nbits - 1) % bitsInBlock))) : BLOCK_MASK;
+			const unsigned lo = i * bitsInBlock;
+			if (lo >= fbits) break;
+			bt mask = BLOCK_MASK;
+			if (fbits - lo < bitsInBlock) mask = bt((bt(1) << (fbits - lo)) - 1u);
 			if ((_block[i] & mask) != 0) return false;
 		}
 		return true;

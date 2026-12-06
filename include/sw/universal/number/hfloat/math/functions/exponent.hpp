@@ -187,12 +187,12 @@ hfloat<ndigits, es, bt> expm1(hfloat<ndigits, es, bt> x) {
 			return hfloat_kernel::decide(res, s, q - static_cast<int>(P), N * G, N * Int(static_cast<long long>(eg)), last);
 		}
 		const int ip = static_cast<int>(P);
-		if (hfloat_kernel::past_limit<Eng>(N, q, limit)) {
-			// exp(x) is far below a unit of 1, so the result truncates to the hfloat just above -1
-			if (s) { res = hfloat_kernel::chop<Hfloat>(true, -ip, Eng::S() - Int(1)); return true; }
-			res = hfloat_kernel::exp_out_of_range<Hfloat>(false);
-			return true;
-		}
+		if (!s && hfloat_kernel::past_limit<Eng>(N, q, limit)) { res = hfloat_kernel::exp_out_of_range<Hfloat>(false); return true; }
+		// The range limit says nothing about a unit of 1: hfloat<80,7> has 320 fraction bits, and
+		// exp(-200) ~= 2^-288.5 still shows in them. A negative x goes to the kernel, whose
+		// k < -fbits branch answers when exp(x) is below a unit; only |x| >= 2^62, past the engine's
+		// argument range and past any fbits ln(2), is answered here.
+		if (s && top >= 62) { res = hfloat_kernel::chop<Hfloat>(true, -ip, Eng::S() - Int(1)); return true; }
 		bool inexact{ false };
 		const Int A = Eng::shift(N, q + static_cast<int>(Eng::Q), inexact);
 		long long k{ 0 };
@@ -209,7 +209,9 @@ hfloat<ndigits, es, bt> expm1(hfloat<ndigits, es, bt> x) {
 		// x <= -1/16, -fbits <= k <= 0: expm1(x) = exp(x) - 1 in (-1, -0.06], in units of 2^-P
 		Int Ep(E);
 		Ep >>= static_cast<int>(-k);
-		const unsigned long long eE = ((-k < 64) ? (err >> -k) : 0) + 1;   // -k reaches fbits, past 64 for hfp128
+		// err / 2^-k, rounded up, plus the unit the shift of E drops: floor + 2 covers both, also when
+		// -k reaches 64 or more (fbits is 112 for hfp128) and the shifted error reads 0
+		const unsigned long long eE = ((-k < 64) ? (err >> -k) : 0) + 2;
 		return hfloat_kernel::decide(res, true, -ip, Eng::S() - Ep, Int(static_cast<long long>(eE)), last);
 	});
 }

@@ -525,6 +525,29 @@ int VerifyEdges(bool reportTestCases) {
 		errno = 0;
 		check(expm1(next) == minneg && errno == 0, "hfp32 expm1(minneg - unit) is not minneg without ERANGE");
 	}
+	// a zero fraction under a nonzero exponent field is zero: iszero() read the exponent bits, so
+	// sqrt and log ran their kernels on a zero significand (sqrtrem looped), and min/max ordered
+	// the zero by its exponent
+	{
+		hfp32 z, nz;
+		z.setbits(0x41000000u);                                                 // +0 x 16^1
+		nz.setbits(0xC1000000u);                                                // -0 x 16^1
+		check(z.iszero() && nz.iszero(), "hfp32 0x41000000 / 0xC1000000 is not zero");
+		check(sqrt(z).iszero() && sqrt(nz).iszero(), "hfp32 sqrt of a non-canonical zero is not 0");
+		errno = 0;
+		check(log(z) == hfp32(SpecificValue::maxneg) && errno == ERANGE, "hfp32 log of a non-canonical zero is not maxneg with ERANGE");
+		check(log2(nz) == hfp32(SpecificValue::maxneg) && log10(z) == hfp32(SpecificValue::maxneg), "hfp32 log2/log10 of a non-canonical zero");
+		const hfp32 y(1.0 / 256);
+		check(min(z, y).iszero() && max(z, y) == y && min(y, z).iszero() && max(y, z) == y, "hfp32 min/max with a non-canonical zero");
+	}
+	// past the exponent range limit, exp(x) can still show in a wide fraction: hfloat<80,7> has
+	// 320 bits, and exp(-200) ~= 2^-288.5 (the limit shortcut returned the hfloat just above -1)
+	{
+		using H80 = hfloat<80, 7, std::uint32_t>;
+		check(text_of(expm1(H80(-200))) == "-:0:FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF4FCF3F6F",
+			"hfloat<80,7> expm1(-200) = " + text_of(expm1(H80(-200))));
+		check(expm1(H80(-250)) == nextafter(H80(-1), H80(0)), "hfloat<80,7> expm1(-250) is not the hfloat just above -1");
+	}
 	return fails;
 }
 
