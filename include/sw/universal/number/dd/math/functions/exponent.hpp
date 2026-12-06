@@ -8,6 +8,8 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <universal/number/shared/multidouble_exact.hpp>
+
 namespace sw { namespace universal {
 
 	// fwd reference
@@ -55,7 +57,7 @@ namespace sw { namespace universal {
 		if (a.isone()) return dd_e;
 
 		double m = std::floor(a.high() / dd_log2.high() + 0.5);
-		dd r = mul_pwr2(a - dd_log2 * m, inv_k);
+		dd r = mul_pwr2(multidouble::reduce_ln2(a, m), inv_k);
 		dd s, t, p;
 
 		p = sqr(r);

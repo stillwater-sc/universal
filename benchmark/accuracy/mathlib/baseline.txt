@@ -47,11 +47,11 @@ efloat             efloat<8>           256     1.218e+07   77.09   77.36   77.34
 efloat             efloat<16>          512     5.549e+06  154.16  154.43  154.40  154.43      - 
 efloat             efloat<32>         1024     3.306e+06  308.29  308.56  308.52  308.56      - 
 efloat             efloat<64>         2048     1.577e+06  616.55  616.81  616.78  616.81      - 
-multi-component    dd                  106     1.194e+07   31.69   32.21   32.20   32.21      - 
-multi-component    qd                  212     9.405e+05   64.12   64.12   64.12   64.12      - 
-multi-component    dd_cascade          106     1.776e+06   32.06   32.21   32.21   32.21      - 
-multi-component    td_cascade          159     1.603e+06   48.16   48.16   48.16   48.16      - 
-multi-component    qd_cascade          212     4.003e+05   64.12   64.12   64.12   64.12      - 
+multi-component    dd                  106     1.201e+07   31.69   32.21   32.20   32.21      - 
+multi-component    qd                  212      9.52e+05   64.12   64.12   64.12   64.12      - 
+multi-component    dd_cascade          106     1.734e+06   32.06   32.21   32.21   32.21      - 
+multi-component    td_cascade          159     1.511e+06   48.16   48.16   48.16   48.16      - 
+multi-component    qd_cascade          212     3.988e+05   64.12   64.12   64.12   64.12      - 
 ereal              ereal<2, double>    106     8.976e+04   32.21   32.21   32.21   32.21      - 
 ereal              ereal<4, double>    212     1.869e+04   64.12   64.12   64.12   64.12      - 
 ereal              ereal<8, double>    424          6101  127.94  127.94  127.94  127.94      - 
@@ -106,11 +106,11 @@ efloat             efloat<8>           256     1.197e+06   77.06   77.36   77.33
 efloat             efloat<16>          512     7.189e+05  154.15  154.43  154.40  154.43      - 
 efloat             efloat<32>         1024     3.526e+05  308.27  308.56  308.52  308.56      - 
 efloat             efloat<64>         2048     1.258e+05  616.51  616.81  616.78  616.81      - 
-multi-component    dd                  106     1.186e+06   29.81   32.21   31.88   32.21      - 
-multi-component    qd                  212       2.7e+05   62.64   64.12   64.00   64.12      - 
-multi-component    dd_cascade          106     1.037e+06   29.81   32.21   31.88   32.21      - 
-multi-component    td_cascade          159       3.3e+05   45.92   48.16   47.94   48.16      - 
-multi-component    qd_cascade          212     1.945e+05   62.64   64.12   64.00   64.12      - 
+multi-component    dd                  106     1.142e+06   31.93   32.21   32.21   32.21      - 
+multi-component    qd                  212      2.61e+05   64.12   64.12   64.12   64.12      - 
+multi-component    dd_cascade          106     9.484e+05   31.93   32.21   32.21   32.21      - 
+multi-component    td_cascade          159     3.061e+05   48.16   48.16   48.16   48.16      - 
+multi-component    qd_cascade          212     1.881e+05   64.12   64.12   64.12   64.12      - 
 ereal              ereal<2, double>    106          9114   32.21   32.21   32.21   32.21      - 
 ereal              ereal<4, double>    212          2058   64.12   64.12   64.12   64.12      - 
 ereal              ereal<8, double>    424         517.5  127.66  127.94  127.94  127.94      - 
@@ -165,11 +165,11 @@ efloat             efloat<8>           256     1.297e+06   77.08   77.36   77.33
 efloat             efloat<16>          512     8.215e+05  154.14  154.43  154.40  154.43      - 
 efloat             efloat<32>         1024     4.336e+05  308.30  308.56  308.53  308.56      - 
 efloat             efloat<64>         2048     1.698e+05  616.53  616.81  616.79  616.81      - 
-multi-component    dd                  106     5.261e+05   16.72   32.21   30.62   32.21      - 
-multi-component    qd                  212     8.598e+04   49.78   64.12   63.44   64.12      - 
-multi-component    dd_cascade          106     4.397e+05   16.72   32.21   30.62   32.21      - 
-multi-component    td_cascade          159     1.541e+05   33.34   48.16   47.15   48.16      - 
-multi-component    qd_cascade          212     5.968e+04   49.78   64.12   63.44   64.12      - 
+multi-component    dd                  106     4.617e+05   32.05   32.21   32.21   32.21      - 
+multi-component    qd                  212     7.959e+04   64.12   64.12   64.12   64.12      - 
+multi-component    dd_cascade          106     3.953e+05   32.05   32.21   32.21   32.21      - 
+multi-component    td_cascade          159     1.413e+05   48.16   48.16   48.16   48.16      - 
+multi-component    qd_cascade          212     5.875e+04   64.12   64.12   64.12   64.12      - 
 ereal              ereal<2, double>    106          7476   32.21   32.21   32.21   32.21      - 
 ereal              ereal<4, double>    212          1282   64.12   64.12   64.12   64.12      - 
 ereal              ereal<8, double>    424         316.6  127.94  127.94  127.94  127.94      - 

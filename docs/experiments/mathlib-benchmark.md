@@ -179,8 +179,8 @@ A selection, median digits and evaluations per second:
 | posit256 | 61.36 | 5.4e6 | 76.16 | 9.7e5 | 75.78 | 9.7e5 |
 | takum32 | 7.43 | 7.2e6 | 8.71 | 6.1e7 | 8.25 | 7.6e7 |
 | lns32 | 7.83 | 3.8e7 | 7.83 | 7.9e5 | 7.83 | 9.8e6 |
-| dd | 32.21 | 1.2e7 | 32.21 | 1.2e6 | 32.21 | 5.3e5 |
-| qd | 64.12 | 9.5e5 | 64.12 | 2.7e5 | 64.12 | 8.6e4 |
+| dd | 32.21 | 1.2e7 | 32.21 | 1.1e6 | 32.21 | 4.6e5 |
+| qd | 64.12 | 9.5e5 | 64.12 | 2.6e5 | 64.12 | 8.0e4 |
 | efloat<4> (128 bits) | 38.83 | 5.3e7 | 38.83 | 1.8e6 | 38.83 | 1.6e6 |
 | efloat<64> (2048 bits) | 616.81 | 1.6e6 | 616.81 | 1.3e5 | 616.81 | 1.7e5 |
 | ereal<16, double> | 255.57 | 5.3e3 | 255.57 | 3.2e2 | 255.57 | 2.0e2 |
@@ -224,6 +224,10 @@ What the measurements show:
   it replaced at hfp32, whose 24 bits double happened to cover; hfp64's and hfp128's were wrong.
   The regression test `static/float/hfloat/math/exp_log.cpp` checks a further table against
   mpmath.
+- **The multi-component types reach their caps** since #2168: worst 32.05 digits of dd's 32.21
+  in `log` and 31.93 in `exp`, and qd, `td_cascade` and `qd_cascade` at their caps in all three.
+  `log` near 1 is the atanh series of log1p on the exact difference a - 1, and `exp` forms its
+  reduction x - m ln 2 exactly, from a five-double ln 2.
 
 The benchmark found three defects, each filed:
 - **#2166: dfloat's math library went through double** (fixed). decimal128's `exp` kept 16 of
@@ -231,8 +235,10 @@ The benchmark found three defects, each filed:
   range. decimal64's `exp` and `log` were correctly rounded only 55-60% of the time.
 - **#2167: hfloat's math library went through double** (fixed), `sqrt` included. hfp128 kept 16
   of its 34 digits, and hfp64's `log` near 1 lost the bits double cannot hold.
-- **#2168: dd, qd and the cascades lose digits in `log` near 1.** The Newton step
-  x + a * exp(-x) - 1 cancels: `log(1 + 2^-60)` keeps 18 of dd's 32 digits.
+- **#2168: dd, qd and the cascades lost digits in `log` near 1, and a few in `exp`** (fixed).
+  The Newton step x + a * exp(-x) - 1 cancels near 1: `log(1 + 2^-60)` kept 18 of dd's 32
+  digits, and dd's worst `log` was 16.72. `exp` reduced x - m ln 2 with a multi-double ln 2 whose
+  rounding error, times m, cost dd up to 2.4 digits (worst 29.81).
 
 ### Special values
 
@@ -264,5 +270,5 @@ The special-value report shows each type's conventions side by side:
 - A second machine and a second compiler. The throughput numbers depend on both, and so do the
   accuracy numbers of the native types, which come from the platform's libm. The Universal
   types' accuracy should not change, and a second platform would check that.
-- Rerun after #2168, which should move the multi-component `log` to its cap. #2166 and #2167
-  are done: the decimal and hexadecimal rows of the baseline are from their reruns.
+- #2166, #2167 and #2168 are done: the decimal, hexadecimal and multi-component rows of the
+  baseline are from their reruns.

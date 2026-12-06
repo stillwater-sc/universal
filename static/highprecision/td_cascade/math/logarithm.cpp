@@ -169,6 +169,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLog1pSmall<td_cascade>("td_cascade", 200, reportTestCases), "td_cascade log1p near 0", "log1p");
 	// log at the ends of the exponent range (#1667)
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogRange<td_cascade>("td_cascade", reportTestCases), "td_cascade log range", "log");
+	// log near 1 keeps its relative accuracy: the Newton step cancelled there (#2168)
+	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogNearOne<td_cascade>("td_cascade", reportTestCases), "td_cascade log near 1", "log");
 	using namespace detail;
 	// td_cascade has ~156 bits precision -> threshold ~1e-42
 	nrOfFailedTestCases += ReportTestResult(VerifyLogFunction<td_cascade>(reportTestCases, 1.0e-42), "td_cascade", "log()");
