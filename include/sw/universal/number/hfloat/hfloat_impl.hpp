@@ -209,6 +209,15 @@ public:
 		return *this;
 	}
 
+	// Assign the exact value f * 2^scale2, truncated to ndigits hex digits: the one rounding step of
+	// every operation, for the hex-native math library (#2167). Past emax it saturates to maxpos /
+	// maxneg, and below the smallest normal it is zero.
+	template<unsigned C>
+	constexpr hfloat& assign_truncated(bool negative, const hfloat_detail::wide<C>& f, int scale2) noexcept {
+		normalize_chop(negative, 0, f, -scale2);
+		return *this;
+	}
+
 	// prefix operators
 	constexpr hfloat operator-() const {
 		hfloat negated(*this);
