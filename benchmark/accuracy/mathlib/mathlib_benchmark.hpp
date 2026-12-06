@@ -190,6 +190,13 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		const T sixteenth = T(0.0625);
 		const bool wide = precision_bits<T>() > 53;
 		const double dmax = double(std::numeric_limits<T>::max());   // inf when max() is past double
+		// a value below min() 2^(precision + 8) is lifted by 2^lift_bits, a power of 16 at least
+		// that large, before it is peeled; min() at or below 2^-900 is handled by `up` already
+		const int lift_bits = 4 * ((precision_bits<T>() + 8 + 3) / 4);
+		const double dmin = double(std::numeric_limits<T>::min());
+		// (only when the range has room: a lifted value stays below min() 2^(2 lift_bits) < max())
+		const double dlow = (wide && dmin > 0x1p-900 && std::ldexp(dmin, 2 * lift_bits) < dmax) ? std::ldexp(dmin, lift_bits) : 0.0;
+		const T lift = T(std::ldexp(1.0, lift_bits));
 		for (int k = 0; k < 4096; ++k) {
 			if (is_zero_value(r)) break;
 			const double a = std::fabs(double(r));
@@ -200,6 +207,11 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			// the residual reads 0, and the peel would add 2^196 that is not there. Scaling by
 			// 1/16 first is exact for binary and hex formats, and moves a tapered one toward 1.
 			if (wide && a >= dmax) { r = r * sixteenth; e2 += 4; continue; }
+			// and near the bottom of a narrow exponent range, the residual r - h of a wide
+			// significand can fall below min() and flush to zero: hfp128 keeps 112 bits down to
+			// 2^-260, so the bits of a result near 2^-226 past the first 53 were lost (#2167).
+			// Scaling by a power of 16 is exact for binary and hex formats.
+			if (wide && a < dlow) { r = r * lift; e2 -= lift_bits; continue; }
 			const double h = double(r);
 			O term(h);
 			term.setexponent(term.scale() + e2);

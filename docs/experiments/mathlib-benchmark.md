@@ -107,7 +107,10 @@ Logarithmic values cannot:
   h = double(r), r = r - T(h), repeated until r is 0. T(h) is exact, because h carries at most
   53 bits, and when T carries fewer at that magnitude, h == r. Between steps r is scaled by
   powers of 2, which are exact, so the residual never falls out of double's range. That
-  matters for a 2048-bit `efloat` near 2^-700. A conversion that does not end with r == 0 is
+  matters for a 2048-bit `efloat` near 2^-700. A wide type with a narrow exponent range is also
+  lifted by a power of 16 near the bottom of its range, so the residual does not flush to zero:
+  hfp128 keeps 112 bits down to 2^-260, and an `exp` result near 2^-226 had been read with 53
+  of them (#2167). A conversion that does not end with r == 0 is
   counted and reported. The baseline has none.
 - **Decimal formats** go through their own significand digits and decimal exponent, which
   `efloat` parses.
@@ -182,7 +185,7 @@ A selection, median digits and evaluations per second:
 | efloat<64> (2048 bits) | 616.81 | 1.6e6 | 616.81 | 1.3e5 | 616.81 | 1.7e5 |
 | ereal<16, double> | 255.57 | 5.3e3 | 255.57 | 3.2e2 | 255.57 | 2.0e2 |
 | decimal128 | 34.32 | 1.8e5 | 34.22 | 5.6e4 | 34.22 | 5.5e4 |
-| hfp128 | 16.53 | 2.9e7 | 16.45 | 2.9e7 | 16.33 | 2.8e7 |
+| hfp128 | 33.65 | 1.8e7 | 33.56 | 1.6e5 | 33.61 | 1.9e5 |
 
 What the measurements show:
 - **The IEEE `cfloat`s are correctly rounded throughout**, from `fp8` to `fp256`: every result in
@@ -212,13 +215,22 @@ What the measurements show:
   counted error bound, rounded once after a Ziv test, at 2e5 (decimal32) to 5e4 (decimal128)
   evaluations per second. The check covers the benchmark's inputs; the regression test
   `static/float/dfloat/math/exp_log.cpp` checks a further table against mpmath.
+- **hfloat reaches its truncation floor** since #2167: every result is the exact value truncated
+  to ndigits hex digits, as System/360 truncates, so its worst case is one unit of a leading hex
+  digit of 1, 2^-(fbits - 4) relative: 32.5 digits for hfp128 (it was 16) and 15.7 for hfp64. Its
+  `sqrt` is an exact integer root of the hex significand; `exp` and `log` are hex-native, integer
+  arithmetic on a binary fixed point truncated once after a Ziv test, at 4.8e5 (hfp32) to 1.6e5
+  (hfp128) evaluations per second. That is two orders of magnitude slower than the double shim
+  it replaced at hfp32, whose 24 bits double happened to cover; hfp64's and hfp128's were wrong.
+  The regression test `static/float/hfloat/math/exp_log.cpp` checks a further table against
+  mpmath.
 
 The benchmark found three defects, each filed:
 - **#2166: dfloat's math library went through double** (fixed). decimal128's `exp` kept 16 of
   its 34 digits, and its `log` was inf for every argument above 1e308, which is most of its
   range. decimal64's `exp` and `log` were correctly rounded only 55-60% of the time.
-- **#2167: hfloat's math library goes through double**, `sqrt` included. hfp128 keeps 16 of its
-  34 digits, and hfp64's `log` near 1 loses the bits double cannot hold.
+- **#2167: hfloat's math library went through double** (fixed), `sqrt` included. hfp128 kept 16
+  of its 34 digits, and hfp64's `log` near 1 lost the bits double cannot hold.
 - **#2168: dd, qd and the cascades lose digits in `log` near 1.** The Newton step
   x + a * exp(-x) - 1 cancels: `log(1 + 2^-60)` keeps 18 of dd's 32 digits.
 
@@ -252,5 +264,5 @@ The special-value report shows each type's conventions side by side:
 - A second machine and a second compiler. The throughput numbers depend on both, and so do the
   accuracy numbers of the native types, which come from the platform's libm. The Universal
   types' accuracy should not change, and a second platform would check that.
-- Rerun after #2167 and #2168, which should move hfp128 and the multi-component `log` to their
-  caps. #2166 is done: the decimal rows of the baseline are from its rerun.
+- Rerun after #2168, which should move the multi-component `log` to its cap. #2166 and #2167
+  are done: the decimal and hexadecimal rows of the baseline are from their reruns.
