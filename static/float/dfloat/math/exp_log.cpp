@@ -308,6 +308,34 @@ int VerifyWideFallback(bool reportTestCases) {
 		++fails;
 		if (reportTestCases) std::cerr << "FAIL: dfloat<200> exp2(-800) exp2(800) - 1 = " << dp << '\n';
 	}
+	// past max_precision the engine integer is still sized by the dfloat's own width: a 300-digit
+	// significand times a 210-digit factor kept its high digits only by accident before, and a
+	// 473-digit significand lost its bits on entry (log1p returned 0)
+	{
+		using W300 = dfloat<300, 12, DecimalEncoding::BID, std::uint32_t>;
+		const W300 x(std::string("1") + std::string(298, '0') + "1e-301");      // (10^299 + 1) 10^-301
+		const W300 expected("0.009950330853168082848215357544260741688679609940058797864609559766866664247638911032685696562760161164525605173846484788070747523487701311248535989966562856461546867419131225412812138492956963403566231142006");
+		const W300 r = log1p(x);
+		const W300 dr = (r > expected) ? r - expected : expected - r;
+		if (!(dr < W300("1e-190"))) { ++fails; if (reportTestCases) std::cerr << "FAIL: dfloat<300> log1p((10^299 + 1) 10^-301) is off by " << dr << '\n'; }
+	}
+	{
+		using W500 = dfloat<500, 12, DecimalEncoding::BID, std::uint32_t>;
+		const W500 x(std::string(
+		"103522130467682249425018238987581255649726918228291532302783390259728029067090601285418454"
+		"967844228766593042577479615304025604986714394714954274279767677211481059401013470292037191"
+		"581209993658212562861762184379220161134367961013162631273818642129455673571308910024469518"
+		"172268666379357250122771549253019107716301297773409894124750208440583413946437378945447786"
+		"921393639056949584606731810387732844718289469136832379371211715062187225034331232144606272"
+		"33274173683244105465856") + "e-500");                                                      // 2^1568 10^-500, about 1.035e-28
+		const W500 r = log1p(x);                                           // x - x^2/2: x (1 - 5.2e-29)
+		const W500 d = x - r;
+		if (r.iszero() || !(d > W500(0)) || !(d < x * W500("1e-27"))) { ++fails; if (reportTestCases) std::cerr << "FAIL: dfloat<500> log1p(2^1568 10^-500) = " << r << '\n'; }
+	}
+	{
+		using W1600 = dfloat<1600, 12, DecimalEncoding::BID, std::uint32_t>;
+		if (!(exp10(W1600(3)) == W1600(1000))) { ++fails; if (reportTestCases) std::cerr << "FAIL: dfloat<1600> exp10(3) is not 1000\n"; }
+	}
 	return fails;
 }
 

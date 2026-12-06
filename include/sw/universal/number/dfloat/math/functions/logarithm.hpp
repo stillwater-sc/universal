@@ -49,7 +49,7 @@ dfloat<ndigits, es, Encoding, bt> log(dfloat<ndigits, es, Encoding, bt> x) {
 	Dfloat special;
 	if (dfloat_kernel::log_special(x, special)) return special;
 	return dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -78,7 +78,7 @@ dfloat<ndigits, es, Encoding, bt> log2(dfloat<ndigits, es, Encoding, bt> x) {
 	Dfloat special;
 	if (dfloat_kernel::log_special(x, special)) return special;
 	return dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -119,7 +119,7 @@ dfloat<ndigits, es, Encoding, bt> log10(dfloat<ndigits, es, Encoding, bt> x) {
 	Dfloat special;
 	if (dfloat_kernel::log_special(x, special)) return special;
 	return dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -159,7 +159,7 @@ dfloat<ndigits, es, Encoding, bt> log1p(dfloat<ndigits, es, Encoding, bt> x) {
 	if (x < minus_one) { errno = EDOM; Dfloat nan; nan.setnan(NAN_TYPE_QUIET); return nan; }
 	if (x.isinf()) return x;
 	return dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };

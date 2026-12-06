@@ -56,7 +56,7 @@ dfloat<ndigits, es, Encoding, bt> exp(dfloat<ndigits, es, Encoding, bt> x) {
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(231, 100);
 	bool overflow = false;
 	Dfloat r = dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -83,7 +83,7 @@ dfloat<ndigits, es, Encoding, bt> exp2(dfloat<ndigits, es, Encoding, bt> x) {
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(333, 100);
 	bool overflow = false;
 	Dfloat r = dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -131,7 +131,7 @@ dfloat<ndigits, es, Encoding, bt> exp10(dfloat<ndigits, es, Encoding, bt> x) {
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(1, 1);
 	bool overflow = false;
 	Dfloat r = dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };
@@ -173,7 +173,7 @@ dfloat<ndigits, es, Encoding, bt> expm1(dfloat<ndigits, es, Encoding, bt> x) {
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(231, 100);
 	bool overflow = false;
 	Dfloat r = dfloat_kernel::ziv<Dfloat>([&]<unsigned P>(Dfloat& res, bool last) -> bool {
-		using Eng = dfloat_kernel::engine<P>;
+		using Eng = dfloat_kernel::engine<P, ndigits>;
 		using Int = typename Eng::Int;
 		bool s{ false };
 		int q{ 0 };

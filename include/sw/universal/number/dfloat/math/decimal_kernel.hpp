@@ -130,13 +130,16 @@ inline constexpr unsigned constant_fraction_digits = 224;
 // the largest fixed-point precision: the constants are read with 7 more digits than P
 inline constexpr unsigned max_precision = 210;
 
-// The fixed-point arithmetic with P fraction digits.  Int holds 2P + 36 decimal digits: a product
-// of two fixed-point values below 10^18 (the largest argument an exponential range check lets
-// through), or an exact argument times a constant.
-template<unsigned P>
+// The fixed-point arithmetic with P fraction digits, for a dfloat of ND digits.  Int holds
+// 2 max(P, ND) + 36 decimal digits: a product of two fixed-point values below 10^18 (the largest
+// argument an exponential range check lets through), an exact argument times a constant, or an
+// ND-digit significand times a factor.  ND matters past max_precision, where P is capped below
+// the dfloat's own width and the significand must still enter, and be rounded, whole.
+template<unsigned P, unsigned ND = 0>
 struct engine {
 	static_assert(P + 7 <= constant_fraction_digits, "dfloat_kernel: precision exceeds the stored constants");
-	static constexpr unsigned digits = 2 * P + 36;
+	static constexpr unsigned width = (P > ND) ? P : ND;
+	static constexpr unsigned digits = 2 * width + 36;
 	static constexpr unsigned nbits = ((digits * 3322u) / 1000u + 64u) / 32u * 32u;
 	using Int = blockbinary<nbits, std::uint32_t, BinaryNumberType::Signed>;
 	static constexpr unsigned Q = P + 7;                 // the reductions' wider precision
