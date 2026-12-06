@@ -5,13 +5,22 @@
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// In decimal (#2166): this used to step a double, which is not a step of the decimal format.
+// The neighbour is now the dfloat's own next representable value.
 
 namespace sw { namespace universal {
 
 // nextafter: returns the next representable value of x in the direction of target
 template<unsigned ndigits, unsigned es, DecimalEncoding Encoding, typename bt>
 dfloat<ndigits, es, Encoding, bt> nextafter(dfloat<ndigits, es, Encoding, bt> x, dfloat<ndigits, es, Encoding, bt> target) {
-	return dfloat<ndigits, es, Encoding, bt>(std::nextafter(double(x), double(target)));
+	if (x.isnan()) return x;
+	if (target.isnan()) return target;
+	if (x == target) return target;
+	// from an infinity toward any other value: the finite extreme of the same sign
+	if (x.isinf()) return x.isneg() ? dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxneg) : dfloat<ndigits, es, Encoding, bt>(SpecificValue::maxpos);
+	// stepping to zero keeps the sign of x: nextafter(-minpos, 0) is -0 (operator++ gives -0 there)
+	return (x < target) ? ++x : --x;
 }
 
 }} // namespace sw::universal

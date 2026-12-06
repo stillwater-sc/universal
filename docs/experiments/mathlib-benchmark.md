@@ -181,7 +181,7 @@ A selection, median digits and evaluations per second:
 | efloat<4> (128 bits) | 38.83 | 5.3e7 | 38.83 | 1.8e6 | 38.83 | 1.6e6 |
 | efloat<64> (2048 bits) | 616.81 | 1.6e6 | 616.81 | 1.3e5 | 616.81 | 1.7e5 |
 | ereal<16, double> | 255.57 | 5.3e3 | 255.57 | 3.2e2 | 255.57 | 2.0e2 |
-| decimal128 | 34.32 | 1.8e5 | 16.37 | 1.3e5 | 0.00 | 3.7e5 |
+| decimal128 | 34.32 | 1.8e5 | 34.22 | 5.6e4 | 34.22 | 5.5e4 |
 | hfp128 | 16.53 | 2.9e7 | 16.45 | 2.9e7 | 16.33 | 2.8e7 |
 
 What the measurements show:
@@ -207,10 +207,16 @@ What the measurements show:
 - **The platform's `long double` `expl`/`logl` are correctly rounded 89-91% of the time**, and
   glibc 2.43's `logf` 99%. Its hardest cases sit a fraction of an ulp past a rounding midpoint.
 
+- **Every decimal result passes the correct-rounding check** since #2166, in BID and DPD alike.
+  Their `exp` and `log` are decimal-native: integer arithmetic on a decimal fixed point with a
+  counted error bound, rounded once after a Ziv test, at 2e5 (decimal32) to 5e4 (decimal128)
+  evaluations per second. The check covers the benchmark's inputs; the regression test
+  `static/float/dfloat/math/exp_log.cpp` checks a further table against mpmath.
+
 The benchmark found three defects, each filed:
-- **#2166: dfloat's math library goes through double.** decimal128's `exp` keeps 16 of its 34
-  digits, and its `log` is inf for every argument above 1e308, which is most of its range.
-  decimal64's `exp` and `log` are correctly rounded only 55-60% of the time.
+- **#2166: dfloat's math library went through double** (fixed). decimal128's `exp` kept 16 of
+  its 34 digits, and its `log` was inf for every argument above 1e308, which is most of its
+  range. decimal64's `exp` and `log` were correctly rounded only 55-60% of the time.
 - **#2167: hfloat's math library goes through double**, `sqrt` included. hfp128 keeps 16 of its
   34 digits, and hfp64's `log` near 1 loses the bits double cannot hold.
 - **#2168: dd, qd and the cascades lose digits in `log` near 1.** The Newton step
@@ -246,5 +252,5 @@ The special-value report shows each type's conventions side by side:
 - A second machine and a second compiler. The throughput numbers depend on both, and so do the
   accuracy numbers of the native types, which come from the platform's libm. The Universal
   types' accuracy should not change, and a second platform would check that.
-- Rerun after #2166, #2167 and #2168, which should move decimal128, hfp128 and the
-  multi-component `log` to their caps.
+- Rerun after #2167 and #2168, which should move hfp128 and the multi-component `log` to their
+  caps. #2166 is done: the decimal rows of the baseline are from its rerun.

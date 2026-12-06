@@ -115,12 +115,12 @@ ereal              ereal<2, double>    106          9114   32.21   32.21   32.21
 ereal              ereal<4, double>    212          2058   64.12   64.12   64.12   64.12      - 
 ereal              ereal<8, double>    424         517.5  127.66  127.94  127.94  127.94      - 
 ereal              ereal<16, double>    848         317.7  255.57  255.57  255.57  255.57      - 
-decimal            decimal32            24     4.007e+05    6.31    7.22    7.13    7.53  1.000 
-decimal            decimal32_dpd        24     3.681e+05    6.31    7.22    7.13    7.53  1.000 
-decimal            decimal64            54     1.312e+05    0.00   15.83   15.57   16.56  0.591 1 non-finite results
-decimal            decimal64_dpd        54     1.271e+05    0.00   15.83   15.57   16.56  0.591 1 non-finite results
-decimal            decimal128          113      1.32e+05   -0.00   16.37   14.96   34.32  0.094 24 non-finite results
-decimal            decimal128_dpd      113     1.122e+05   -0.00   16.37   14.96   34.32  0.094 24 non-finite results
+decimal            decimal32            24     2.114e+05    6.31    7.22    7.13    7.53  1.000 
+decimal            decimal32_dpd        24      2.02e+05    6.31    7.22    7.13    7.53  1.000 
+decimal            decimal64            54     1.136e+05   15.32   16.22   16.14   16.56  1.000 
+decimal            decimal64_dpd        54     1.057e+05   15.32   16.22   16.14   16.56  1.000 
+decimal            decimal128          113     5.619e+04   33.30   34.22   34.04   34.32  1.000 
+decimal            decimal128_dpd      113      4.89e+04   33.30   34.22   34.04   34.32  1.000 
 hexadecimal        hfp32                24     3.193e+07    6.02    7.05    6.97    7.53      - 
 hexadecimal        hfp64                56      4.44e+07   15.97   16.41   16.49   17.16      - 
 hexadecimal        hfp128              112     2.873e+07   15.96   16.45   17.59   34.02      - 
@@ -174,12 +174,12 @@ ereal              ereal<2, double>    106          7476   32.21   32.21   32.21
 ereal              ereal<4, double>    212          1282   64.12   64.12   64.12   64.12      - 
 ereal              ereal<8, double>    424         316.6  127.94  127.94  127.94  127.94      - 
 ereal              ereal<16, double>    848         202.3  255.57  255.57  255.57  255.57      - 
-decimal            decimal32            24     6.222e+05    6.32    7.11    7.07    7.53  0.997 
-decimal            decimal32_dpd        24     5.623e+05    6.32    7.11    7.07    7.53  0.997 
-decimal            decimal64            54     2.391e+05    0.00   15.91   12.26   16.56  0.553 48 non-finite results
-decimal            decimal64_dpd        54     2.232e+05    0.00   15.91   12.26   16.56  0.553 48 non-finite results
-decimal            decimal128          113     3.631e+05    0.00    0.00    1.49   34.32  0.113 244 non-finite results
-decimal            decimal128_dpd      113      3.11e+05    0.00    0.00    1.49   34.32  0.113 244 non-finite results
+decimal            decimal32            24     2.193e+05    6.32    7.11    7.07    7.53  1.000 
+decimal            decimal32_dpd        24     2.064e+05    6.32    7.11    7.07    7.53  1.000 
+decimal            decimal64            54     1.139e+05   15.44   16.30   16.24   16.56  1.000 
+decimal            decimal64_dpd        54     1.049e+05   15.44   16.30   16.24   16.56  1.000 
+decimal            decimal128          113     5.467e+04   33.33   34.22   34.06   34.32  1.000 
+decimal            decimal128_dpd      113     4.813e+04   33.33   34.22   34.06   34.32  1.000 
 hexadecimal        hfp32                24     2.833e+07    6.07    7.14    7.10    7.53      - 
 hexadecimal        hfp64                56     4.144e+07   -0.00   16.40   15.80   17.16      - 
 hexadecimal        hfp128              112     2.787e+07   -0.00   16.33   14.12   34.02      - 

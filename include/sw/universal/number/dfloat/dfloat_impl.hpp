@@ -510,10 +510,11 @@ public:
 			--exp;
 		}
 		if (s) {
-			// Negative: next = closer to zero = decrement magnitude
+			// Negative: next = closer to zero = decrement magnitude; -minpos steps to -0
 			sig -= significand_t(1);
-			if (sig.iszero()) { setzero(); return *this; }
-			if (sig < lo_bound) {
+			if (sig.iszero()) { setzero(); setsign(true); return *this; }
+			// below lo_bound borrow a decade, except at emin, where the subnormal coefficient stays
+			if (sig < lo_bound && exp > emin) {
 				sig = hi_bound - significand_t(1);
 				--exp;
 				if (exp < emin) { setzero(); return *this; }
@@ -559,7 +560,8 @@ public:
 			// Positive: previous = decrement significand
 			sig -= significand_t(1);
 			if (sig.iszero()) { setzero(); return *this; }
-			if (sig < lo_bound) {
+			// below lo_bound borrow a decade, except at emin, where the subnormal coefficient stays
+			if (sig < lo_bound && exp > emin) {
 				sig = hi_bound - significand_t(1);
 				--exp;
 				if (exp < emin) { setzero(); return *this; }
@@ -1047,6 +1049,15 @@ public:
 		dfloat r;
 		r.normalize_wide_and_pack(false, e, F, !rem.iszero());
 		return r;
+	}
+
+	// Round s * significand * 10^exponent to ndigits, to nearest, ties to even, and take that
+	// value; sticky says the exact value exceeds significand * 10^exponent by a nonzero amount
+	// below its last digit.  For the math library's decimal kernels (#2166), which keep a guard
+	// digit past ndigits, so the digit that decides the rounding is among the dropped ones.
+	constexpr dfloat& round_to_nearest(bool s, int exponent, const wide_significand_t& significand, bool sticky) noexcept {
+		round_and_pack(s, exponent, significand, sticky);
+		return *this;
 	}
 
 protected:
