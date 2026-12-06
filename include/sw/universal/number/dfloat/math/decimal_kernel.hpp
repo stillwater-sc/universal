@@ -38,7 +38,6 @@
 #include <cerrno>
 #include <cstdint>
 #include <array>
-#include <vector>
 #include <universal/internal/blockbinary/blockbinary.hpp>
 #include <universal/number/shared/nan_encoding.hpp>
 
@@ -146,10 +145,13 @@ struct engine {
 	static constexpr unsigned Q = P + 7;                 // the reductions' wider precision
 
 	// 10^n, n <= digits.  The table lives on the heap: for a wide dfloat it is megabytes
-	// (dfloat<1600>: 3237 integers of 1348 bytes), too large for a stack temporary.
+	// (dfloat<1600>: 3237 integers of 1348 bytes), too large for a stack temporary.  It is
+	// allocated once and never freed, so it outlives every static object: a destructor that
+	// calls exp or log during shutdown still finds it.  (The other cached constants are
+	// blockbinary values, trivially destructible, so they stay valid too.)
 	static const Int& p10(unsigned n) {
-		static const std::vector<Int> table = [] {
-			std::vector<Int> t(digits + 1);
+		static const Int* const table = [] {
+			Int* t = new Int[digits + 1];
 			t[0] = Int(1);
 			const Int ten(10);
 			for (unsigned i = 1; i <= digits; ++i) t[i] = t[i - 1] * ten;

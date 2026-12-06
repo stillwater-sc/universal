@@ -400,6 +400,16 @@ int VerifySpecialValues(bool reportTestCases) {
 	return fails;
 }
 
+// A static object constructed before main whose destructor evaluates exp: the engine's
+// tables are first built inside main, so with ordinary function-local statics they would be
+// destroyed before this object, and the destructor would read freed memory (seen by ASan).
+struct ShutdownUse {
+	~ShutdownUse() {
+		if (!(exp(decimal128(1)) == decimal128("2.718281828459045235360287471352662"))) std::cerr << "FAIL: exp during static destruction\n";
+	}
+};
+ShutdownUse shutdown_use;
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
