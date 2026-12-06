@@ -8,6 +8,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cerrno>
+#include <cmath>
 #include <limits>
 
 #include <universal/number/shared/multidouble_exact.hpp>
@@ -56,6 +57,11 @@ namespace sw { namespace universal {
 			const int k = std::ilogb(a[0]);
 			if (k > 500 || k < -500) return log(ldexp(a, -k)) + multidouble::constant<qd_cascade>(multidouble::constants::ln2) * qd_cascade(static_cast<double>(k));
 		}
+
+		// Near 1 the Newton step's a exp(-x) - 1 cancels, and its error stays near the precision of 1
+		// however small the result: log(1 + 2^-60) kept 18 of dd's 32 digits.  a - 1 is exact there,
+		// and the atanh series of log1p keeps its full relative accuracy (#2168).
+		if (std::fabs(a[0] - 1.0) < 0.25) return multidouble::log1p_small(a - 1.0);
 
 		qd_cascade x = std::log(a[0]);  // Initial approximation (~16 digits)
 		x = x + a * exp(-x) - 1.0;      // First iteration (~32 digits)

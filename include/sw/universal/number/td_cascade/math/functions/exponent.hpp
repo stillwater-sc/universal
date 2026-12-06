@@ -8,6 +8,8 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <universal/number/shared/multidouble_exact.hpp>
+
 namespace sw { namespace universal {
 
 	// fwd reference
@@ -62,7 +64,7 @@ namespace sw { namespace universal {
         if (x.isone()) return tdc_e;
 
         double m = std::floor(x[0] / tdc_ln2[0] + 0.5);
-        td_cascade r = mul_pwr2(x - tdc_ln2 * m, inv_k);
+        td_cascade r = mul_pwr2(multidouble::reduce_ln2(x, m), inv_k);
         td_cascade s, p, t;
         double thresh = inv_k * tdc_eps;
 

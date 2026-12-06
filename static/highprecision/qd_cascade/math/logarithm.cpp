@@ -167,6 +167,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLog1pSmall<qd_cascade>("qd_cascade", 200, reportTestCases), "qd_cascade log1p near 0", "log1p");
 	// log at the ends of the exponent range (#1667)
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogRange<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade log range", "log");
+	// log near 1 keeps its relative accuracy: the Newton step cancelled there (#2168)
+	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogNearOne<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade log near 1", "log");
 	using namespace detail;
 	// qd_cascade log() is verified against known constants (qdc_ln2, qdc_ln10, qdc_e)
 	// which are accurate to full 4-component precision. Threshold 1e-62 is near

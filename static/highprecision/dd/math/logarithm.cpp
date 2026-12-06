@@ -321,6 +321,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLog1pSmall<dd>("dd", 200, reportTestCases), "dd log1p near 0", "log1p");
 	// log at the ends of the exponent range (#1667)
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogRange<dd>("dd", reportTestCases), "dd log range", "log");
+	// log near 1 keeps its relative accuracy: the Newton step cancelled there (#2168)
+	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogNearOne<dd>("dd", reportTestCases), "dd log near 1", "log");
 	std::cout << "NOTE: double-double log functions are LESS accurate than stdlib double: \ncurrently log() is accurate to just 14 digits, double-double should have 32 digits of accuracy\n";
 	nrOfFailedTestCases += ReportTestResult(VerifyLogFunction<dd>(reportTestCases, 1.0e-14), "double-double", "log()");
 	nrOfFailedTestCases += ReportTestResult(VerifyLog2Function<dd>(reportTestCases, 1.0e-14), "double-double", "log2()");
