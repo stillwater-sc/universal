@@ -16,7 +16,8 @@
 //     and rounded once: x^n = N^n 10^(q n), with the quantum q n of repeated multiplication, and
 //     x^-n = 10^m / N^n, divided with a sticky remainder.  Every power that is representable or a
 //     rounding midpoint has at most ndigits + 1 digits, so it is among these, and is exact.
-//   - y = 1/2 is sqrt.
+//   - y = 1/2 is sqrt.  Any other fractional y = N/D (lowest terms) whose power is exact, a
+//     midpoint included, needs x = R^D 10^(t D); it is then the integer power R^N 10^(t N).
 //   - Otherwise pow(x, y) = exp(y log|x|), in the fixed-point engine of exp and log
 //     (math/decimal_kernel.hpp) with P + 10 digits: y magnifies log's absolute error, and the
 //     exponent check keeps |y log|x|| below 10^5, so 10 more digits cover it.  log|x| near 1 is
@@ -111,6 +112,67 @@ inline bool pow_integer(const Dfloat& x, bool nneg, unsigned long long n, bool r
 	return true;
 }
 
+// A fractional y = N / D in lowest terms (D = 2^a 5^b, from y's decimal digits) gives an exact,
+// representable or midpoint, x^y only when x is a perfect D-th power: x = R^D 10^(t D) with R free
+// of trailing zeros, so x^y = R^N 10^(t N).  An approximation cannot decide such a midpoint
+// (pow(25, 5.5) = 5^11 = 48828125 is a tie at 7 digits), so this rounds it exactly, through the
+// integer power of the root.  Returns false when x^y is not of that form.
+template<typename Dfloat>
+inline bool pow_rational(const Dfloat& x, const Dfloat& y, Dfloat& r) {
+	constexpr unsigned nd = Dfloat::ndigits;
+	using Int = decimal_int<4 * nd + 24>;
+	auto unpack_int = [](const Dfloat& v, int& q) {
+		bool s{ false };
+		typename Dfloat::significand_t sig;
+		v.unpack(s, q, sig);
+		Int N(0);
+		for (unsigned i = 0; i < Dfloat::significand_t::nbits; ++i) if (sig.at(i)) N.setbit(i, true);
+		strip(N, q);
+		return N;
+	};
+	int qy{ 0 };
+	Int Ny = unpack_int(y, qy);
+	if (qy >= 0) return false;                                          // an integer y
+	// a root of degree D > 3.33 ndigits is 1, which leaves only x = 10^k: 10^(k N / D)
+	if (static_cast<unsigned>(-qy) > 2 * nd + 4) return false;
+	Int D = pow10_of<Int>(static_cast<unsigned>(-qy));
+	{
+		Int a = Ny, b = D;                                               // gcd(N, 10^-q)
+		while (!b.iszero()) { const Int t = a % b; a = b; b = t; }
+		Ny /= a;
+		D /= a;
+	}
+	if (!(D < Int(static_cast<long long>(4 * nd + 8)))) return false;
+	const long long d = static_cast<long long>(D);
+	int qx{ 0 };
+	const Int Nx = unpack_int(x, qx);
+	if (qx % d != 0) return false;
+	// R = Nx^(1/d), exactly or not at all: a bisection on R^d, which has at most ndigits digits
+	Int R(1);
+	if (!(Nx == Int(1))) {
+		auto power_cmp = [&](const Int& base) {                         // sign of base^d - Nx
+			Int v(1);
+			for (long long i = 0; i < d; ++i) {
+				v *= base;
+				if (Nx < v) return 1;
+			}
+			return (v == Nx) ? 0 : -1;
+		};
+		Int lo(1), hi(2);                                               // lo^d <= Nx < hi^d
+		while (power_cmp(hi) <= 0) hi *= Int(2);
+		while (lo + Int(1) < hi) {
+			const Int mid = (lo + hi) / Int(2);
+			if (power_cmp(mid) <= 0) lo = mid; else hi = mid;
+		}
+		if (power_cmp(lo) != 0) return false;
+		R = lo;
+	}
+	// |N| is bounded by the exact-power path: a longer power is neither representable nor a midpoint
+	if (!(Ny < Int(10000000))) return false;
+	const Dfloat root = round_to<Dfloat>(false, static_cast<int>(qx / d), R);   // exact: R <= Nx
+	return pow_integer(root, y.isneg(), static_cast<unsigned long long>(static_cast<long long>(Ny)), false, r);
+}
+
 } // namespace dfloat_kernel
 
 // power function
@@ -178,6 +240,14 @@ dfloat<ndigits, es, Encoding, bt> pow(dfloat<ndigits, es, Encoding, bt> x, dfloa
 		}
 	}
 	if (!xneg && y == Dfloat(0.5)) return sqrt(x);
+	// an exact fractional power, a midpoint included: x a perfect power of y's denominator
+	if (!xneg && !yint) {
+		Dfloat r;
+		if (dfloat_kernel::pow_rational(x, y, r)) {
+			if (r.isinf() || r.iszero()) errno = ERANGE;
+			return r;
+		}
+	}
 
 	constexpr long long limit = dfloat_kernel::exp_limit<Dfloat>(231, 100);
 	bool overflow = false;

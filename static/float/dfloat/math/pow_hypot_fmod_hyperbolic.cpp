@@ -380,6 +380,17 @@ int VerifyExactCases(bool reportTestCases) {
 	same(pow(Dfloat(10), Dfloat(3)), "1000", "pow(10, 3)");
 	same(pow(Dfloat("1.5"), Dfloat(1)), "1.5", "pow(1.5, 1)");
 	same(pow(Dfloat(4), Dfloat("0.5")), "2", "pow(4, 0.5)");
+	// exact fractional powers: x a perfect power of y's denominator
+	same(pow(Dfloat(16), Dfloat("0.75")), "8", "pow(16, 0.75)");
+	same(pow(Dfloat("0.25"), Dfloat("-1.5")), "8", "pow(0.25, -1.5)");
+	same(pow(Dfloat("1e6"), Dfloat("1.5")), "1e9", "pow(1e6, 1.5)");
+	{
+		// 25^(k + 1/2) = 5^(2k + 1) with ndigits + 1 digits ends in 5: an exact rounding midpoint,
+		// which an approximation cannot decide; ties to even
+		const char* y = (Dfloat::ndigits == 7) ? "5.5" : (Dfloat::ndigits == 16 ? "11.5" : "24.5");
+		const char* e = (Dfloat::ndigits == 7) ? "48828120" : (Dfloat::ndigits == 16 ? "11920928955078120" : "17763568394002504646778106689453120");
+		same(pow(Dfloat(25), Dfloat(y)), e, "pow(25, k + 1/2), a midpoint");
+	}
 	same(hypot(Dfloat(3), Dfloat(4)), "5", "hypot(3, 4)");
 	same(hypot(Dfloat("0.3"), Dfloat("0.4")), "0.5", "hypot(0.3, 0.4)");
 	same(hypot(Dfloat(0), Dfloat(-7)), "7", "hypot(0, -7)");
