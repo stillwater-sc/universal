@@ -447,8 +447,17 @@ int VerifySpecialValues(bool reportTestCases) {
 	check(posinf(pow(Dfloat(10), Dfloat(Dfloat::emax + 2 * static_cast<int>(Dfloat::ndigits)))) && errno == ERANGE, "pow(10, past emax) is not inf with ERANGE");
 	errno = 0;
 	check(posinf(pow(three, Dfloat("1e6"))) && errno == ERANGE, "pow(3, 1e6) is not inf with ERANGE");
-	check(pzero(pow(three, Dfloat("-1e6"))), "pow(3, -1e6) is not +0");
-	check(neginf(pow(-three, Dfloat(1000001))), "pow(-3, 1000001) is not -inf");
+	errno = 0;
+	check(pzero(pow(three, Dfloat("-1e6"))) && errno == ERANGE, "pow(3, -1e6) is not +0 with ERANGE");
+	errno = 0;
+	check(neginf(pow(-three, Dfloat(1000001))) && errno == ERANGE, "pow(-3, 1000001) is not -inf with ERANGE");
+	// a base of -1 with an integer y too large for the exact-power path is still +-1
+	check(pow(-one, Dfloat("1e60")) == one && pow(-one, Dfloat("-2e70")) == one, "pow(-1, huge even) is not 1");
+	check(pow(-one, Dfloat("1234567")) == -one, "pow(-1, odd) is not -1");
+	{
+		std::string odd(Dfloat::ndigits, '9');                          // the largest odd integer of ndigits digits
+		check(pow(-one, Dfloat(odd.c_str())) == -one, "pow(-1, 99...9) is not -1");
+	}
 	// hypot
 	check(posinf(hypot(inf, nan)) && posinf(hypot(nan, ninf)), "hypot(inf, NaN) is not inf");
 	check(hypot(nan, one).isnan(), "hypot(NaN, 1) is not NaN");
@@ -466,18 +475,50 @@ int VerifySpecialValues(bool reportTestCases) {
 	check(cosh(nzero) == one && pzero(acosh(one)), "cosh(-0) is not 1 or acosh(1) is not +0");
 	errno = 0;
 	check(acosh(half).isnan() && errno == EDOM, "acosh(0.5) is not NaN with EDOM");
+	// errno is reset before every call whose range error is checked, so one call's ERANGE cannot
+	// stand in for another's
 	errno = 0;
-	check(posinf(atanh(one)) && neginf(atanh(-one)) && errno == ERANGE, "atanh(+-1) is not +-inf with ERANGE");
+	check(posinf(atanh(one)) && errno == ERANGE, "atanh(1) is not +inf with ERANGE");
+	errno = 0;
+	check(neginf(atanh(-one)) && errno == ERANGE, "atanh(-1) is not -inf with ERANGE");
 	errno = 0;
 	check(atanh(two).isnan() && errno == EDOM, "atanh(2) is not NaN with EDOM");
 	errno = 0;
-	check(posinf(sinh(Dfloat(100000))) && neginf(sinh(Dfloat(-100000))) && posinf(cosh(Dfloat(-100000))) && errno == ERANGE, "sinh/cosh(+-1e5) is not inf with ERANGE");
+	check(posinf(sinh(Dfloat(100000))) && errno == ERANGE, "sinh(1e5) is not inf with ERANGE");
+	errno = 0;
+	check(neginf(sinh(Dfloat(-100000))) && errno == ERANGE, "sinh(-1e5) is not -inf with ERANGE");
+	errno = 0;
+	check(posinf(cosh(Dfloat(-100000))) && errno == ERANGE, "cosh(-1e5) is not inf with ERANGE");
 	check(sinh(nan).isnan() && cosh(nan).isnan() && tanh(nan).isnan() && asinh(nan).isnan() && acosh(nan).isnan() && atanh(nan).isnan(), "a hyperbolic function of NaN is not NaN");
 	// the odd functions are exactly odd
 	for (const char* v : { "0.05", "0.7", "3.25", "40" }) {
 		const Dfloat a(v);
 		check(sinh(-a) == -sinh(a) && tanh(-a) == -tanh(a) && asinh(-a) == -asinh(a) && cosh(-a) == cosh(a), "a hyperbolic function is not exactly odd or even");
 	}
+	return fails;
+}
+
+// A dfloat wider than the stored constants (195 digits or more) is evaluated at max_precision:
+// about 200 correct digits.  pow near 1 used to overflow the engine's integer there: the log1p
+// factor form D F carried ndigits + P digits, and y times it did not fit.
+int VerifyWidePow(bool reportTestCases) {
+	using Wide = dfloat<200, 12, DecimalEncoding::BID, std::uint32_t>;
+	int fails = 0;
+	auto close = [&](const Wide& r, const char* expected, const char* what) {
+		const Wide e(expected);
+		const Wide d = (r > e) ? r - e : e - r;
+		if (r.isnan() || r.isinf() || !(d < e * Wide("1e-185"))) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: dfloat<200> " << what << " = " << r << '\n';
+		}
+	};
+	// 200 significant digits each: 1.05 + 1e-199 and 0.25 + 1e-200
+	close(pow(Wide("1.05" + std::string(196, '0') + "1"), Wide("0.25" + std::string(197, '0') + "1")),
+		"1.012272234429039270743263897630621713964481171975660631595487939975980467564987923074644660669082413718587989425517475356393294472302092568247730325576602156495328097528389359968581512338825818126601031655",
+		"pow(1.05 + 1e-199, 0.25 + 1e-200)");
+	close(pow(Wide("1." + std::string(119, '0') + "1"), Wide("1e120")),
+		"2.718281828459045235360287471352662497757247093699959574966967627724076630353547594571382178525166427427466391932003059920458272682399520955220190559584264381859508781777963703279750016018714880074245486116",
+		"pow(1 + 1e-120, 1e120)");
 	return fails;
 }
 
@@ -532,6 +573,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal32>(reportTestCases), "decimal32 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal64>(reportTestCases), "decimal64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal128>(reportTestCases), "decimal128 special values", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWidePow(reportTestCases), "dfloat<200> pow", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

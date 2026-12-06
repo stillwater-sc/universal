@@ -21,6 +21,8 @@
 //     (math/decimal_kernel.hpp) with P + 10 digits: y magnifies log's absolute error, and the
 //     exponent check keeps |y log|x|| below 10^5, so 10 more digits cover it.  log|x| near 1 is
 //     the factor form D F of log1p, so y D is exact.  The Ziv test rounds once.
+//   - As in the kernel, a dfloat of 195 digits or more is evaluated once at max_precision: about
+//     200 correct digits, fewer when a large |y| magnifies log's error, and not correct rounding.
 #include <cerrno>
 #include <universal/number/dfloat/math/decimal_kernel.hpp>
 #include <universal/number/dfloat/math/functions/exponent.hpp>
@@ -151,6 +153,8 @@ dfloat<ndigits, es, Encoding, bt> pow(dfloat<ndigits, es, Encoding, bt> x, dfloa
 		return dfloat_kernel::quiet_nan<Dfloat>();
 	}
 	const bool rneg = xneg && yodd;
+	// |x| = 1 (x = -1 here): +-1 for every integer y, also past the exact-power path (|y| >= 10^7)
+	if (abs(x) == one) return rneg ? -one : one;
 
 	// an integer y: the exact power, when it is short enough to be representable or a midpoint
 	if (yint) {
@@ -204,6 +208,19 @@ dfloat<ndigits, es, Encoding, bt> pow(dfloat<ndigits, es, Encoding, bt> x, dfloa
 			M = Eng::log(Nx, qx, lneg, err);
 			ME = Int(static_cast<long long>(err));
 			me = -ip;
+		}
+		// M keeps PL + 8 significant digits: D F has up to ndigits + PL + 2, and Ny M must fit the
+		// engine's integer for a dfloat wider than PL (#2172); the dropped digits are below 10^-(PL + 7)
+		// of M, and move ME by a unit
+		{
+			const unsigned md = Eng::count_digits(M);
+			if (md > PL + 8) {
+				const int drop = static_cast<int>(md - (PL + 8));
+				bool dropped{ false };
+				M = Eng::scale(M, -drop, dropped);
+				ME = Eng::scale(ME, -drop, dropped) + Int(2);
+				me += drop;
+			}
 		}
 		const bool tneg = (lneg != yneg);
 		// |y log|x|| >= 10^top: past the exponent range when top >= 18 (limit < 10^18)

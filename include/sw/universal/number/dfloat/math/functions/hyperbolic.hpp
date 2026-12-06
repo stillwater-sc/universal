@@ -20,6 +20,9 @@
 //                              x^2 +- 1 scaled to P + 2 digits; log(2|x|) past 10^(P/2); acosh near
 //                              1 is log1p(d + sqrt(2d + d^2)) on the exact d = x - 1
 //   atanh                      (log(1 + |x|) - log(1 - |x|)) / 2, 1 +- |x| exact
+//
+// As in the kernel, a dfloat of 195 digits or more is evaluated once at max_precision: about 200
+// correct digits, not correct rounding (cosh(1e-110) of a 250-digit dfloat loses its 5e-221).
 #include <cerrno>
 #include <universal/number/dfloat/math/decimal_kernel.hpp>
 #include <universal/number/dfloat/math/functions/exponent.hpp>
