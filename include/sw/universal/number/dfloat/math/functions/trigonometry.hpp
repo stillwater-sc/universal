@@ -20,10 +20,11 @@
 //   atan2           atan of the smaller over the larger magnitude, placed in its quadrant
 //
 // sin, cos and tan of arguments past the stored digits of 2/pi (es > 12, or a significand wider
-// than 1605 digits) return a quiet NaN and set errno to EDOM.  As in the kernel (see ziv), correct
-// rounding is certified up to 85 digits; from 86 to 194 the second evaluation is capped at
-// max_precision and rounded as it is, and from 195 a single evaluation is: about 200 correct
-// digits, so a result within 10^-(210 - ndigits) of a rounding midpoint can round the wrong way.
+// than 1605 digits) return a quiet NaN and set errno to EDOM.  As in the kernel (see ziv), a
+// result is correctly rounded unless it lies within about 10^-(2 ndigits + 30) of a rounding
+// midpoint, up to 85 digits; from 86 to 194 the second evaluation is capped at max_precision, and
+// from 195 a single evaluation is: about 200 correct digits, so a result within
+// 10^-(210 - ndigits) of a midpoint can round the wrong way.
 #include <cerrno>
 #include <universal/number/dfloat/math/decimal_kernel.hpp>
 #include <universal/number/dfloat/math/decimal_trig_kernel.hpp>
