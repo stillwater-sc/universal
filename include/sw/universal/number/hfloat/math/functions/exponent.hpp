@@ -165,9 +165,14 @@ template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> expm1(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	if (x.iszero()) return Hfloat(0);
-	// |x| < 2^-(fbits + 8): expm1(x) lies between x and x (1 + x), within a unit of x, so the result
-	// is x for x > 0 and the hfloat next to x toward zero for x < 0
-	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) return x.isneg() ? hfloat_kernel::step(x, false) : x;
+	// |x| < 2^-(fbits + 8): 0 < expm1(x) - x < x^2, within a unit of x, so the result is x for x > 0
+	// and the hfloat next to x toward zero for x < 0 (zero, with ERANGE, from the smallest normal)
+	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) {
+		if (!x.isneg()) return x;
+		const Hfloat r = hfloat_kernel::step(x, false);
+		if (r.iszero()) errno = ERANGE;
+		return r;
+	}
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;
@@ -204,7 +209,7 @@ hfloat<ndigits, es, bt> expm1(hfloat<ndigits, es, bt> x) {
 		// x <= -1/16, -fbits <= k <= 0: expm1(x) = exp(x) - 1 in (-1, -0.06], in units of 2^-P
 		Int Ep(E);
 		Ep >>= static_cast<int>(-k);
-		const unsigned long long eE = (err >> -k) + 1;
+		const unsigned long long eE = ((-k < 64) ? (err >> -k) : 0) + 1;   // -k reaches fbits, past 64 for hfp128
 		return hfloat_kernel::decide(res, true, -ip, Eng::S() - Ep, Int(static_cast<long long>(eE)), last);
 	});
 }

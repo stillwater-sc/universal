@@ -149,9 +149,14 @@ hfloat<ndigits, es, bt> log1p(hfloat<ndigits, es, bt> x) {
 	const Hfloat minus_one(-1);
 	if (x == minus_one) { errno = ERANGE; return Hfloat(SpecificValue::maxneg); }
 	if (x < minus_one) { errno = EDOM; return Hfloat(0); }
-	// |x| < 2^-(fbits + 8): log1p(x) lies between x (1 - x/2) and x, within a unit of x, so the
-	// result is the hfloat next to x toward zero for x > 0, and x for x < 0
-	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) return x.isneg() ? x : hfloat_kernel::step(x, false);
+	// |x| < 2^-(fbits + 8): 0 < x - log1p(x) < x^2, within a unit of x, so the result is the hfloat
+	// next to x toward zero for x > 0 (zero, with ERANGE, from the smallest normal), and x for x < 0
+	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) {
+		if (x.isneg()) return x;
+		const Hfloat r = hfloat_kernel::step(x, false);
+		if (r.iszero()) errno = ERANGE;
+		return r;
+	}
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;
 		using Int = typename Eng::Int;

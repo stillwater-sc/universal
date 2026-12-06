@@ -211,10 +211,19 @@ public:
 
 	// Assign the exact value f * 2^scale2, truncated to ndigits hex digits: the one rounding step of
 	// every operation, for the hex-native math library (#2167). Past emax it saturates to maxpos /
-	// maxneg, and below the smallest normal it is zero.
+	// maxneg, and below the smallest normal it is zero. A register narrower than the fraction is
+	// widened, and the range is decided in long long before any int arithmetic on the scale, so
+	// every int scale is accepted.
 	template<unsigned C>
 	constexpr hfloat& assign_truncated(bool negative, const hfloat_detail::wide<C>& f, int scale2) noexcept {
-		normalize_chop(negative, 0, f, -scale2);
+		constexpr unsigned W = (C > fbits) ? C : fbits;
+		const hfloat_detail::wide<W> g = f.template resize<W>();
+		const int m = g.msb();
+		if (m < 0) { setzero(); return *this; }
+		const long long t = static_cast<long long>(m) + scale2;   // the value lies in [2^t, 2^(t+1))
+		if (t >= 4LL * emax) { if (negative) maxneg(); else maxpos(); return *this; }
+		if (t < 4LL * (emin - 1)) { setzero(); return *this; }
+		normalize_chop(negative, 0, g, -scale2);                   // |scale2| <= |t| + m here
 		return *this;
 	}
 

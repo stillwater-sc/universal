@@ -19,6 +19,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 #include <universal/number/hfloat/hfloat.hpp>
@@ -495,6 +496,38 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
+// the review of #2167: assign_truncated at any register width and any int scale, the expm1 error
+// shift for hfp128 (k reaches -fbits = -112, past a 64-bit shift), and ERANGE when a tiny-argument
+// shortcut underflows to zero
+int VerifyEdges(bool reportTestCases) {
+	int fails = 0;
+	auto check = [&](bool ok, const std::string& what) {
+		if (!ok) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; }
+	};
+	{
+		hfp32 r;
+		r.assign_truncated(false, hfloat_detail::wide<8>::from_u64(1), 0);       // a register narrower than fbits
+		check(r == hfp32(1), "hfp32 assign_truncated from wide<8> is " + text_of(r));
+		r.assign_truncated(false, hfloat_detail::wide<8>::from_u64(1), std::numeric_limits<int>::min());
+		check(r.iszero(), "hfp32 assign_truncated at scale INT_MIN is " + text_of(r));
+		r.assign_truncated(true, hfloat_detail::wide<8>::from_u64(1), std::numeric_limits<int>::max());
+		check(r == hfp32(SpecificValue::maxneg), "hfp32 assign_truncated at scale INT_MAX is " + text_of(r));
+	}
+	// expm1(-50) = -(1 - 1.9e-22): the hfp128 result keeps 18 hex F digits and then exp(-50)'s bits
+	check(text_of(expm1(hfp128(-50))) == "-:0:FFFFFFFFFFFFFFFFFF16D4155C0F", "hfp128 expm1(-50) = " + text_of(expm1(hfp128(-50))));
+	{
+		const hfp32 minneg(SpecificValue::minneg), minpos(SpecificValue::minpos);
+		errno = 0;
+		check(expm1(minneg).iszero() && errno == ERANGE, "hfp32 expm1(minneg) is not 0 with ERANGE");
+		errno = 0;
+		check(log1p(minpos).iszero() && errno == ERANGE, "hfp32 log1p(minpos) is not 0 with ERANGE");
+		const hfp32 next = nextafter(minneg, hfp32(-1));                         // one unit farther from zero
+		errno = 0;
+		check(expm1(next) == minneg && errno == 0, "hfp32 expm1(minneg - unit) is not minneg without ERANGE");
+	}
+	return fails;
+}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -546,6 +579,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7> and hfloat<6,12>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEdges(reportTestCases), "edges", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
