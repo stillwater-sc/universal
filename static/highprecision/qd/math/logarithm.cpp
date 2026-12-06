@@ -283,6 +283,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLog1pSmall<qd>("qd", 200, reportTestCases), "qd log1p near 0", "log1p");
 	// log at the ends of the exponent range (#1667)
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogRange<qd>("qd", reportTestCases), "qd log range", "log");
+	// log near 1 keeps its relative accuracy: the Newton step cancelled there (#2168)
+	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogNearOne<qd>("qd", reportTestCases), "qd log near 1", "log");
 	// References are computed at full qd precision using mathematical identities
 	// (log(exp(x))==x, log2(2^i)==i, log10(10^i)==i) -- no double-precision oracle needed.
 	// Threshold is near qd epsilon (~1.5e-63 = 2^-209).

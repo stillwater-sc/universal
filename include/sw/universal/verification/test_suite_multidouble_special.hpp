@@ -14,9 +14,11 @@
 //                               required to agree to P - 22 bits, relative (lgamma relative to
 //                               max(|lgamma|, 1), since it vanishes at 1 and 2)
 //   the hyperbolic functions    ereal<8>, about 424 bits; required to agree to P - 12 bits
+//   log near 1, exp's range     ereal<8>; required to agree to P - 3 bits (#2168)
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <string>
 #include <universal/number/ereal/ereal.hpp>
 #include <universal/verification/multidouble_special_vectors.hpp>
@@ -181,6 +183,79 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				if (report) std::cerr << "  FAIL " << tag << " log(" << v << "): " << bits << " bits, want " << required << '\n';
 			}
 		}
+		return fails;
+	}
+
+	// a random value with every limb filled: sum of u_j 2^(-53 j) for u_j uniform in (-1, 1)
+	template<typename Real>
+	Real full_limbs(std::mt19937_64& rng) {
+		std::uniform_real_distribution<double> u(-1.0, 1.0);
+		Real r(0.0);
+		for (int j = 0; j < precision<Real> / 53; ++j) r += Real(std::ldexp(u(rng), -53 * j));
+		return r;
+	}
+
+	// log, log2 and log10 near 1, where the Newton step x + a exp(-x) - 1 cancelled and kept only the
+	// precision of 1: log(dd(1) + 2^-60) had 18 of 32 digits (#2168).  The arguments are 1 +/- 2^-k up
+	// to past the precision, and random full-limb values within 2^-k of 1.
+	template<typename Real>
+	int VerifyLogNearOne(const std::string& tag, bool report) {
+		const double required = precision<Real> - 3.0;
+		int fails = 0;
+		double worst = 1000.0;
+		auto check = [&](const Real& a) {
+			const Oracle ea = to_oracle(a);
+			const Oracle ref = log(ea);
+			const double b[3] = { agreement(log(a), ref, 0.0),
+			                      agreement(log2(a), ref / log(Oracle(2.0)), 0.0),
+			                      agreement(log10(a), ref / log(Oracle(10.0)), 0.0) };
+			for (int i = 0; i < 3; ++i) {
+				worst = std::fmin(worst, b[i]);
+				if (b[i] < required) {
+					++fails;
+					if (report) std::cerr << "  FAIL " << tag << ' ' << (i == 0 ? "log" : (i == 1 ? "log2" : "log10"))
+					                      << "(1 + " << double(a - Real(1.0)) << "): " << b[i] << " bits, want " << required << '\n';
+				}
+			}
+		};
+		for (int k = 1; k <= precision<Real> + 4; ++k) {
+			check(Real(1.0) + Real(std::ldexp(1.0, -k)));
+			check(Real(1.0) - Real(std::ldexp(1.0, -k)));
+		}
+		std::mt19937_64 rng(2168);
+		for (int i = 0; i < 200; ++i) {
+			const int k = 2 + static_cast<int>(rng() % static_cast<unsigned>(precision<Real>));
+			check(Real(1.0) + full_limbs<Real>(rng) * Real(std::ldexp(1.0, -k)));
+		}
+		if (report) std::cout << "  " << tag << " log near 1: worst agreement " << worst << " of " << precision<Real> << " bits\n";
+		return fails;
+	}
+
+	// exp across its range: the reduction x - m ln 2 used a multi-double ln 2, whose rounding error
+	// times m became a relative error of the result: dd exp kept 99 of 106 bits at x = 331 (#2168)
+	template<typename Real>
+	int VerifyExpRange(const std::string& tag, bool report) {
+		const double required = precision<Real> - 3.0;
+		int fails = 0;
+		double worst = 1000.0;
+		auto check = [&](const Real& x) {
+			const Oracle ref = exp(to_oracle(x));
+			// near the bottom of double's range the low limbs fall below 2^-1074: only the bits
+			// above it exist, about 65 of qd's 212 at exp(-699)
+			const double above = std::log2(double(ref)) + 1074.0 - 3.0;
+			const double want = std::fmin(required, above);
+			const double b = agreement(exp(x), ref, 0.0);
+			worst = std::fmin(worst, b - want + required);
+			if (b < want) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " exp(" << double(x) << "): " << b << " bits, want " << want << '\n';
+			}
+		};
+		std::mt19937_64 rng(2168);
+		for (double s : { 1.0, 8.0, 64.0, 350.0, 700.0 }) {
+			for (int i = 0; i < 40; ++i) check(full_limbs<Real>(rng) * Real(s));
+		}
+		if (report) std::cout << "  " << tag << " exp range: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
 	}
 

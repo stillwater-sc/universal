@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <universal/number/qd/qd.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/test_suite_multidouble_special.hpp>
 
 namespace sw { namespace universal {
 	namespace detail {
@@ -249,6 +250,8 @@ try {
 	// -- no double-precision oracle needed.
 	// Threshold is near qd epsilon (~1.5e-63 = 2^-209).
 #if REGRESSION_LEVEL_1
+	// exp keeps its precision across the range: the reduction forms m ln 2 exactly (#2168)
+	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyExpRange<qd>("qd", reportTestCases), "qd exp range", "exp");
 	nrOfFailedTestCases += ReportTestResult(VerifyExpFunction<qd>(reportTestCases, 1.0e-60), "quad-double", "exp()");
 	nrOfFailedTestCases += ReportTestResult(VerifyExp2Function<qd>(reportTestCases, 1.0e-60), "quad-double", "exp2()");
 	nrOfFailedTestCases += ReportTestResult(VerifyExp10Function<qd>(reportTestCases, 1.0e-60), "quad-double", "exp10()");

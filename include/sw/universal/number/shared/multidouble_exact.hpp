@@ -18,7 +18,9 @@
 //                               is the true remainder rounded once to N limbs, whatever x / y
 //   hypot                       scaled by a power of two, so the squares cannot overflow
 //   log1p                       2 atanh(a / (2 + a)) for |a| < 1/4, where log(1 + a) would
-//                               drop every limb of a below 1's last bit
+//                               drop every limb of a below 1's last bit; log near 1 uses it on
+//                               the exact a - 1 (#2168)
+//   reduce_ln2                  exp's x - m ln 2, formed exactly from a five-double ln 2 (#2168)
 //
 // The exact functions keep that promise as long as no partial product of a limb falls below
 // the smallest subnormal double, which takes a limb near 2^-1000.
@@ -275,6 +277,27 @@ namespace sw { namespace universal { namespace multidouble {
 			if (std::fabs(t[0]) < std::ldexp(std::fabs(sum[0]), -(std::numeric_limits<Real>::digits + 6))) break;
 		}
 		return sum + sum;
+	}
+
+	// ln 2 as five doubles, peeled off mpmath's value one at a time; the rest is below 2^-272
+	inline constexpr double ln2_wide[5] = { 0x1.62e42fefa39efp-1, 0x1.abc9e3b39803fp-56, 0x1.7b57a079a1934p-111,
+	                                        -0x1.ace93a4ebe5d1p-165, -0x1.23a2a82ea0c24p-219 };
+
+	// a - m ln 2 for an integer |m| < 2^26, the argument reduction of exp.  Formed as a multi-double
+	// product, m ln 2 carries ln 2's rounding error times m: about 2^-102 at m = 60 for dd, which
+	// exp(r) turns into a relative error of the result (#2168).  Here each m * limb is an exact
+	// two_prod and the sum is exact, so the only errors are ln 2's tail times m and the final rounding.
+	template<typename Real>
+	Real reduce_ln2(const Real& a, double m) {
+		exact_sum r;
+		r.add(a, 1.0);
+		for (double l : ln2_wide) {
+			double err;
+			const double p = two_prod(-m, l, err);
+			r.add(p);
+			r.add(err);
+		}
+		return r.template to<Real>();
 	}
 
 }}}  // namespace sw::universal::multidouble
