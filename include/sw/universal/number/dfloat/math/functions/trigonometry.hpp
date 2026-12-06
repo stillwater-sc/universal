@@ -11,7 +11,7 @@
 // inf or 0, and arguments that differ past the 16th digit are the same argument (decimal128 1e30
 // and 1e30 + 1 give the same sin, though their true sines differ by 0.8). The result then has at
 // most double's 16 digits, and can have far fewer. They are not decimal-native yet, as exp, log,
-// sqrt and the rounding functions are (#2166).
+// pow, sqrt and the rounding functions are (#2166, #2172); #2173 tracks them.
 
 namespace sw { namespace universal {
 

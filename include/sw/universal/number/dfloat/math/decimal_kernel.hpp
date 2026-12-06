@@ -325,6 +325,63 @@ struct engine {
 	}
 };
 
+// floor(sqrt(n)) for n >= 0: the restoring square root, two bits of n per step, as
+// dfloat::square_root takes it (#2172)
+template<typename Int>
+inline Int isqrt(const Int& n) {
+	if (n.iszero()) return n;
+	Int F(0), bit(0), rem(n);
+	int top = static_cast<int>(Int::nbits) - 2;                      // the sign bit stays clear
+	while (top >= 0 && !rem.test(static_cast<unsigned>(top))) --top;
+	bit.setbit(static_cast<unsigned>(top) & ~1u);
+	while (!bit.iszero()) {
+		const Int trial = F + bit;
+		if (!(rem < trial)) { rem -= trial; F >>= 1; F += bit; }
+		else F >>= 1;
+		bit >>= 2;
+	}
+	return F;
+}
+
+// An integer of at least D decimal digits, for the exact computations of fmod, remainder, hypot
+// and pow's integer powers, which do not use the fixed-point engine (#2172)
+template<unsigned D>
+using decimal_int = blockbinary<((D * 3322u) / 1000u + 64u) / 32u * 32u, std::uint32_t, BinaryNumberType::Signed>;
+
+// 10^n as an Int
+template<typename Int>
+inline Int pow10_of(unsigned n) {
+	Int r(1);
+	const Int ten(10);
+	for (unsigned i = 0; i < n; ++i) r *= ten;
+	return r;
+}
+
+// the number of decimal digits of v > 0 (0 for v = 0)
+template<typename Int>
+inline unsigned digits_of(const Int& v) {
+	unsigned d = 0;
+	Int t(v);
+	const Int ten(10);
+	while (!t.iszero()) { t /= ten; ++d; }
+	return d;
+}
+
+// 10^g mod m for m > 0, by squaring: g can be a whole exponent range, 10^g is never formed.
+// Int must hold m^2.
+template<typename Int>
+inline Int pow10_mod(unsigned long long g, const Int& m) {
+	Int r(1), b(10);
+	r = r % m;
+	b = b % m;
+	while (g > 0) {
+		if (g & 1u) r = (r * b) % m;
+		b = (b * b) % m;
+		g >>= 1;
+	}
+	return r;
+}
+
 // strip the trailing zeros of N, adding them to q
 template<typename Int>
 inline void strip(Int& N, int& q) {

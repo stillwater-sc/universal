@@ -10,8 +10,8 @@
 // about 16 significant digits within double's range: a decimal128 argument or result past 1e308 is
 // inf or 0, and arguments that differ past the 16th digit are the same argument (decimal128 1e30
 // and 1e30 + 1 are both 1e30). The result then has at most double's 16 digits, and can have far
-// fewer. They are not decimal-native yet, as exp, log, sqrt and the rounding functions are
-// (#2166).
+// fewer. They are not decimal-native yet, as exp, log, pow, sqrt and the rounding functions are
+// (#2166, #2172); #2173 tracks them.
 
 namespace sw { namespace universal {
 
