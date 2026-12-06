@@ -60,7 +60,12 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-05 to 2026-12-06**: [Native Math for dfloat, hfloat and the Multi-Doubles](./2026-12-06_native_math_for_dfloat_hfloat_and_the_multidoubles.md)
+  - Status: Complete -- 3 PRs merged, #2166, #2167 and #2168 closed, 4 follow-ups filed
+  - Focus: Fix the three defects the math library benchmark (#2164) found: dfloat's and hfloat's math went through double, and dd, qd and the cascades lost digits in `log` near 1.
 - **2026-12-05**: [The Math Library Benchmark, and the POWER QEMU Bug](./2026-12-05_mathlib_benchmark_and_the_power_qemu_bug.md)
+  - Status: Complete -- 2 PRs merged, #2164 closed, #2161 explained and left open, 3 defects filed
+  - Focus: Benchmark `sqrt`, `exp` and `log` across every number system on one scale, and find why the POWER cross-compiled tests fail on Ubuntu 26.04.
 - **2026-12-04 to 2026-12-05**: [unum2 numeric_limits, and the ubox Trace as an Experiment](./2026-12-05_unum2_limits_and_the_ubox_trace_experiment.md)
   - Status: Complete -- 2 PRs merged, #2075 closed, a new Experiments section on the docs site
   - Focus: Give unum2 a `std::numeric_limits` specialization, and publish the uncertainty box trace of the quadratic formula as a documented experiment.
@@ -321,4 +326,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-05
+**Last Updated:** 2026-12-06
