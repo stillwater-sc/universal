@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-06**: [dfloat pow, Trigonometry, erf and Gamma](./2026-12-06_dfloat_pow_trig_erf_and_gamma.md)
+  - Status: Complete -- 3 PRs merged, #2172 and #2173 closed
+  - Focus: Finish the dfloat follow-ups of the math library benchmark (#2164): the functions that still went through double after #2166 moved exp and log onto the decimal significand.
 - **2026-12-05 to 2026-12-06**: [Native Math for dfloat, hfloat and the Multi-Doubles](./2026-12-06_native_math_for_dfloat_hfloat_and_the_multidoubles.md)
   - Status: Complete -- 3 PRs merged, #2166, #2167 and #2168 closed, 4 follow-ups filed
   - Focus: Fix the three defects the math library benchmark (#2164) found: dfloat's and hfloat's math went through double, and dd, qd and the cascades lost digits in `log` near 1.
