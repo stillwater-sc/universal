@@ -400,6 +400,11 @@ inline bool decide(Hfloat& r, bool neg, int scale2, const Int& V, const Int& err
 	return true;
 }
 
+// A test hook: true skips the first evaluation, so a regression test can run its golden values
+// through the second one, which otherwise runs only when the first cannot decide.  Never set it
+// outside a test.
+inline bool ziv_last_pass_only = false;
+
 // Evaluate at P = fbits + 40, and again at P = 2 fbits + 96 when that is not decided.  The second
 // evaluation is truncated as it is, without a test: with fbits + 96 guard bits, a result that is
 // still undecided would have to lie within 2^-(2 fbits + 80) of a hex-digit boundary.
@@ -409,7 +414,7 @@ inline Hfloat ziv(const Kernel& kernel) {
 	constexpr unsigned P1 = n + 40;
 	constexpr unsigned P2 = 2 * n + 96;
 	Hfloat r;
-	if (kernel.template operator()<P1>(r, false)) return r;
+	if (!ziv_last_pass_only && kernel.template operator()<P1>(r, false)) return r;
 	kernel.template operator()<P2>(r, true);
 	return r;
 }
