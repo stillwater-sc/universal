@@ -15,6 +15,7 @@
 //                               max(|lgamma|, 1), since it vanishes at 1 and 2)
 //   the hyperbolic functions    ereal<8>, about 424 bits; required to agree to P - 12 bits
 //   log near 1, exp's range     ereal<8>; required to agree to P - 3 bits (#2168)
+//   exp2, exp10                 ereal<8>, P - 3 bits; 2^k and the representable 10^k exactly (#2179)
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -256,6 +257,70 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			for (int i = 0; i < 40; ++i) check(full_limbs<Real>(rng) * Real(s));
 		}
 		if (report) std::cout << "  " << tag << " exp range: worst agreement " << worst << " of " << precision<Real> << " bits\n";
+		return fails;
+	}
+
+	// exp2 and exp10 across their range, and their exact cases.  They were exp(x * ln 2) and
+	// exp(x * ln 10): the rounded product's error, relative to |x ln 2|, became a relative error of
+	// the result, so dd exp2 kept 98.5 of 106 bits at x = 772.8 and exp10 97.9 at x = 249.7, and
+	// exp2(dd(100)) was not 2^100 (#2179)
+	template<typename Real>
+	int VerifyExp2Exp10(const std::string& tag, bool report) {
+		const double required = precision<Real> - 3.0;
+		int fails = 0;
+		double worst = 1000.0;
+		const Oracle ln2 = log(Oracle(2.0));
+		const Oracle ln10 = log(Oracle(10.0));
+		auto check = [&](const Real& got, const Oracle& ref, const char* fn, const Real& x) {
+			// near the bottom of double's range only the bits above 2^-1074 exist
+			const double above = std::log2(double(ref)) + 1074.0 - 3.0;
+			const double want = std::fmin(required, above);
+			const double b = agreement(got, ref, 0.0);
+			worst = std::fmin(worst, b - want + required);
+			if (b < want) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << ' ' << fn << '(' << double(x) << "): " << b << " bits, want " << want << '\n';
+			}
+		};
+		std::mt19937_64 rng(2179);
+		for (double s : { 1.0, 8.0, 64.0, 300.0, 1000.0 }) {
+			for (int i = 0; i < 40; ++i) {
+				const Real x = full_limbs<Real>(rng) * Real(s);
+				check(exp2(x), exp(to_oracle(x) * ln2), "exp2", x);
+				if (s <= 300.0) check(exp10(x), exp(to_oracle(x) * ln10), "exp10", x);
+			}
+		}
+		// 2^k for every integer k in range, and 10^k while 5^k fits the precision, exactly
+		for (int k = -1074; k <= 1023; ++k) {
+			if (!(exp2(Real(static_cast<double>(k))) == ldexp(Real(1.0), k))) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " exp2(" << k << ") is not 2^" << k << " exactly\n";
+			}
+		}
+		Oracle p(1.0);
+		for (int k = 1; static_cast<double>(k) * 2.321928094887362 < static_cast<double>(precision<Real>); ++k) {
+			p *= Oracle(10.0);
+			if (!(to_oracle(exp10(Real(static_cast<double>(k)))) - p).iszero()) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " exp10(" << k << ") is not 10^" << k << " exactly\n";
+			}
+		}
+		// an overflow is the canonical infinity (ldexp made every limb of dd infinite), and just
+		// below it the result is finite
+		const Real inf(std::numeric_limits<double>::infinity());
+		const Real big[] = { Real(1100.5), Real(1024.25), Real(5000.0) };
+		for (const Real& x : big) {
+			if (!(exp2(x) == inf)) { ++fails; if (report) std::cerr << "  FAIL " << tag << " exp2(" << double(x) << ") is not the canonical infinity\n"; }
+		}
+		const Real big10[] = { Real(308.5), Real(320.5), Real(399.0) };
+		for (const Real& x : big10) {
+			if (!(exp10(x) == inf)) { ++fails; if (report) std::cerr << "  FAIL " << tag << " exp10(" << double(x) << ") is not the canonical infinity\n"; }
+		}
+		// just below the overflow the results are finite and full precision: the oracle check rejects an
+		// infinity and a NaN alike
+		check(exp2(Real(1023.75)), exp(Oracle(1023.75) * ln2), "exp2", Real(1023.75));
+		check(exp10(Real(308.25)), exp(Oracle(308.25) * ln10), "exp10", Real(308.25));
+		if (report) std::cout << "  " << tag << " exp2/exp10: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
 	}
 
