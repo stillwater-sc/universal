@@ -21,6 +21,9 @@
 //                               drop every limb of a below 1's last bit; log near 1 uses it on
 //                               the exact a - 1 (#2168)
 //   reduce_ln2                  exp's x - m ln 2, formed exactly from a five-double ln 2 (#2168)
+//   exp2, exp10                 2^n exp(r) with the reduction r formed exactly: x - n for exp2,
+//                               x ln 10 - m ln 2 from a five-double ln 10 for exp10; 2^n and the
+//                               representable 10^k are exact (#2179)
 //
 // The exact functions keep that promise as long as no partial product of a limb falls below
 // the smallest subnormal double, which takes a limb near 2^-1000.
@@ -91,6 +94,18 @@ namespace sw { namespace universal { namespace multidouble {
 				add(p);
 				add(err);
 			}
+		}
+
+		// the sum times m, exactly: each component's product is an exact two_prod
+		exact_sum times(double m) const {
+			exact_sum r;
+			for (int i = 0; i < n; ++i) {
+				double err;
+				const double p = two_prod(m, c[i], err);
+				r.add(p);
+				r.add(err);
+			}
+			return r;
 		}
 
 		int sign() const { return n == 0 ? 0 : (c[n - 1] > 0.0 ? 1 : -1); }
@@ -298,6 +313,84 @@ namespace sw { namespace universal { namespace multidouble {
 			r.add(err);
 		}
 		return r.template to<Real>();
+	}
+
+	// ln 10 as five doubles, peeled off mpmath's value one at a time; the rest is below 2^-268
+	inline constexpr double ln10_wide[5] = { 0x1.26bb1bbb55516p+1, -0x1.f48ad494ea3e9p-53, -0x1.9ebae3ae0260cp-107,
+	                                         -0x1.2d10378be1cf1p-161, 0x1.0403e05ae52c6p-215 };
+
+	// ln 2 at Real's precision, from the five-double value
+	template<typename Real>
+	const Real& ln2_of() {
+		static const Real c = [] {
+			exact_sum s;
+			for (double l : ln2_wide) s.add(l);
+			return s.template to<Real>();
+		}();
+		return c;
+	}
+
+	// 2^x.  Formed as exp(x * ln 2), the product carried ln 2's rounding error and its own, both
+	// relative to |x ln 2|, which exp turned into a relative error of the result: dd exp2 kept 98.5
+	// of 106 bits at x = 772.8, and exp2(dd(100)) was not 2^100 (#2179).  Here n is the integer
+	// nearest x and f = x - n is exact, |f| <= 1/2: 2^x = 2^n exp(f ln 2), where f ln 2 needs only
+	// relative accuracy.  An integer x gives 2^n exactly.  exp and ldexp are the type's own.
+	template<typename Real>
+	Real exp2(const Real& x) {
+		if (x.isnan()) return x;
+		if (x[0] > 2000.0) return Real(std::numeric_limits<double>::infinity());
+		if (x[0] < -2000.0) return Real(0.0);
+		const Real n = multidouble::round(x);
+		exact_sum d;
+		d.add(x, 1.0);
+		d.add(n, -1.0);
+		const int ni = static_cast<int>(n[0]);
+		if (d.sign() == 0) return ldexp(Real(1.0), ni);
+		const Real f = d.template to<Real>();
+		return ldexp(exp(f * ln2_of<Real>()), ni);
+	}
+
+	// 10^x = 2^m exp(x ln 10 - m ln 2), m the integer nearest x log2(10).  The reduction is an
+	// exact sum: every product of a limb of x with a limb of the five-double ln 10 is an exact
+	// two_prod, and so is m times the five-double ln 2, so its only errors are the constants'
+	// tails, below 2^-268 |x|, and the final rounding.  An integer 0 <= k with 5^k below 2^digits
+	// (k <= 45 for dd, 68 for td, 91 for qd) gives 10^k = 5^k 2^k exactly.
+	template<typename Real>
+	Real exp10(const Real& x) {
+		if (x.isnan()) return x;
+		if (x.iszero()) return Real(1.0);
+		if (x[0] > 400.0) return Real(std::numeric_limits<double>::infinity());
+		if (x[0] < -400.0) return Real(0.0);
+		const Real n = multidouble::round(x);
+		exact_sum d;
+		d.add(x, 1.0);
+		d.add(n, -1.0);
+		if (d.sign() == 0 && n[0] > 0.0) {
+			const int k = static_cast<int>(n[0]);
+			if (static_cast<double>(k) * 2.321928094887362 < static_cast<double>(std::numeric_limits<Real>::digits)) {
+				exact_sum p;
+				p.add(1.0);
+				for (int i = 0; i < k; ++i) p = p.times(5.0);
+				return ldexp(p.template to<Real>(), k);
+			}
+		}
+		const double m = std::nearbyint(x[0] * 3.321928094887362);       // log2(10)
+		exact_sum r;
+		for (int i = 0; i < limbs<Real>; ++i) {
+			for (double l : ln10_wide) {
+				double err;
+				const double p = two_prod(x[i], l, err);
+				r.add(p);
+				r.add(err);
+			}
+		}
+		for (double l : ln2_wide) {
+			double err;
+			const double p = two_prod(-m, l, err);
+			r.add(p);
+			r.add(err);
+		}
+		return ldexp(exp(r.template to<Real>()), static_cast<int>(m));
 	}
 
 }}}  // namespace sw::universal::multidouble

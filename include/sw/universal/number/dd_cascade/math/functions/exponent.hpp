@@ -92,12 +92,12 @@ namespace sw { namespace universal {
 
 	// Base-2 exponential function
 	inline dd_cascade exp2(const dd_cascade& x) {
-		return exp(x * ddc_ln2);
+		return multidouble::exp2(x);   // the reduction formed exactly (#2179)
 	}
 
 	// Base-10 exponential function
 	inline dd_cascade exp10(const dd_cascade& x) {
-		return exp(x * ddc_ln10);
+		return multidouble::exp10(x);   // the reduction formed exactly (#2179)
 	}
 
 	// Base-e exponential function exp(x)-1

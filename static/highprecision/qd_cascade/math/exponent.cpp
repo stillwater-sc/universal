@@ -81,6 +81,7 @@ try {
 #if REGRESSION_LEVEL_1
 	// exp keeps its precision across the range: the reduction forms m ln 2 exactly (#2168)
 	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyExpRange<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade exp range", "exp");
+	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyExp2Exp10<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade exp2/exp10", "exp");
 #endif
 
 
