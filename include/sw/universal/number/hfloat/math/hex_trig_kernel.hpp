@@ -87,7 +87,9 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 	}
 
 	// The trigonometric engine: Int is wide enough for the reduction's product N T, P + 3 fbits +
-	// 70 bits, and for the products of two P-bit fixed-point values with an fbits-bit factor
+	// 70 bits, and for the products of two P-bit fixed-point values with an fbits-bit factor.  The
+	// relative values are kept to P + 16 bits (rel_trim), so a product of one with a P-bit series
+	// value, and rel_div's shifted numerator, stay below 2P + 40 bits.
 	template<unsigned P, unsigned NB>
 	struct trig_engine : engine<P, 2 * NB + 64> {
 		using E = engine<P, 2 * NB + 64>;
@@ -95,12 +97,34 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		using Int = typename E::Int;
 		static constexpr unsigned W = E::W;
 
-		// pi at f fraction bits, truncated: within a unit of 2^-f
+		// pi at f fraction bits, truncated: within a unit of 2^-f.  From the table while it holds f
+		// bits, past it (a format of some 4000 fraction bits) from Machin's formula
 		static Int pi_at(unsigned f) {
+			if (f > trig_table_bits) return pi_machin(f);
 			Int r = table_window<Int>(pi_frac_hex, 1, f);
 			Int three(3);
 			three <<= static_cast<int>(f);
 			return r + three;
+		}
+		// pi = 16 atan(1/5) - 4 atan(1/239) at f + 40 bits, each of its some f / 2 terms within a
+		// unit there, then cut to f: the floor of pi 2^f, or a unit below it
+		static Int pi_machin(unsigned f) {
+			const unsigned g = f + 40;
+			auto atan_inv = [g](long long m) {
+				Int p = E::pow2(g) / Int(m);                               // m^-(2k + 1) 2^g
+				const Int m2(m * m);
+				Int sum(p);
+				for (long long k = 1; ; ++k) {
+					p = p / m2;
+					if (p.iszero()) break;
+					const Int t = p / Int(2 * k + 1);
+					if (k & 1) sum -= t; else sum += t;
+				}
+				return sum;
+			};
+			Int r = Int(16) * atan_inv(5) - Int(4) * atan_inv(239) - Int(1);
+			r >>= 40;
+			return r;
 		}
 		static const Int& pi_P()     { static const Int c = pi_at(P); return c; }
 		static const Int& pi_half_P() { static const Int c = [] { Int r = pi_at(P + 1); r >>= 2; return r; }(); return c; }   // within 1
@@ -138,9 +162,24 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		int s;
 	};
 
-	// a / b with at least P + 8 significant bits: Q = (a.v 2^K) / b.v, and its error from both
+	// a relative value cut to at most `keep` significant bits; the error grows by a unit
+	template<typename Int>
+	inline rel<Int> rel_trim(const rel<Int>& a, int keep) {
+		const int d = msb_of(a.v) + 1 - keep;
+		if (d <= 0) return a;
+		rel<Int> r{ a.v, a.e, a.s + d };
+		r.v >>= d;
+		r.e >>= d;
+		r.e += Int(2);
+		return r;
+	}
+
+	// a / b with at least P + 8 significant bits: Q = (a.v 2^K) / b.v, and its error from both.  Both
+	// are cut to P + 16 bits first, so a 2P-bit product (a sine) fits the shifted numerator
 	template<typename Int, unsigned P>
-	inline rel<Int> rel_div(const rel<Int>& a, const rel<Int>& b) {
+	inline rel<Int> rel_div(const rel<Int>& a0, const rel<Int>& b0) {
+		const rel<Int> a = rel_trim(a0, static_cast<int>(P) + 16);
+		const rel<Int> b = rel_trim(b0, static_cast<int>(P) + 16);
 		int K = static_cast<int>(P) + 8 + msb_of(b.v) - msb_of(a.v);
 		if (K < 0) K = 0;
 		Int n(a.v);
@@ -279,15 +318,19 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 	}
 
 	// |x| = N 2^q reduced by pi/2: the quadrant k mod 4 and the remainder r = r' pi/2, |r'| <= 1/2,
-	// with its sign, as a relative value.  False when the bits of 2/pi it needs are past the table.
+	// with its sign, as a relative value of P + 16 bits.  False when the bits of 2/pi that the
+	// engine's second evaluation (P = 2 nb + 96) would need are past the table: both evaluations
+	// draw the same line, so whether an argument is in the domain does not depend on how close its
+	// result lies to a hex-digit boundary.
 	template<typename TE>
 	inline bool reduce_pi_half(const typename TE::Int& N, int q, unsigned& quadrant, bool& rneg, rel<typename TE::Int>& r) {
 		using Int = typename TE::Int;
 		constexpr long long P = TE::P_bits;
 		constexpr long long nb = TE::nb;
 		constexpr long long FB = P + nb + 64;
+		constexpr long long FB_last = (2 * nb + 96) + nb + 64;
+		if (q + FB_last + nb + 2 > static_cast<long long>(trig_table_bits)) return false;
 		const long long j1 = q + FB + nb + 2;
-		if (j1 > static_cast<long long>(trig_table_bits)) return false;
 		const long long j0 = (q - 1 > 1) ? q - 1 : 1;
 		const Int T = table_window<Int>(two_over_pi_hex, static_cast<unsigned>(j0), static_cast<unsigned>(j1));
 		Int Y = N * T;                                                     // x (2/pi) 2^(j1 - q)
@@ -309,7 +352,7 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		Int e(2);
 		if (d > 0) { mag >>= d; e = Int(1) + (Int(2) >> d); } else d = 0;
 		const Int& H = TE::pi_half_P();                                    // within 1
-		r = rel<Int>{ mag * H, e * H + mag + e, d - static_cast<int>(FB) - static_cast<int>(P) };
+		r = rel_trim(rel<Int>{ mag * H, e * H + mag + e, d - static_cast<int>(FB) - static_cast<int>(P) }, static_cast<int>(P) + 16);
 		return true;
 	}
 

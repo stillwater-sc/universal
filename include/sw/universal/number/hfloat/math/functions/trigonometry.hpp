@@ -25,8 +25,9 @@
 //
 // HFP has no NaN, infinity or signed zero.  asin and acos of |x| > 1 return zero with errno = EDOM;
 // atan2 treats a zero as +0, as the conversion to double did: atan2(0, x < 0) = pi, atan2(0, x >= 0)
-// = 0, atan2(y != 0, 0) = +-pi/2.  A sin, cos or tan argument past the stored bits of 2/pi (only a
-// format with a wide exponent field reaches one) returns zero with EDOM: a table limit.
+// = 0, atan2(y != 0, 0) = +-pi/2.  A sin, cos or tan argument whose second, wider evaluation would
+// need bits of 2/pi past the stored ones (only a format with a wide exponent field reaches one)
+// returns zero with EDOM: a table limit, the same for both evaluations.
 #include <cerrno>
 #include <universal/number/hfloat/math/hex_kernel.hpp>
 #include <universal/number/hfloat/math/hex_trig_kernel.hpp>
@@ -230,13 +231,34 @@ hfloat<ndigits, es, bt> atan(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> atan2(hfloat<ndigits, es, bt> y, hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
+	constexpr long long fbits = static_cast<long long>(Hfloat::fbits);
 	if (y.iszero() && (x.iszero() || !x.isneg())) return Hfloat(0);
+	// |y / x| < 2^-(fbits + 7), x > 0: atan t = t (1 - t^2/3 + ...), and t^2/3 lies below the gap
+	// between an inexact t and the hfloat below it, so the angle truncates as t does; an exact t
+	// truncates to the hfloat next to it toward zero.  t = |y| / |x| is truncated by the division,
+	// and exact when it times |x| gives |y| back.
+	const long long gap = (y.iszero() || x.iszero()) ? 0 : static_cast<long long>(hfloat_kernel::top_bit(y)) - hfloat_kernel::top_bit(x);
+	if (!x.isneg() && gap < -(fbits + 8)) {
+		// t < 2^(gap + 1) below the smallest normal 2^(4 emin - 4): zero, decided from the scales
+		// before a division whose exponent difference may not fit an int
+		if (gap + 1 <= 4LL * (Hfloat::emin - 1)) { errno = ERANGE; return Hfloat(0); }
+		const Hfloat ay = y.isneg() ? -y : y;
+		const Hfloat t = ay / x;
+		Hfloat r;
+		if (t.iszero()) { errno = ERANGE; r = t; }
+		else r = (t * x == ay) ? hfloat_kernel::toward_zero(t) : t;
+		return y.isneg() ? -r : r;
+	}
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using TE = hfloat_kernel::trig_engine<P, Hfloat::fbits>;
 		using Int = typename TE::Int;
 		const int ip = static_cast<int>(P);
 		if (y.iszero()) return hfloat_kernel::decide(res, false, -ip, TE::pi_P(), Int(2), last);             // x < 0
 		if (x.iszero()) return hfloat_kernel::decide(res, y.isneg(), -ip, TE::pi_half_P(), Int(2), last);
+		// a ratio past 2^(2 fbits + 100) either way: the angle is pi (x < 0, tiny) or +-pi/2 (huge)
+		// within a unit of 2^-P, and the scales of y and x need not differ by less than an int holds
+		if (gap < -(2 * fbits + 100)) return hfloat_kernel::decide(res, y.isneg(), -ip, TE::pi_P(), Int(3), last);
+		if (gap > 2 * fbits + 100) return hfloat_kernel::decide(res, y.isneg(), -ip, TE::pi_half_P(), Int(3), last);
 		bool sy{ false }, sx{ false };
 		int qy{ 0 }, qx{ 0 };
 		const Int Ny = hfloat_kernel::significand_of<TE>(y, sy, qy);

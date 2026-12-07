@@ -227,6 +227,16 @@ int VerifyTruncation(bool reportTestCases, const Case (&cases)[N]) {
 
 // exact results, the conventions without NaN or signed zero, and arguments whose result lies within
 // a unit of x or of 1
+// the golden values through the engine's second evaluation alone, which otherwise runs only for a
+// result the first cannot decide: its wider fixed-point products must fit the engine integer
+template<typename Hfloat, std::size_t N>
+int VerifySecondPass(bool reportTestCases, const Case (&cases)[N]) {
+	hfloat_kernel::ziv_last_pass_only = true;
+	const int fails = VerifyTruncation<Hfloat>(reportTestCases, cases);
+	hfloat_kernel::ziv_last_pass_only = false;
+	return fails;
+}
+
 template<typename Hfloat>
 int VerifySpecialValues(bool reportTestCases) {
 	int fails = 0;
@@ -310,6 +320,53 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
+// the review's edges: atan2 of a tiny exact ratio, atan2 across a 29-bit exponent field, pi past
+// its table, and the reduction's domain line drawn by the second evaluation
+int VerifyReviewEdges(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: " << what << '\n';
+	};
+	{
+		// atan(t) for an exact tiny t lies just below t; t^2 vanishes at both working precisions
+		const hfp128 one(1), t = pow(hfp128(2), -200);
+		if (!(atan2(t, one) == nextafter(t, hfp128(0))) || !(atan2(-t, one) == -nextafter(t, hfp128(0))))
+			fail("hfp128 atan2(+-2^-200, 1) is not next to +-2^-200 toward 0");
+		const hfp32 y(3), x = pow(hfp32(2), 40);                         // 3 / 2^40, exact
+		if (!(atan2(y, x) == nextafter(y / x, hfp32(0)))) fail("hfp32 atan2(3, 2^40) is not next to 3 / 2^40 toward 0");
+		const hfp32 x3(3), y1(1);                                         // 2^-40 / 3, inexact
+		if (!(atan2(y1 / x, x3) == (y1 / x) / x3)) fail("hfp32 atan2(2^-40, 3) is not 2^-40 / 3 truncated");
+	}
+	{
+		using H29 = hfloat<6, 29, std::uint32_t>;                       // the scales differ by 2^31
+		const H29 lo = std::numeric_limits<H29>::min(), hi = std::numeric_limits<H29>::max();
+		errno = 0;
+		if (!atan2(lo, hi).iszero() || errno != ERANGE) fail("hfloat<6,29> atan2(minpos, maxpos) is not 0 with ERANGE");
+		if (text_of(atan2(hi, lo)) != "+:1:1921FB") fail("hfloat<6,29> atan2(maxpos, minpos) = " + text_of(atan2(hi, lo)));
+		if (text_of(atan2(-hi, lo)) != "-:1:1921FB") fail("hfloat<6,29> atan2(-maxpos, minpos) = " + text_of(atan2(-hi, lo)));
+		if (text_of(atan2(lo, -hi)) != "+:1:3243F6") fail("hfloat<6,29> atan2(minpos, -maxpos) = " + text_of(atan2(lo, -hi)));
+	}
+	{
+		// Machin's pi agrees with the table, so the precisions past the table get pi's own bits
+		using TE = hfloat_kernel::trig_engine<640, 8>;
+		const auto m = TE::pi_machin(1200), t = TE::pi_at(1200);
+		if (!(m == t || m + decltype(m)(1) == t)) fail("pi from Machin's formula is not the table's pi at 1200 bits");
+	}
+	{
+		// hfloat<28,12>: the first evaluation's window fits the table at 16^941, the second's does
+		// not, so the argument is out of the domain whichever evaluation decides it
+		using H = hfloat<28, 12, std::uint32_t>;
+		errno = 0;
+		const H big = make<H>("+:941:19EFA18C4CDEEEA0224DACC2B163");
+		if (!sin(big).iszero() || errno != EDOM) fail("hfloat<28,12> sin(16^941 ...) is not 0 with EDOM");
+		errno = 0;
+		const H inside = make<H>("+:899:19EFA18C4CDEEEA0224DACC2B163");
+		if (sin(inside).iszero() || errno != 0) fail("hfloat<28,12> sin(16^899 ...) is out of the domain");
+	}
+	return fails;
+}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -351,11 +408,15 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp32>(reportTestCases, hfp32_cases), "hfp32", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp64>(reportTestCases, hfp64_cases), "hfp64", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp128>(reportTestCases, hfp128_cases), "hfp128", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp32>(reportTestCases, hfp32_cases), "hfp32 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp64>(reportTestCases, hfp64_cases), "hfp64 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp128>(reportTestCases, hfp128_cases), "hfp128 second pass", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp32>(reportTestCases), "hfp32 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyDistinctArguments(reportTestCases), "hfp128 arguments past double", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7> and hfloat<6,12>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyReviewEdges(reportTestCases), "review edges", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
