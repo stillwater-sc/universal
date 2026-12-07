@@ -189,6 +189,15 @@ hfloat<ndigits, es, bt> acos(hfloat<ndigits, es, bt> x) {
 		bool s{ false };
 		int q{ 0 };
 		const Int N = hfloat_kernel::significand_of<TE>(x, s, q);
+		if (hfloat_kernel::msb_of(N) + q < -(ip / 2 + 8)) {
+			// |x| < 2^-(P/2 + 8): acos x = pi/2 - x - x^3/6 - ..., and x^3/6 is far below 2^-P, while
+			// 2^-2q would not fit the engine integer in cosine_of_asin.  X = floor(|x| 2^P) is within a
+			// unit, pi_half_P within two
+			Int X(N);
+			const int sh = q + ip;
+			if (sh >= 0) X <<= sh; else X >>= -sh;
+			return hfloat_kernel::decide(res, false, -ip, s ? TE::pi_half_P() + X : TE::pi_half_P() - X, Int(4), last);
+		}
 		const auto c = hfloat_kernel::cosine_of_asin<TE>(N, q);
 		const auto t = hfloat_kernel::rel_div<Int, P>(c, hfloat_kernel::rel<Int>{ N, Int(0), q });   // sqrt(1 - x^2) / |x|
 		const auto a = hfloat_kernel::atan_any<TE>(t);

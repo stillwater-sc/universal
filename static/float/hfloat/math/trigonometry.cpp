@@ -246,6 +246,9 @@ int VerifySpecialValues(bool reportTestCases) {
 	check(atan2(zero, -one) == acos(-one), "atan2(0, -1) is not pi");
 	check(atan2(one, zero) == acos(zero) && atan2(-one, zero) == -acos(zero), "atan2(+-1, 0) is not +-pi/2");
 	check(atan2(one, one) == atan(one), "atan2(1, 1) is not atan(1)");
+	// acos below 2^-(P/2 + 8) is pi/2 - x; the smallest normals once overflowed the engine integer
+	const Hfloat smallest = std::numeric_limits<Hfloat>::min();
+	check(acos(smallest) == acos(zero) && acos(-smallest) == acos(zero), "acos(+-minpos) is not pi/2 truncated");
 	const Hfloat tiny = make<Hfloat>("+:" + std::to_string(1 - static_cast<int>(Hfloat::ndigits)) + ":1" + std::string(Hfloat::ndigits - 1, '0'));   // 2^-fbits
 	check(sin(tiny) == nextafter(tiny, zero) && sin(-tiny) == nextafter(-tiny, zero), "sin(+-tiny) is not next to +-tiny toward 0");
 	check(atan(tiny) == nextafter(tiny, zero) && atan(-tiny) == nextafter(-tiny, zero), "atan(+-tiny) is not next to +-tiny toward 0");
@@ -297,6 +300,12 @@ int VerifyWideFormats(bool reportTestCases) {
 	if (sin(H12(1000)).iszero() || errno != 0) {
 		++fails;
 		if (reportTestCases) std::cerr << "FAIL: hfloat<6,12> sin(1000) = " << sin(H12(1000)) << '\n';
+	}
+	for (const H12 x : { pow(H12(16), -1500), -pow(H12(16), -1500) }) {   // 2^-2q is 12000 bits wide
+		if (text_of(acos(x)) != "+:1:1921FB") {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: hfloat<6,12> acos(" << text_of(x) << ") = " << text_of(acos(x)) << ", expected +:1:1921FB\n";
+		}
 	}
 	return fails;
 }
