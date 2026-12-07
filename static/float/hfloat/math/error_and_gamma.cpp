@@ -231,9 +231,9 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
-// Formats at the edges (#2189 review): hfloat<1,1> holds neither 1 nor 2 (maxpos is 15/16), and
-// hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width.  Expected
-// values from mpmath, truncated.
+// Formats at the edges (#2189 review): hfloat<1,1> holds neither 1 nor 2 (maxpos is 15/16),
+// hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width, and
+// hfloat<60,8> holds 64! exactly.  Expected values from mpmath (and exact factorials), truncated.
 int VerifyEdgeFormats(bool reportTestCases) {
 	int fails = 0;
 	auto check = [&](const std::string& got, int err, const char* expected, int expected_errno, const char* what) {
@@ -248,6 +248,14 @@ int VerifyEdgeFormats(bool reportTestCases) {
 		errno = 0; { const H r = erfc(minpos); check(text_of(r), errno, "+:0:F", 0, "hfloat<1,1> erfc(minpos)"); }
 		errno = 0; { const H r = erfc(-minpos); check(text_of(r), errno, "+:0:F", ERANGE, "hfloat<1,1> erfc(-minpos)"); }
 		errno = 0; { const H r = lgamma(maxpos); check(text_of(r), errno, "+:-1:A", 0, "hfloat<1,1> lgamma(maxpos)"); }
+		errno = 0; { const H r = erfc(H(0)); check(text_of(r), errno, "+:0:F", ERANGE, "hfloat<1,1> erfc(0)"); }
+	}
+	{
+		// 240 fraction bits hold 64! = 2^63 times a 233-bit odd number exactly: tgamma(65) lies on a
+		// grid point, which Ziv's test cannot decide, and is computed exactly instead
+		using H = hfloat<60, 8, std::uint32_t>;
+		errno = 0; { const H r = tgamma(H(65)); check(text_of(r), errno, "+:74:FF23C771A4224F3EA955F44ABB627CAFECD3822F290C6EF93CD162C00580", 0, "hfloat<60,8> tgamma(65)"); }
+		errno = 0; { const H r = tgamma(H(70)); check(text_of(r), errno, "+:82:501D2EB4C4E60DD82E2503831E97B08C8DAD45C9667F309836E0006B6E78", 0, "hfloat<60,8> tgamma(70)"); }
 	}
 	{
 		using H = hfloat<6, 12, std::uint32_t>;
@@ -362,7 +370,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, hfloat<6,12>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, <6,12>, <60,8>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyKernelBounds(reportTestCases), "kernel error bounds", test_tag);
 #endif
 

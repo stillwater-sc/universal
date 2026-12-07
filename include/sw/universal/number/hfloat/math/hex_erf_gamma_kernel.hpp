@@ -301,7 +301,8 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		const Int E1 = GE::shift(H * Int(static_cast<long long>(elnz)), qh, inexact) + Int(2);
 		const Int Zp = GE::shift(Nz, qz + P, inexact);                     // z, exact
 		// the series sum c_k / z^(2k - 1), with 1 / z = 2^(P - qz) / Nz
-		const Int W = GE::pow2(static_cast<unsigned>(P - qz)) / Nz;
+		// below 2^-P when z > 2^P: its floor is then zero
+		const Int W = (qz <= P) ? GE::pow2(static_cast<unsigned>(P - qz)) / Nz : Int(0);
 		const Int W2 = GE::mul(W, W);
 		const auto& c = stirling_coefficients<GE>();
 		Int S(0), pw(W);

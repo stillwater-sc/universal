@@ -19,6 +19,7 @@
 // at a negative integer returns zero with EDOM; lgamma at a pole saturates to maxpos with ERANGE.
 // An overflow saturates and an underflow is zero, both with ERANGE.
 #include <cerrno>
+#include <cstdint>
 #include <universal/number/hfloat/math/hex_kernel.hpp>
 #include <universal/number/hfloat/math/hex_trig_kernel.hpp>
 #include <universal/number/hfloat/math/hex_erf_gamma_kernel.hpp>
@@ -112,7 +113,10 @@ template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> erfc(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
-	if (x.iszero()) return Hfloat(1);
+	if (x.iszero()) {
+		if (!hfloat_kernel::holds<Hfloat>(1)) errno = ERANGE;               // 1 saturates to maxpos
+		return Hfloat(1);
+	}
 	const int top = hfloat_kernel::top_bit(x);
 	if (top < -fbits - 1 && hfloat_kernel::holds<Hfloat>(1)) {
 		// 2|x| / sqrt(pi) < 2^-fbits: just below 1 for x > 0, just above it (truncating to 1) for x < 0;
@@ -169,10 +173,18 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	if (x.iszero()) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
 	if (hfloat_kernel::gamma_pole(x)) { errno = EDOM; return Hfloat(0); }
-	// a positive integer n <= 64: (n - 1)! exactly, truncated once
-	if (!x.isneg() && trunc(x) == x && x < Hfloat(65)) {
-		using Big = blockbinary<512, std::uint32_t, BinaryNumberType::Signed>;
+	// a positive integer n <= 300: (n - 1)! exactly, truncated once.  A format wide enough to hold
+	// it exactly (64! needs 233 fraction bits) would otherwise leave the result on a grid point,
+	// which Ziv's test cannot decide and the second evaluation's truncation could miss by a unit.
+	if (!x.isneg() && trunc(x) == x && x < Hfloat(301)) {
 		const int n = static_cast<int>(double(x));
+		if (n <= 64) {
+			using Big = blockbinary<512, std::uint32_t, BinaryNumberType::Signed>;
+			Big f(1);
+			for (int i = 2; i < n; ++i) f *= Big(i);
+			return hfloat_kernel::chop<Hfloat>(false, 0, f);
+		}
+		using Big = blockbinary<2048, std::uint32_t, BinaryNumberType::Signed>;   // 299! < 2^2034
 		Big f(1);
 		for (int i = 2; i < n; ++i) f *= Big(i);
 		return hfloat_kernel::chop<Hfloat>(false, 0, f);
