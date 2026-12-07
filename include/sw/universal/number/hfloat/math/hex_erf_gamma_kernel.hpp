@@ -92,11 +92,16 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		using Int = typename TE::Int;
 		constexpr int P = static_cast<int>(TE::P_bits);
 		constexpr int keep = P + 16;
-		bool inexact{ false };
 		const Int N2 = N * N;                                              // x^2 = N^2 2^2q, exact
-		const Int A = TE::shift(N2, 2 * q + static_cast<int>(TE::Q), inexact);
+		// the scales in long long: 2q overflows an int at the smallest numbers of a wide exponent
+		// field (hfloat<6,29>), where x^2 vanishes at these precisions and is zero, inexact
+		const long long top2 = 2LL * msb_of(N) + 2;
+		const long long sA = 2LL * q + static_cast<long long>(TE::Q);
+		const long long sX = 2LL * q + P + 1;
+		bool inexact{ true };
+		const Int A = (sA + top2 < 0) ? Int(0) : TE::shift(N2, static_cast<int>(sA), inexact);
 		const rel<Int> E = exp_minus<TE>(A, inexact ? 1 : 0);
-		const Int X2 = TE::shift(N2, 2 * q + P + 1, inexact);              // 2 x^2 at P bits, within 1
+		const Int X2 = (sX + top2 < 0) ? Int(0) : TE::shift(N2, static_cast<int>(sX), inexact);   // 2 x^2 at P bits, within 1
 		// et bounds the computed term's distance to the exact one, in units: with X2 within 1 of
 		// 2 x^2 2^P, |tau X - t X2| <= et (X2 + 1) + t, and the two truncations add below 2.
 		// Xr >= (X2 + 1) 2^(g - P) carries the ratio at g bits.

@@ -232,8 +232,8 @@ int VerifyWideFormats(bool reportTestCases) {
 }
 
 // Formats at the edges (#2189 review): hfloat<1,1> holds neither 1 nor 2 (maxpos is 15/16),
-// hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width, and
-// hfloat<60,8> holds 64! exactly.  Expected values from mpmath (and exact factorials), truncated.
+// hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width, hfloat<60,8>
+// holds 64! exactly, and hfloat<6,29>'s 2q passes an int.  Expected values from mpmath (and exact factorials), truncated.
 int VerifyEdgeFormats(bool reportTestCases) {
 	int fails = 0;
 	auto check = [&](const std::string& got, int err, const char* expected, int expected_errno, const char* what) {
@@ -267,6 +267,25 @@ int VerifyEdgeFormats(bool reportTestCases) {
 		errno = 0; { const H r = tgamma(small); check(text_of(r), errno, "-:61:300000", 0, "hfloat<6,12> tgamma(-16^-60 / 3)"); }
 		errno = 0; { const H r = lgamma(big); check(text_of(r), errno, "+:253:2B425A", 0, "hfloat<6,12> lgamma(16^250)"); }
 		errno = 0; { const H r = tgamma(big); check(text_of(r), errno, "+:2047:FFFFFF", ERANGE, "hfloat<6,12> tgamma(16^250)"); }
+		// tgamma(x) = 1/x - gamma + O(x) at a tiny power of two: just inside the grid point 1/x, so
+		// below it for x > 0 (and maxpos, in range, at 1/x = 16^emax) and on it for x < 0
+		const H p400 = make<H>("+:-99:100000"), p8188 = make<H>("+:-2046:100000");           // 2^-400, 16^-2047
+		errno = 0; { const H r = tgamma(p400); check(text_of(r), errno, "+:100:FFFFFF", 0, "hfloat<6,12> tgamma(2^-400)"); }
+		errno = 0; { const H r = tgamma(-p400); check(text_of(r), errno, "-:101:100000", 0, "hfloat<6,12> tgamma(-2^-400)"); }
+		errno = 0; { const H r = tgamma(p8188); check(text_of(r), errno, "+:2047:FFFFFF", 0, "hfloat<6,12> tgamma(16^-2047)"); }
+		errno = 0; { const H r = tgamma(-p8188); check(text_of(r), errno, "-:2047:FFFFFF", ERANGE, "hfloat<6,12> tgamma(-16^-2047)"); }
+	}
+	{
+		// Hfloat(301) is 288 here: the factorial cutoff compares the integer
+		using H = hfloat<2, 12, std::uint32_t>;
+		errno = 0; { const H r = tgamma(make<H>("+:3:12")); check(text_of(r), errno, "+:484:66", 0, "hfloat<2,12> tgamma(288)"); }
+	}
+	{
+		// the smallest numbers of a 29-bit exponent field: 2q overflowed an int in erf's series
+		using H = hfloat<6, 29, std::uint32_t>;
+		const H minpos(SpecificValue::minpos);
+		errno = 0; { const H r = erf(minpos); check(text_of(r), errno, "+:-268435456:120DD7", 0, "hfloat<6,29> erf(minpos)"); }
+		errno = 0; { const H r = erf(-minpos); check(text_of(r), errno, "-:-268435456:120DD7", 0, "hfloat<6,29> erf(-minpos)"); }
 	}
 	return fails;
 }
@@ -370,7 +389,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, <6,12>, <60,8>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, <6,12>, <60,8>, <2,12>, <6,29>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyKernelBounds(reportTestCases), "kernel error bounds", test_tag);
 #endif
 

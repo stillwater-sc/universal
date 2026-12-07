@@ -83,6 +83,25 @@ inline typename GE::Int lgamma_tiny(const typename GE::Int& N, int q, typename G
 	return L;
 }
 
+// is |x| a power of two (a single 1 bit in the fraction)?
+template<typename Hfloat>
+inline bool power_of_two(const Hfloat& x) {
+	bool s{ false };
+	int e{ 0 };
+	typename Hfloat::frac_t f;
+	x.decode_normalized(s, e, f);
+	unsigned bits = 0;
+	for (unsigned i = 0; i < Hfloat::fbits; ++i) if (f.test(i)) ++bits;
+	return bits == 1;
+}
+
+// lgamma_pos shifts its argument up to 2^z0bits, which takes up to that many products and grows
+// with the precision; past 140 hex digits the second evaluation's shift passes 2^24 products and
+// its scale the int range.  Wider formats need Stirling coefficients generated for their
+// precision (#2190).
+template<typename Hfloat>
+constexpr bool gamma_supported() { return Hfloat::fbits <= 560; }
+
 } // namespace hfloat_kernel
 
 // error function erf(x) = 2 / sqrt(pi) times the integral of e^(-t^2) from 0 to x
@@ -171,12 +190,14 @@ hfloat<ndigits, es, bt> erfc(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
+	static_assert(hfloat_kernel::gamma_supported<Hfloat>(), "hfloat tgamma: formats past 140 hex digits are not supported yet (#2190)");
 	if (x.iszero()) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
 	if (hfloat_kernel::gamma_pole(x)) { errno = EDOM; return Hfloat(0); }
 	// a positive integer n <= 300: (n - 1)! exactly, truncated once.  A format wide enough to hold
 	// it exactly (64! needs 233 fraction bits) would otherwise leave the result on a grid point,
 	// which Ziv's test cannot decide and the second evaluation's truncation could miss by a unit.
-	if (!x.isneg() && trunc(x) == x && x < Hfloat(301)) {
+	// (x below 2^9 is compared as an integer: Hfloat(301) itself truncates in a narrow format)
+	if (!x.isneg() && trunc(x) == x && hfloat_kernel::top_bit(x) < 9 && static_cast<int>(double(x)) <= 300) {
 		const int n = static_cast<int>(double(x));
 		if (n <= 64) {
 			using Big = blockbinary<512, std::uint32_t, BinaryNumberType::Signed>;
@@ -188,6 +209,20 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 		Big f(1);
 		for (int i = 2; i < n; ++i) f *= Big(i);
 		return hfloat_kernel::chop<Hfloat>(false, 0, f);
+	}
+	// |x| <= 2^-(fbits + 8) a power of two: Gamma(x) = 1/x - gamma + O(x) lies within 2^-(fbits + 8)
+	// of the grid point 1/x, below it in magnitude for x > 0 and above it for x < 0.  The value
+	// 1/x (1 -+ 2^-(fbits + 8)) is on the same side, and truncates (and saturates) the same way.
+	{
+		const int top = hfloat_kernel::top_bit(x);
+		if (top < -static_cast<int>(Hfloat::fbits) - 8 && hfloat_kernel::power_of_two(x)) {
+			constexpr unsigned g = Hfloat::fbits + 8;
+			using Big = blockbinary<(g + 2 + 31) / 32 * 32, std::uint32_t, BinaryNumberType::Signed>;
+			Big V(1);
+			V <<= static_cast<int>(g);
+			if (x.isneg()) V += Big(1); else V -= Big(1);
+			return hfloat_kernel::chop<Hfloat>(x.isneg(), -top - static_cast<int>(g), V);
+		}
 	}
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
@@ -258,6 +293,7 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> lgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
+	static_assert(hfloat_kernel::gamma_supported<Hfloat>(), "hfloat lgamma: formats past 140 hex digits are not supported yet (#2190)");
 	if (hfloat_kernel::gamma_pole(x)) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
 	if (x.isone() || (hfloat_kernel::holds<Hfloat>(2) && x == Hfloat(2))) return Hfloat(0);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
