@@ -49,6 +49,7 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 // significand times a factor.
 template<unsigned P, unsigned NB = 0>
 struct engine {
+	static constexpr unsigned P_bits = P;     // the fraction bits, for the helpers outside the engine
 	static constexpr unsigned width = (P > NB) ? P : NB;
 	static constexpr unsigned nbits = (2u * width + 160u + 31u) / 32u * 32u;
 	using Int = blockbinary<nbits, std::uint32_t, BinaryNumberType::Signed>;
@@ -229,6 +230,21 @@ struct engine {
 		return E;
 	}
 
+	// log(w) for w = W 2^-P >= 1 + 1/16 known within eW units: the value and its error.  w is
+	// normalized to m 2^k, m in [1, 2), so log(w) = log(m) + k ln(2); log's slope is at most 1 on
+	// [1, 2), so W's error carries over unscaled (#2175: asinh and acosh)
+	static Int log_of(const Int& W, unsigned long long eW, unsigned long long& err) {
+		const int k = msb(W) - static_cast<int>(P);
+		Int M(W);
+		M >>= k;
+		const unsigned long long eM = ((k < 64) ? (eW >> k) : 0) + 2;
+		Int L = log_mantissa(M, eM, err);
+		Int K = Int(static_cast<long long>(k)) * ln2_Q();
+		K >>= 32;
+		err += 2;
+		return L + K;
+	}
+
 	// exp(a) for a = (-1)^neg A 2^-Q with error eA (units of 2^-Q): E 2^-P 2^k
 	static Int exp_reduced(const Int& A, bool neg, unsigned long long eA, long long& k, unsigned long long& err) {
 		const Int& L = ln2_Q();
@@ -245,6 +261,50 @@ struct engine {
 		return exp_core(Y, yneg != neg, eY, err);
 	}
 };
+
+// the position of the leading 1 bit of v > 0, for an integer of any width; -1 for zero
+template<typename Int>
+inline int msb_of(const Int& v) {
+	for (unsigned i = Int::nbits - 1; i-- > 0;) if (v.at(i)) return static_cast<int>(i);
+	return -1;
+}
+
+// a nonnegative integer in another width; the value must fit
+template<typename To, typename From>
+inline To recast(const From& v) {
+	To r(0);
+	for (unsigned i = 0; i + 1 < From::nbits && i + 1 < To::nbits; ++i) if (v.at(i)) r.setbit(i, true);
+	return r;
+}
+
+// floor(sqrt(v)) for v >= 0: Newton's iteration from above, which decreases to the floor
+template<typename Int>
+inline Int isqrt(const Int& v) {
+	if (v.iszero()) return Int(0);
+	Int x(1);
+	x <<= (msb_of(v) + 2) / 2;                                        // 2^ceil(bits / 2) > sqrt(v)
+	for (;;) {
+		Int y = x + v / x;
+		y >>= 1;
+		if (!(y < x)) return x;
+		x = y;
+	}
+}
+
+// 2^g mod m for m >= 1, by squaring: an exponent gap of the whole range takes a few dozen products.
+// Int holds twice m's bits.
+template<typename Int>
+inline Int pow2_mod(unsigned long long g, const Int& m) {
+	if (m == Int(1)) return Int(0);
+	Int r(1), b(2);
+	b = b % m;
+	while (g != 0) {
+		if (g & 1ull) r = (r * b) % m;
+		b = (b * b) % m;
+		g >>= 1;
+	}
+	return r;
+}
 
 // the trailing zero bits of N > 0, moved into q
 template<typename Int>
@@ -325,11 +385,17 @@ template<typename Hfloat, typename Int>
 inline bool decide(Hfloat& r, bool neg, int scale2, const Int& V, const Int& err, bool last) {
 	if (last) { r = chop<Hfloat>(neg, scale2, V); return true; }
 	if (!(err < V)) return false;
+	// the endpoints must agree in value and in range: near the overflow limit both can saturate to
+	// maxpos while only one lies past 16^emax, and the result's ERANGE would then be the estimate's
 	const int saved = errno;
+	errno = 0;
 	const Hfloat lo = chop<Hfloat>(neg, scale2, V - err);
+	const bool rlo = (errno != 0);
+	errno = 0;
 	const Hfloat hi = chop<Hfloat>(neg, scale2, V + err);
-	if (!(lo == hi)) { errno = saved; return false; }
+	const bool rhi = (errno != 0);
 	errno = saved;
+	if (!(lo == hi) || rlo != rhi) return false;
 	r = chop<Hfloat>(neg, scale2, V);                              // sets errno for a result out of range
 	return true;
 }
