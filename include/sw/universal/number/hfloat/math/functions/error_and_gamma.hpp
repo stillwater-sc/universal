@@ -6,36 +6,246 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
-// erf, erfc, tgamma and lgamma still go through double. The argument is rounded to a double first,
-// 53 bits: hfp64's 56 and hfp128's 112 fraction bits are cut to 53, and the result then has at
-// most double's 53 bits, truncated once more to the hfloat. They are not hex-native yet, as exp,
-// log, sqrt, pow, the hyperbolic functions and the rounding functions are (#2167, #2175); #2176
-// tracks them.
+// erf, erfc, tgamma and lgamma are hex-native and truncated (#2176).  They used to be
+// hfloat(std::f(double(x))): hfp64's 56 and hfp128's 112 fraction bits were cut to 53, the double
+// result was rounded to nearest before it was truncated, and erfc underflowed at double's 2^-1074
+// rather than following the format.  The kernels are in math/hex_erf_gamma_kernel.hpp: erf's
+// positive series with x exact, erfc as 1 - erf at twice the precision or by its asymptotic series
+// down to the format's own underflow, and lgamma by Stirling's series with exact coefficients and
+// the reflection formula for x < 0.  tgamma of a small positive integer is the exact factorial.
+// Each result is truncated once, after the engine's Ziv test, or from its wider second evaluation.
+//
+// HFP has no NaN or infinity: tgamma at zero saturates to maxpos with errno = ERANGE (a pole), and
+// at a negative integer returns zero with EDOM; lgamma at a pole saturates to maxpos with ERANGE.
+// An overflow saturates and an underflow is zero, both with ERANGE.
+#include <cerrno>
+#include <universal/number/hfloat/math/hex_kernel.hpp>
+#include <universal/number/hfloat/math/hex_trig_kernel.hpp>
+#include <universal/number/hfloat/math/hex_erf_gamma_kernel.hpp>
+#include <universal/number/hfloat/math/functions/exponent.hpp>
 
 namespace sw { namespace universal {
 
-// Compute the error function erf(x) = 2 over sqrt(PI) times Integral from 0 to x of e ^ (-t)^2 dt
+namespace hfloat_kernel {
+
+// the smallest integer c with c^2 >= 0.7 (fbits + 8): past it erfc(x) < e^(-x^2) < 2^-(fbits + 8)
+template<typename Hfloat>
+constexpr int erf_saturation() {
+	const long long t = 7 * (static_cast<long long>(Hfloat::fbits) + 8) / 10 + 1;
+	int c = 1;
+	while (static_cast<long long>(c) * c < t) ++c;
+	return c;
+}
+
+// does the format hold the integer v (16^emax > v)?
+template<typename Hfloat>
+constexpr bool holds(long long v) {
+	long long p = 1;
+	for (int e = 0; e < Hfloat::emax && p <= v; ++e) p *= 16;
+	return p > v;
+}
+
+// is x a negative integer or zero (a pole of gamma)?
+template<typename Hfloat>
+inline bool gamma_pole(const Hfloat& x) {
+	if (x.iszero()) return true;
+	if (!x.isneg()) return false;
+	return trunc(x) == x;
+}
+
+// the parity of floor(x) for a non-integer x = -N 2^q < 0: Gamma(x) < 0 when floor(x) is odd
+template<typename Int>
+inline bool floor_is_odd(const Int& N, int q) {
+	// floor(-y) = -ceil(y) = -(trunc(y) + 1) for a non-integer y = N 2^q
+	Int t(N);
+	if (q < 0) t >>= -q;
+	return !t.at(0);                                                     // trunc(y) + 1 odd <=> trunc(y) even
+}
+
+} // namespace hfloat_kernel
+
+// error function erf(x) = 2 / sqrt(pi) times the integral of e^(-t^2) from 0 to x
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> erf(hfloat<ndigits, es, bt> x) {
-	return hfloat<ndigits, es, bt>(std::erf(double(x)));
+	using Hfloat = hfloat<ndigits, es, bt>;
+	if (x.iszero()) return Hfloat(0);
+	constexpr int cut = hfloat_kernel::erf_saturation<Hfloat>();
+	const Hfloat ax = x.isneg() ? -x : x;
+	if (hfloat_kernel::holds<Hfloat>(cut) && !(ax < Hfloat(cut))) {
+		// erfc(|x|) is below a unit of the hfloat just below 1, which is the result
+		const Hfloat r = hfloat_kernel::step(Hfloat(1), false);
+		return x.isneg() ? -r : r;
+	}
+	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
+		using TE = hfloat_kernel::trig_engine<P, P + Hfloat::fbits>;   // the series' products: 2P + 1.44 x^2 bits
+		using Int = typename TE::Int;
+		bool s{ false };
+		int q{ 0 };
+		const Int N = hfloat_kernel::significand_of<TE>(x, s, q);
+		const auto v = hfloat_kernel::erf_series<TE>(N, q);
+		return hfloat_kernel::decide(res, s, v.s, v.v, v.e, last);
+	});
 }
 
-// Compute the complementary error function: 1 - erf(x)
+// complementary error function erfc(x) = 1 - erf(x)
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> erfc(hfloat<ndigits, es, bt> x) {
-	return hfloat<ndigits, es, bt>(std::erfc(double(x)));
+	using Hfloat = hfloat<ndigits, es, bt>;
+	constexpr int fbits = static_cast<int>(Hfloat::fbits);
+	if (x.iszero()) return Hfloat(1);
+	const int top = hfloat_kernel::top_bit(x);
+	if (top < -fbits - 1) {
+		// 2|x| / sqrt(pi) < 2^-fbits: just below 1 for x > 0, just above it (truncating to 1) for x < 0
+		return x.isneg() ? Hfloat(1) : hfloat_kernel::step(Hfloat(1), false);
+	}
+	constexpr int cut = hfloat_kernel::erf_saturation<Hfloat>();
+	const Hfloat ax = x.isneg() ? -x : x;
+	if (x.isneg() && hfloat_kernel::holds<Hfloat>(cut) && !(ax < Hfloat(cut))) {
+		return hfloat_kernel::step(Hfloat(2), false);                   // 2 - erfc(|x|), just below 2
+	}
+	// erfc(x) < e^(-x^2) is below the smallest normal 2^(4 (emin - 1)) once x^2 > 2.8 (1 - emin) + 1:
+	// |x| >= 2^t with 4^t past that
+	if (!x.isneg()) {
+		const long long need = 28LL * (1 - static_cast<long long>(Hfloat::emin)) / 10 + 2;
+		if (top >= 1 && (top >= 31 || (1LL << (2 * top)) > need)) { errno = ERANGE; return Hfloat(0); }
+	}
+	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
+		using TE = hfloat_kernel::trig_engine<P, P + Hfloat::fbits>;   // the series' products: 2P + 1.44 x^2 bits
+		using Int = typename TE::Int;
+		bool s{ false };
+		int q{ 0 };
+		const Int N = hfloat_kernel::significand_of<TE>(x, s, q);
+		if (s) {                                                         // 1 + erf(|x|), no cancellation
+			const auto v = hfloat_kernel::erf_series<TE>(N, q);
+			Int err;
+			const Int V = hfloat_kernel::rel_fixed<TE>(v, err);
+			return hfloat_kernel::decide(res, false, -static_cast<int>(P), TE::S() + V, err, last);
+		}
+		// x^2 against the asymptotic threshold 0.7 (P + 8)
+		bool inexact{ false };
+		const Int X2 = TE::shift(N * N, 2 * q, inexact);                 // the integer part of x^2
+		if (!(X2 < Int(7LL * (static_cast<long long>(P) + 8) / 10 + 1))) {
+			const auto v = hfloat_kernel::erfc_asymptotic<TE>(N, q);
+			return hfloat_kernel::decide(res, false, v.s, v.v, v.e, last);
+		}
+		// 1 - erf(x) at 2P + 32 bits: the cancellation takes at most 1.44 x^2 < P + 12 of them
+		constexpr unsigned P2 = 2 * P + 32;
+		using TE2 = hfloat_kernel::trig_engine<P2, P2>;
+		using Int2 = typename TE2::Int;
+		bool s2{ false };
+		int q2{ 0 };
+		const Int2 N2 = hfloat_kernel::significand_of<TE2>(x, s2, q2);
+		const auto v = hfloat_kernel::erf_series<TE2>(N2, q2);
+		Int2 err;
+		const Int2 V = hfloat_kernel::rel_fixed<TE2>(v, err);
+		return hfloat_kernel::decide(res, false, -static_cast<int>(P2), TE2::S() - V, err, last);
+	});
 }
 
-// Compute the gamma function
+// gamma function
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
-	return hfloat<ndigits, es, bt>(std::tgamma(double(x)));
+	using Hfloat = hfloat<ndigits, es, bt>;
+	if (x.iszero()) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
+	if (hfloat_kernel::gamma_pole(x)) { errno = EDOM; return Hfloat(0); }
+	// a positive integer n <= 64: (n - 1)! exactly, truncated once
+	if (!x.isneg() && trunc(x) == x && x < Hfloat(65)) {
+		using Big = blockbinary<512, std::uint32_t, BinaryNumberType::Signed>;
+		const int n = static_cast<int>(double(x));
+		Big f(1);
+		for (int i = 2; i < n; ++i) f *= Big(i);
+		return hfloat_kernel::chop<Hfloat>(false, 0, f);
+	}
+	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
+	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
+		constexpr unsigned PG = P + 128;
+		using GE = hfloat_kernel::trig_engine<PG, Hfloat::fbits>;
+		using Int = typename GE::Int;
+		constexpr int z0bits = (static_cast<int>(P) + 117) / 61 + 1;
+		bool s{ false };
+		int q{ 0 };
+		const Int N = hfloat_kernel::significand_of<GE>(x, s, q);
+		Int L, err;
+		bool rneg = false;
+		if (!s) {
+			L = hfloat_kernel::lgamma_pos<GE>(N, q, z0bits, err);
+		}
+		else {
+			// Gamma(x) = pi / (sin(pi x) Gamma(1 - x)): log|Gamma(x)| = ln(pi) - ln|sin(pi d)| - lgamma(1 - x),
+			// d the exact distance of x to the nearest integer (x is not an integer, so q < 0)
+			const Int one = GE::pow2(static_cast<unsigned>(-q));
+			Int frac(N);
+			{ Int t(N); t >>= -q; t <<= -q; frac -= t; }                // |x| mod 1, times 2^-q
+			const Int D = (Int(2) * frac < one) ? frac : one - frac;
+			const auto sv = hfloat_kernel::sin_pi<GE>(D, q);
+			Int esin, elg;
+			const Int lsin = hfloat_kernel::log_rel<GE>(sv, esin);          // ln|sin(pi d)| < 0
+			unsigned long long epi{ 0 };
+			const Int lpi = GE::log_of(GE::pi_at(PG), 1, epi);
+			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, z0bits, elg);
+			L = lpi - lsin - lg;
+			err = Int(static_cast<long long>(epi)) + esin + elg;
+			rneg = hfloat_kernel::floor_is_odd(N, q);
+		}
+		// exp(L) in an engine at P + 16 bits: L read at its Q bits
+		using EP = hfloat_kernel::engine<P + 16, Hfloat::fbits>;
+		using IntE = typename EP::Int;
+		constexpr int drop = static_cast<int>(PG) - static_cast<int>(EP::Q);
+		const bool lneg = L.isneg();
+		Int aL = lneg ? -L : L;
+		Int lim(limit);
+		lim <<= static_cast<int>(PG);
+		if (!(aL < lim)) {
+			errno = ERANGE;
+			res = lneg ? Hfloat(0) : Hfloat(rneg ? SpecificValue::maxneg : SpecificValue::maxpos);
+			return true;
+		}
+		aL >>= drop;
+		Int e2(err);
+		e2 >>= drop;
+		const IntE A = hfloat_kernel::recast<IntE>(aL);
+		long long k{ 0 };
+		unsigned long long eE{ 0 };
+		const IntE E = EP::exp_reduced(A, lneg, static_cast<unsigned long long>(static_cast<long long>(e2)) + 2, k, eE);
+		return hfloat_kernel::decide(res, rneg, static_cast<int>(k) - static_cast<int>(EP::P_bits), E, IntE(static_cast<long long>(eE)), last);
+	});
 }
 
-// Compute the natural logarithm of the gamma function
+// natural logarithm of the absolute value of the gamma function
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> lgamma(hfloat<ndigits, es, bt> x) {
-	return hfloat<ndigits, es, bt>(std::lgamma(double(x)));
+	using Hfloat = hfloat<ndigits, es, bt>;
+	if (hfloat_kernel::gamma_pole(x)) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
+	if (x.isone() || x == Hfloat(2)) return Hfloat(0);
+	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
+		constexpr unsigned PG = P + 128;
+		using GE = hfloat_kernel::trig_engine<PG, Hfloat::fbits>;
+		using Int = typename GE::Int;
+		constexpr int z0bits = (static_cast<int>(P) + 117) / 61 + 1;
+		bool s{ false };
+		int q{ 0 };
+		const Int N = hfloat_kernel::significand_of<GE>(x, s, q);
+		Int L, err;
+		if (!s) {
+			L = hfloat_kernel::lgamma_pos<GE>(N, q, z0bits, err);
+		}
+		else {
+			const Int one = GE::pow2(static_cast<unsigned>(-q));
+			Int frac(N);
+			{ Int t(N); t >>= -q; t <<= -q; frac -= t; }
+			const Int D = (Int(2) * frac < one) ? frac : one - frac;
+			const auto sv = hfloat_kernel::sin_pi<GE>(D, q);
+			Int esin, elg;
+			const Int lsin = hfloat_kernel::log_rel<GE>(sv, esin);
+			unsigned long long epi{ 0 };
+			const Int lpi = GE::log_of(GE::pi_at(PG), 1, epi);
+			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, z0bits, elg);
+			L = lpi - lsin - lg;
+			err = Int(static_cast<long long>(epi)) + esin + elg;
+		}
+		const bool lneg = L.isneg();
+		return hfloat_kernel::decide(res, lneg, -static_cast<int>(PG), lneg ? Int(-L) : L, err, last);
+	});
 }
 
 }} // namespace sw::universal
