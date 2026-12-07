@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational. unum2 numeric_limits, a math library benchmark across every number system, and an Experiments section on the docs site. The benchmark's three findings are fixed: decimal-native math for dfloat, hex-native math for hfloat, and full-precision log and exp for dd, qd and the cascades.**
+**The logarithmic QA sweeps #2136 and #2147: integer and universal_cast, lns, dbns, lindex, and follow-ups to dfixpnt, fixpnt and rational. unum2 numeric_limits, a math library benchmark across every number system, and an Experiments section on the docs site. The benchmark's three findings are fixed: decimal-native math for dfloat (now its whole math library), hex-native math for hfloat, and full-precision log and exp for dd, qd and the cascades.**
 
 ### Behaviour changes
 
@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dfloat**: exp, exp2, exp10, expm1, log, log2, log10 and log1p are decimal-native and correctly rounded (they went through double: decimal128 kept 16 of its 34 digits, and log of a value above 1e308 was inf); trunc/floor/ceil/round, min/max, nextafter and fpclassify work on the decimal significand; min/max ignore a NaN operand like fmin/fmax ([#2171](https://github.com/stillwater-sc/universal/pull/2171))
 - **hfloat**: sqrt, exp, exp2, exp10, expm1, log, log2, log10 and log1p are hex-native, the exact result truncated once as System/360 does (they went through double: hfp128 kept 16 of its 34 digits); the truncations, min/max and nextafter work on the hex significand, and nextafter steps one unit in the last hex digit instead of adding 1.0; a non-canonical zero (zero fraction, any exponent) is zero ([#2174](https://github.com/stillwater-sc/universal/pull/2174))
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: log near 1 keeps full precision (dd log(1 + 2^-60) kept 18 of 32 digits), and exp forms its ln 2 reduction exactly (dd kept 29.8 of 32.2 digits at large arguments) ([#2177](https://github.com/stillwater-sc/universal/pull/2177))
+- **dfloat**: pow, hypot, fmod, remainder and the hyperbolic functions are decimal-native and correctly rounded (fmod and remainder exact); they went through double, so decimal128 kept 16 of its 34 digits, fmod(1e33 + 1, 7) took the remainder of 1e33, and hypot(3e5000, 4e5000) was inf; pow follows the C99 special-value table ([#2180](https://github.com/stillwater-sc/universal/pull/2180))
+- **dfloat**: sin, cos, tan, asin, acos, atan and atan2 are decimal-native and correctly rounded over the full decimal range, with a Payne-Hanek reduction on 8000 stored digits of 2/pi, enough for every dfloat with es <= 12 up to 1605 digits (an argument past them gives NaN with EDOM); sin/cos/tan(+-inf) and asin/acos outside [-1, 1] set EDOM ([#2181](https://github.com/stillwater-sc/universal/pull/2181))
+- **dfloat**: erf, erfc, tgamma and lgamma are decimal-native and correctly rounded (decimal128 erfc underflowed at x = 27 instead of 119, and tgamma overflowed at 172 instead of 1757); tgamma(-inf) and tgamma at a negative integer set EDOM, and overflow and underflow set ERANGE ([#2182](https://github.com/stillwater-sc/universal/pull/2182))
 
 ### Added
 
@@ -35,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dfloat**: Decimal-native, correctly rounded exp and log; the truncations, min/max and nextafter on the decimal significand ([#2171](https://github.com/stillwater-sc/universal/pull/2171))
 - **hfloat**: Hex-native, truncated sqrt, exp and log; the truncations, min/max and nextafter on the hex significand ([#2174](https://github.com/stillwater-sc/universal/pull/2174))
 - **dd**: log near 1 and exp's ln 2 reduction keep full precision, in dd, qd and the three cascades ([#2177](https://github.com/stillwater-sc/universal/pull/2177))
+- **dfloat**: Decimal-native pow, hypot, fmod, remainder and hyperbolic functions ([#2180](https://github.com/stillwater-sc/universal/pull/2180))
+- **dfloat**: Decimal-native, correctly rounded trigonometric functions ([#2181](https://github.com/stillwater-sc/universal/pull/2181))
+- **dfloat**: Decimal-native, correctly rounded erf, erfc, tgamma and lgamma ([#2182](https://github.com/stillwater-sc/universal/pull/2182))
 
 ### Documentation
 
@@ -43,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the unum2 limits and the ubox trace experiment
 - Record the math library benchmark and the POWER QEMU bug
 - Record native math for dfloat, hfloat and the multi-doubles
+- Record the rest of dfloat's native math: pow, trigonometry, erf and gamma
 
 ### CI/CD
 
