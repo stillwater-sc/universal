@@ -255,7 +255,10 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 	inline typename GE::Int lgamma_pos(const typename GE::Int& N, int q, typename GE::Int& err) {
 		using Int = typename GE::Int;
 		constexpr int P = static_cast<int>(GE::P_bits);
-		// the first term left out is below 2^110 / Z0^61 <= 2^-(P + 8), a fraction of a unit
+		// the first term left out is below 2^110 / Z0^61 <= 2^-(P + 8), a fraction of a unit.  The
+		// shift takes up to Z0 products, so the cost doubles every 61 bits of P: some 10^3 products
+		// for hfp128's second evaluation, 10^5 at 100 hex digits.  Formats much wider than that
+		// need more coefficients, generated for their precision, to keep Z0 small.
 		constexpr int z0bits = (P + 118) / 61 + 1;
 		constexpr int keep = P + 16;
 		bool inexact{ false };
