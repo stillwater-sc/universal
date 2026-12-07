@@ -240,16 +240,22 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		return (k < 0) ? L - K : L + K;
 	}
 
-	// ln(2 pi) / 2 at P fraction bits, within 4 units
+	// ln(2 pi) / 2 at P fraction bits, and its error bound in units: ln(pi) within log_of's bound,
+	// ln(2) within one unit, and the halving's truncation
 	template<typename GE>
-	inline const typename GE::Int& half_ln_2pi() {
+	struct half_ln_2pi_value {
+		typename GE::Int v;
+		unsigned long long err;
+	};
+	template<typename GE>
+	inline const half_ln_2pi_value<GE>& half_ln_2pi() {
 		using Int = typename GE::Int;
-		static const Int c = [] {
+		static const half_ln_2pi_value<GE> c = [] {
 			unsigned long long e{ 0 };
 			const Int lnpi = GE::log_of(GE::pi_at(GE::P_bits), 1, e);
 			Int r = lnpi + GE::ln2_P();
 			r >>= 1;
-			return r;
+			return half_ln_2pi_value<GE>{ r, (e + 1) / 2 + 2 };
 		}();
 		return c;
 	}
@@ -321,8 +327,9 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		}
 		// each power is within k + 1 units, times |c_k| < 2^104, and the left-out tail is below 2^-P
 		const Int ES = Int(32) * GE::pow2(105);
-		Int L = T1 - Zp + half_ln_2pi<GE>() + S;
-		err = E1 + ES + Int(8);
+		const auto& h = half_ln_2pi<GE>();
+		Int L = T1 - Zp + h.v + S;
+		err = E1 + ES + Int(static_cast<long long>(h.err)) + Int(8);
 		if (m > 0) {
 			Int elp;
 			const Int lp = log_rel<GE>(prod, elp);
