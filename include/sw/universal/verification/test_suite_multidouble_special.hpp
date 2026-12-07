@@ -305,6 +305,21 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				if (report) std::cerr << "  FAIL " << tag << " exp10(" << k << ") is not 10^" << k << " exactly\n";
 			}
 		}
+		// an overflow is the canonical infinity (ldexp made every limb of dd infinite), and just
+		// below it the result is finite
+		const Real inf(std::numeric_limits<double>::infinity());
+		const Real big[] = { Real(1100.5), Real(1024.25), Real(5000.0) };
+		for (const Real& x : big) {
+			if (!(exp2(x) == inf)) { ++fails; if (report) std::cerr << "  FAIL " << tag << " exp2(" << double(x) << ") is not the canonical infinity\n"; }
+		}
+		const Real big10[] = { Real(308.5), Real(320.5), Real(399.0) };
+		for (const Real& x : big10) {
+			if (!(exp10(x) == inf)) { ++fails; if (report) std::cerr << "  FAIL " << tag << " exp10(" << double(x) << ") is not the canonical infinity\n"; }
+		}
+		if (exp2(Real(1023.75)).isinf() || exp10(Real(308.25)).isinf()) {
+			++fails;
+			if (report) std::cerr << "  FAIL " << tag << " exp2(1023.75) or exp10(308.25) overflowed\n";
+		}
 		if (report) std::cout << "  " << tag << " exp2/exp10: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
 	}

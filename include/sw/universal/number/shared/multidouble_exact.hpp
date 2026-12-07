@@ -330,6 +330,14 @@ namespace sw { namespace universal { namespace multidouble {
 		return c;
 	}
 
+	// ldexp(r, n), with an overflow as the canonical infinity: ldexp scales every limb, so an
+	// overflowing dd has an infinite low limb too, which isinf() accepts but operator== does not
+	template<typename Real>
+	Real scale_or_inf(const Real& r, int n) {
+		const Real s = ldexp(r, n);
+		return s.isinf() ? Real(std::numeric_limits<double>::infinity()) : s;
+	}
+
 	// 2^x.  Formed as exp(x * ln 2), the product carried ln 2's rounding error and its own, both
 	// relative to |x ln 2|, which exp turned into a relative error of the result: dd exp2 kept 98.5
 	// of 106 bits at x = 772.8, and exp2(dd(100)) was not 2^100 (#2179).  Here n is the integer
@@ -345,9 +353,9 @@ namespace sw { namespace universal { namespace multidouble {
 		d.add(x, 1.0);
 		d.add(n, -1.0);
 		const int ni = static_cast<int>(n[0]);
-		if (d.sign() == 0) return ldexp(Real(1.0), ni);
+		if (d.sign() == 0) return scale_or_inf(Real(1.0), ni);
 		const Real f = d.template to<Real>();
-		return ldexp(exp(f * ln2_of<Real>()), ni);
+		return scale_or_inf(exp(f * ln2_of<Real>()), ni);
 	}
 
 	// 10^x = 2^m exp(x ln 10 - m ln 2), m the integer nearest x log2(10).  The reduction is an
@@ -390,7 +398,7 @@ namespace sw { namespace universal { namespace multidouble {
 			r.add(p);
 			r.add(err);
 		}
-		return ldexp(exp(r.template to<Real>()), static_cast<int>(m));
+		return scale_or_inf(exp(r.template to<Real>()), static_cast<int>(m));
 	}
 
 }}}  // namespace sw::universal::multidouble
