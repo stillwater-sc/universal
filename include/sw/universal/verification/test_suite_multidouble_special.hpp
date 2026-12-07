@@ -316,10 +316,10 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		for (const Real& x : big10) {
 			if (!(exp10(x) == inf)) { ++fails; if (report) std::cerr << "  FAIL " << tag << " exp10(" << double(x) << ") is not the canonical infinity\n"; }
 		}
-		if (exp2(Real(1023.75)).isinf() || exp10(Real(308.25)).isinf()) {
-			++fails;
-			if (report) std::cerr << "  FAIL " << tag << " exp2(1023.75) or exp10(308.25) overflowed\n";
-		}
+		// just below the overflow the results are finite and full precision: the oracle check rejects an
+		// infinity and a NaN alike
+		check(exp2(Real(1023.75)), exp(Oracle(1023.75) * ln2), "exp2", Real(1023.75));
+		check(exp10(Real(308.25)), exp(Oracle(308.25) * ln10), "exp10", Real(308.25));
 		if (report) std::cout << "  " << tag << " exp2/exp10: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
 	}
