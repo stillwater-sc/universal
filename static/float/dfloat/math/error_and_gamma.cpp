@@ -463,6 +463,30 @@ int VerifyExactFactorialOverflow(bool reportTestCases) {
 	return fails;
 }
 
+// The edges of decimal32's range.  For x < 0, Gamma(x) = pi / (sin(pi x) Gamma(1 - x)): near a pole
+// 1/sin(pi x) lifts a Gamma(1 - x) past the range back to a subnormal, so Gamma(-72.00001) =
+// -1.632997e-99 rounds to -163e-101 and must not be cut to -0, while Gamma(-72.5) = -6.0e-105 does
+// underflow.  lgamma(1e96) ~= 2.2e98 overflows and must report ERANGE.
+int VerifyRangeEdges(bool reportTestCases) {
+	int fails = 0;
+	auto check = [&](bool ok, const char* what) {
+		if (!ok) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: decimal32 " << what << '\n';
+		}
+	};
+	errno = 0;
+	const decimal32 near = tgamma(decimal32("-72.00001"));
+	check(near == decimal32("-163e-101"), "tgamma(-72.00001) is not -163e-101");
+	errno = 0;
+	const decimal32 under = tgamma(decimal32("-72.5"));
+	check(under.iszero() && under.isneg() && errno == ERANGE, "tgamma(-72.5) is not -0 with ERANGE");
+	errno = 0;
+	const decimal32 big = lgamma(decimal32("1e96"));
+	check(big.isinf() && !big.isneg() && errno == ERANGE, "lgamma(1e96) is not +inf with ERANGE");
+	return fails;
+}
+
 // Ziv's test on a wide V must not decide an interval that holds a rounding midpoint.  M is the
 // decimal32 midpoint 1234567.5 at the scale 10^-32 (39 digits), and each exact interval below,
 // such as (M - 3, M + 1), straddles it.  decide_wide cuts V to 37 digits with a sticky digit, which moves
@@ -509,6 +533,9 @@ int VerifyWide(bool reportTestCases) {
 	close(erfc(Wide("10")),
 		"0.00000000000000000000000000000000000000000000208848758376254475700078629495778861156081811932116372701221371393817469583344029061076638428572355398152593923652403986234211502091941145238947648186630731129740495856959261707324695428857609186323589494",
 		"erfc(10)");
+	close(erfc(Wide("23")),                                         // 23^2 is past the asymptotic threshold at P = 210
+		"4.44126594808805724407488442894673856506881240556660585251183777953770738653068458240769448177714708747025253662886185732628364637977469122749824329370624725506661524952068764556779115265589167324235868634e-232",
+		"erfc(23)");
 	close(tgamma(Wide("0.5")),
 		"1.772453850905516027298167483341145182797549456122387128213807789852911284591032181374950656738544665416226823624282570666236152865724422602525093709602787068462037698653105122849925173028950826228932095379",
 		"tgamma(0.5)");
@@ -572,6 +599,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal64>(reportTestCases), "decimal64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<decimal128>(reportTestCases), "decimal128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFactorialOverflow(reportTestCases), "dfloat<7,5> factorial overflow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyRangeEdges(reportTestCases), "decimal32 range edges", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideMidpoint(reportTestCases), "decide_wide midpoint", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWide(reportTestCases), "dfloat<200>", test_tag);
 #endif

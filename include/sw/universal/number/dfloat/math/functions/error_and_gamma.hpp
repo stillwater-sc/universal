@@ -199,7 +199,14 @@ dfloat<ndigits, es, Encoding, bt> tgamma(dfloat<ndigits, es, Encoding, bt> x) {
 		Int L(0);                                                          // lgamma(x), or lgamma(1 - x)
 		if (s && qy == 0 && Ny == EInt(1)) eL = Int(1);                    // lgamma(1 + |x|) is below 10^-(P + 2)
 		else L = GK::lgamma(Ny, qy, lneg, eL);
-		if (!lneg && !(L < Lim)) return out_of_range();
+		// x < 0: Gamma(x) = pi / (sin(pi x) Gamma(1 - x)), and 1/|sin(pi x)| < 10^dec lifts a Gamma(1 - x)
+		// past the limit back into the subnormal range: decimal32 Gamma(-72.00001) ~= -1.63e-99
+		Int LimX = Lim;
+		if (s) {
+			const long long dec = 1 - static_cast<long long>(es_) - static_cast<long long>(Eng::count_digits(Sv));
+			if (dec > 0) LimX += Int(dec * 231 / 100 + 1) * dfloat_kernel::p10_cached<Int>(P);
+		}
+		if (!lneg && !(L < LimX)) return out_of_range();
 		const EInt A = dfloat_kernel::recast<EInt>(L * Int(10000000));     // at Q digits
 		const unsigned long long eA = static_cast<unsigned long long>(static_cast<long long>(eL)) * 10000000ull + 10;
 		long long k{ 0 };
@@ -273,6 +280,7 @@ dfloat<ndigits, es, Encoding, bt> lgamma(dfloat<ndigits, es, Encoding, bt> x) {
 		if (vneg) V = -V;
 		return dfloat_kernel::decide_wide(res, vneg, -ip, V, err, last);
 	});
+	if (r.isinf()) errno = ERANGE;                                     // a finite x whose lgamma overflows
 	return r;
 }
 
