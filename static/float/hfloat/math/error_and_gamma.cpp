@@ -231,6 +231,89 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
+// Formats at the edges (#2189 review): hfloat<1,1> holds neither 1 nor 2 (maxpos is 15/16), and
+// hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width.  Expected
+// values from mpmath, truncated.
+int VerifyEdgeFormats(bool reportTestCases) {
+	int fails = 0;
+	auto check = [&](const std::string& got, int err, const char* expected, int expected_errno, const char* what) {
+		if (got != expected || err != expected_errno) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: " << what << " = " << got << " errno " << err << ", expected " << expected << " errno " << expected_errno << '\n';
+		}
+	};
+	{
+		using H = hfloat<1, 1, std::uint32_t>;
+		const H minpos(SpecificValue::minpos), maxpos(SpecificValue::maxpos);
+		errno = 0; { const H r = erfc(minpos); check(text_of(r), errno, "+:0:F", 0, "hfloat<1,1> erfc(minpos)"); }
+		errno = 0; { const H r = erfc(-minpos); check(text_of(r), errno, "+:0:F", ERANGE, "hfloat<1,1> erfc(-minpos)"); }
+		errno = 0; { const H r = lgamma(maxpos); check(text_of(r), errno, "+:-1:A", 0, "hfloat<1,1> lgamma(maxpos)"); }
+	}
+	{
+		using H = hfloat<6, 12, std::uint32_t>;
+		const H minpos = make<H>("+:-2048:100000"), big = make<H>("+:251:100000"), small = make<H>("-:-60:555555");
+		errno = 0; { const H r = lgamma(minpos); check(text_of(r), errno, "+:4:163108", 0, "hfloat<6,12> lgamma(minpos)"); }
+		errno = 0; { const H r = lgamma(-minpos); check(text_of(r), errno, "+:4:163108", 0, "hfloat<6,12> lgamma(-minpos)"); }
+		errno = 0; { const H r = tgamma(-minpos); check(text_of(r), errno, "-:2047:FFFFFF", ERANGE, "hfloat<6,12> tgamma(-minpos)"); }
+		errno = 0; { const H r = lgamma(small); check(text_of(r), errno, "+:2:A77435", 0, "hfloat<6,12> lgamma(-16^-60 / 3)"); }
+		errno = 0; { const H r = tgamma(small); check(text_of(r), errno, "-:61:300000", 0, "hfloat<6,12> tgamma(-16^-60 / 3)"); }
+		errno = 0; { const H r = lgamma(big); check(text_of(r), errno, "+:253:2B425A", 0, "hfloat<6,12> lgamma(16^250)"); }
+		errno = 0; { const H r = tgamma(big); check(text_of(r), errno, "+:2047:FFFFFF", ERANGE, "hfloat<6,12> tgamma(16^250)"); }
+	}
+	return fails;
+}
+
+// The kernels' error bounds hold: each interval at 192 (or 64) bits contains the value computed at
+// 400.  Stirling's series at z = 7 and 8 used to be summed with Z0 = 8, from the caller's
+// precision, and missed its own value by 2^116 units against a bound of 2^110.
+int VerifyKernelBounds(bool reportTestCases) {
+	int fails = 0;
+	using namespace sw::universal::hfloat_kernel;
+	{
+		using GL = trig_engine<192, 24>;
+		using GH = trig_engine<400, 24>;
+		using IL = GL::Int;
+		using IH = GH::Int;
+		for (int z : { 1, 7, 8, 9, 20 }) {
+			IL eL;
+			IH eH;
+			const IL L = lgamma_pos<GL>(IL(z), 0, eL);
+			const IH H = lgamma_pos<GH>(IH(z), 0, eH);
+			// both signed (lgamma(1) = lgamma(2) = 0): widen and shift the magnitudes
+			IH Lw = recast<IH>(L.isneg() ? IL(-L) : L);
+			if (L.isneg()) Lw = -Lw;
+			IH Hs = H.isneg() ? IH(-H) : H;
+			Hs >>= (400 - 192);
+			if (H.isneg()) Hs = -Hs;
+			IH d = Lw - Hs;
+			if (d.isneg()) d = -d;
+			if (!(d < recast<IH>(eL))) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: lgamma_pos(" << z << ") at 192 bits lies outside its error bound\n";
+			}
+		}
+	}
+	{
+		// erfc's asymptotic sum, near its threshold x^2 = 0.7 (64 + 8)
+		using TL = trig_engine<64, 64>;
+		using TH = trig_engine<400, 64>;
+		for (int k : { 114, 128, 160, 200 }) {                               // x = k / 16
+			const auto a = erfc_asymptotic<TL>(TL::Int(k), -4);
+			const auto b = erfc_asymptotic<TH>(TH::Int(k), -4);
+			// b at a's scale: b.v 2^(b.s - a.s)
+			TH::Int bv(b.v);
+			if (b.s < a.s) bv >>= (a.s - b.s); else bv <<= (b.s - a.s);
+			TH::Int d = recast<TH::Int>(a.v) - bv;
+			if (d.isneg()) d = -d;
+			if (!(d < recast<TH::Int>(a.e))) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: erfc_asymptotic(" << k << "/16) at 64 bits lies outside its error bound\n";
+			}
+		}
+	}
+	return fails;
+}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -279,6 +362,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, hfloat<6,12>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyKernelBounds(reportTestCases), "kernel error bounds", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

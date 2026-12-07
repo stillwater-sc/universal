@@ -62,6 +62,26 @@ inline bool floor_is_odd(const Int& N, int q) {
 	return !t.at(0);                                                     // trunc(y) + 1 odd <=> trunc(y) even
 }
 
+// The gamma engine's NB.  Below |x| = 2^-(PG + 1) lgamma is -ln|x|, so the general path sees
+// x = N 2^q with -q <= PG + fbits + 5, and (z - 1/2) ln z at the shifted z then takes up to
+// 2 PG + fbits + 48 bits: the engine's integer, 2 max(PG, 2 NB + 64) + 160 bits, must hold them.
+template<unsigned PG, unsigned fbits>
+constexpr unsigned gamma_nb() {
+	constexpr unsigned need = PG + (fbits > 112 ? (fbits - 112 + 1) / 2 : 0);
+	return (need > 2 * fbits + 64) ? (need - 64 + 1) / 2 : fbits;
+}
+
+// lgamma(x) for x = (-1)^s N 2^q with |x| < 2^-(PG + 1): -ln|x|, since lgamma(x) + ln|x| =
+// -gamma x + O(x^2) is below half a unit.  Positive.
+template<typename GE>
+inline typename GE::Int lgamma_tiny(const typename GE::Int& N, int q, typename GE::Int& err) {
+	bool neg{ false };
+	unsigned long long e{ 0 };
+	const typename GE::Int L = GE::log(N, q, neg, e);              // |ln|x||, ln|x| < 0
+	err = typename GE::Int(static_cast<long long>(e + 1));
+	return L;
+}
+
 } // namespace hfloat_kernel
 
 // error function erf(x) = 2 / sqrt(pi) times the integral of e^(-t^2) from 0 to x
@@ -94,8 +114,9 @@ hfloat<ndigits, es, bt> erfc(hfloat<ndigits, es, bt> x) {
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
 	if (x.iszero()) return Hfloat(1);
 	const int top = hfloat_kernel::top_bit(x);
-	if (top < -fbits - 1) {
-		// 2|x| / sqrt(pi) < 2^-fbits: just below 1 for x > 0, just above it (truncating to 1) for x < 0
+	if (top < -fbits - 1 && hfloat_kernel::holds<Hfloat>(1)) {
+		// 2|x| / sqrt(pi) < 2^-fbits: just below 1 for x > 0, just above it (truncating to 1) for x < 0;
+		// a format without 1 goes through the kernel
 		return x.isneg() ? Hfloat(1) : hfloat_kernel::step(Hfloat(1), false);
 	}
 	constexpr int cut = hfloat_kernel::erf_saturation<Hfloat>();
@@ -159,16 +180,26 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		constexpr unsigned PG = P + 128;
-		using GE = hfloat_kernel::trig_engine<PG, Hfloat::fbits>;
+		using GE = hfloat_kernel::trig_engine<PG, hfloat_kernel::gamma_nb<PG, Hfloat::fbits>()>;
 		using Int = typename GE::Int;
-		constexpr int z0bits = (static_cast<int>(P) + 117) / 61 + 1;
 		bool s{ false };
 		int q{ 0 };
 		const Int N = hfloat_kernel::significand_of<GE>(x, s, q);
+		const int top = hfloat_kernel::msb_of(N) + q;
+		if (!s && top > static_cast<int>(PG) + 16) {
+			// lgamma(x) > x (ln x - 1) > 2^(PG + 16): past any format's range
+			errno = ERANGE;
+			res = Hfloat(SpecificValue::maxpos);
+			return true;
+		}
 		Int L, err;
 		bool rneg = false;
-		if (!s) {
-			L = hfloat_kernel::lgamma_pos<GE>(N, q, z0bits, err);
+		if (top < -static_cast<int>(PG) - 1) {
+			L = hfloat_kernel::lgamma_tiny<GE>(N, q, err);                // Gamma(x) ~ 1/x
+			rneg = s;
+		}
+		else if (!s) {
+			L = hfloat_kernel::lgamma_pos<GE>(N, q, err);
 		}
 		else {
 			// Gamma(x) = pi / (sin(pi x) Gamma(1 - x)): log|Gamma(x)| = ln(pi) - ln|sin(pi d)| - lgamma(1 - x),
@@ -182,7 +213,7 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 			const Int lsin = hfloat_kernel::log_rel<GE>(sv, esin);          // ln|sin(pi d)| < 0
 			unsigned long long epi{ 0 };
 			const Int lpi = GE::log_of(GE::pi_at(PG), 1, epi);
-			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, z0bits, elg);
+			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, elg);
 			L = lpi - lsin - lg;
 			err = Int(static_cast<long long>(epi)) + esin + elg;
 			rneg = hfloat_kernel::floor_is_odd(N, q);
@@ -216,18 +247,34 @@ template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> lgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	if (hfloat_kernel::gamma_pole(x)) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
-	if (x.isone() || x == Hfloat(2)) return Hfloat(0);
+	if (x.isone() || (hfloat_kernel::holds<Hfloat>(2) && x == Hfloat(2))) return Hfloat(0);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		constexpr unsigned PG = P + 128;
-		using GE = hfloat_kernel::trig_engine<PG, Hfloat::fbits>;
+		using GE = hfloat_kernel::trig_engine<PG, hfloat_kernel::gamma_nb<PG, Hfloat::fbits>()>;
 		using Int = typename GE::Int;
-		constexpr int z0bits = (static_cast<int>(P) + 117) / 61 + 1;
 		bool s{ false };
 		int q{ 0 };
 		const Int N = hfloat_kernel::significand_of<GE>(x, s, q);
+		const int top = hfloat_kernel::msb_of(N) + q;
+		if (!s && top > static_cast<int>(PG) + 16) {
+			// x (ln x - 1), relatively: the rest, -ln(x) / 2 + ln(2 pi) / 2 + 1 / (12 x) - ..., is
+			// below 0.35 top + 3 in magnitude, a few units of the product's last place
+			bool ln{ false };
+			unsigned long long el{ 0 };
+			const Int lx = GE::log(N, q, ln, el);
+			const hfloat_kernel::rel<Int> A = hfloat_kernel::rel_mul(hfloat_kernel::rel<Int>{ N, Int(0), q },
+				hfloat_kernel::rel<Int>{ lx - GE::S(), Int(static_cast<long long>(el)), -static_cast<int>(PG) }, static_cast<int>(PG) + 16);
+			Int R(static_cast<long long>(top) * 7 / 20 + 3);
+			if (A.s >= 0) { R >>= A.s; R += Int(1); }
+			else R <<= -A.s;
+			return hfloat_kernel::decide(res, false, A.s, A.v, A.e + R, last);
+		}
 		Int L, err;
-		if (!s) {
-			L = hfloat_kernel::lgamma_pos<GE>(N, q, z0bits, err);
+		if (top < -static_cast<int>(PG) - 1) {
+			L = hfloat_kernel::lgamma_tiny<GE>(N, q, err);
+		}
+		else if (!s) {
+			L = hfloat_kernel::lgamma_pos<GE>(N, q, err);
 		}
 		else {
 			const Int one = GE::pow2(static_cast<unsigned>(-q));
@@ -239,7 +286,7 @@ hfloat<ndigits, es, bt> lgamma(hfloat<ndigits, es, bt> x) {
 			const Int lsin = hfloat_kernel::log_rel<GE>(sv, esin);
 			unsigned long long epi{ 0 };
 			const Int lpi = GE::log_of(GE::pi_at(PG), 1, epi);
-			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, z0bits, elg);
+			const Int lg = hfloat_kernel::lgamma_pos<GE>(one + N, q, elg);
 			L = lpi - lsin - lg;
 			err = Int(static_cast<long long>(epi)) + esin + elg;
 		}

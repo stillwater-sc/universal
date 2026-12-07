@@ -16,10 +16,11 @@
 //             e^(-x^2) / (x sqrt(pi)) sum (-1)^n (2n - 1)!! / (2 x^2)^n, summed to its smallest
 //             term, which bounds the error below 2^-(P + 8) relative.
 //   lgamma  Stirling's series with the 30 coefficients B_2k / (2k (2k - 1)) as exact fractions,
-//             after the argument is shifted up to Z0 = 2^ceil((P + 120) / 61), where 30 terms leave
-//             less than 2^-(P + 8); the series is summed with 128 guard bits, since its
-//             coefficients reach 2^110 and multiply the truncation of each power of 1/z.  The
-//             shift's product z (z + 1) ... (z + m - 1) is kept relatively.
+//             after the argument is shifted up to Z0 = 2^ceil((P + 119) / 61), P the precision the
+//             series is summed at, where 30 terms leave less than 2^-(P + 8).  P carries 128 guard
+//             bits over the caller's, since the coefficients reach 2^110 and multiply the
+//             truncation of each power of 1/z.  The shift's product z (z + 1) ... (z + m - 1) is
+//             kept relatively.
 //   x < 0   the reflection Gamma(x) = pi / (sin(pi x) Gamma(1 - x)), sin(pi x) from the exact
 //             distance d of x to the nearest integer, sin(pi d) relative for any small d.
 #include <cerrno>
@@ -37,6 +38,29 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		const rel<Int> a = rel_trim(a0, keep);
 		const rel<Int> b = rel_trim(b0, keep);
 		return rel_trim(rel<Int>{ a.v * b.v, a.v * b.e + b.v * a.e + a.e * b.e, a.s + b.s }, keep);
+	}
+
+	// The series' error bounds need only some fbits + 30 bits, not the engine's 2P-bit products:
+	// they are kept in a narrower integer, moved in and out limb by limb (values >= 0 that fit).
+	template<typename TE>
+	using error_int = blockbinary<(TE::nb + 160 + 31) / 32 * 32, std::uint32_t, BinaryNumberType::Signed>;
+
+	// floor(v 2^-s) for v >= 0, in the narrower type
+	template<typename To, typename From>
+	inline To narrow_shr(const From& v, int s) {
+		From t(v);
+		t >>= s;
+		To r(0);
+		for (unsigned b = 0; b < To::nrBlocks && b < From::nrBlocks; ++b) r.setblock(b, t.block(b));
+		return r;
+	}
+
+	// v >= 0 in the wider type
+	template<typename To, typename From>
+	inline To widen(const From& v) {
+		To r(0);
+		for (unsigned b = 0; b < From::nrBlocks && b < To::nrBlocks; ++b) r.setblock(b, v.block(b));
+		return r;
 	}
 
 	// sqrt(pi) and 2 / sqrt(pi) at P fraction bits, within 2 units
@@ -73,18 +97,28 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		const Int A = TE::shift(N2, 2 * q + static_cast<int>(TE::Q), inexact);
 		const rel<Int> E = exp_minus<TE>(A, inexact ? 1 : 0);
 		const Int X2 = TE::shift(N2, 2 * q + P + 1, inexact);              // 2 x^2 at P bits, within 1
+		// et bounds the computed term's distance to the exact one, in units: with X2 within 1 of
+		// 2 x^2 2^P, |tau X - t X2| <= et (X2 + 1) + t, and the two truncations add below 2.
+		// Xr >= (X2 + 1) 2^(g - P) carries the ratio at g bits.
+		using EI = error_int<TE>;
+		constexpr int g = (P > 64) ? 64 : P;
+		const EI Xr = narrow_shr<EI>(X2 + Int(1), P - g) + EI(1);
+		const EI G = EI(1) << g;
 		Int T(TE::S()), t(TE::S());
-		unsigned long long nterms = 0;
+		EI et(0), esum(0);
 		for (long long n = 1; ; ++n) {
+			EI en = et * Xr;
+			en >>= g;
+			en += narrow_shr<EI>(t, P) + EI(2);                          // >= (et (X2 + 1) + t) 2^-P
+			et = en / EI(2 * n + 1) + EI(3);
 			t = TE::mul(t, X2) / Int(2 * n + 1);
-			if (t.iszero()) break;
+			// stop at a zero term once the ratio of the next ones is below 1/2: the exact tail from
+			// here is then at most twice this term's bound
+			if (t.iszero() && EI(2) * Xr < EI(2 * n + 3) * G) break;
 			T += t;
-			++nterms;
+			esum += et;
 		}
-		// each truncation is a unit, carried forward by the later factors: within (2 n + 2)(T / 2^P + 1)
-		Int Tq(T);
-		Tq >>= P;
-		const rel<Int> Ts{ T, Int(static_cast<long long>(2 * nterms + 2)) * (Tq + Int(1)), -P };
+		const rel<Int> Ts{ T, widen<Int>(esum + EI(2) * et), -P };
 		const rel<Int> C{ two_over_sqrt_pi<TE>(), Int(2), -P };
 		const rel<Int> X{ N, Int(0), q };
 		return rel_mul(rel_mul(rel_mul(X, C, keep), E, keep), Ts, keep);
@@ -103,16 +137,28 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		// u = 1 / (2 x^2) at P bits: 2^(P - 2q - 1) / N^2
 		const int us = P - 2 * q - 1;
 		const Int U = (us >= 0) ? TE::pow2(static_cast<unsigned>(us)) / N2 : Int(0);
-		Int Sum(TE::S()), t(TE::S());
-		unsigned long long nterms = 0;
+		// et bounds the computed term's distance to the exact one, in units: with U within 1 of
+		// 2^P / (2 x^2), |tau u - t U| <= et (U + 1) + t, plus the truncation, all times 2n - 1.
+		// Ur >= (U + 1) 2^(g - P) carries the ratio at g bits.
+		using EI = error_int<TE>;
+		constexpr int g = (P > 64) ? 64 : P;
+		const EI Ur = narrow_shr<EI>(U + Int(1), P - g) + EI(1);
+		Int Sum(TE::S()), t(TE::S()), tail(0);
+		EI et(0), esum(0);
 		for (long long n = 1; ; ++n) {
+			EI en = et * Ur;
+			en >>= g;
+			en += narrow_shr<EI>(t, P) + EI(2);                          // >= (et (U + 1) + t) 2^-P
+			const EI enext = (en + EI(1)) * EI(2 * n - 1);
 			const Int next = TE::mul(t, U) * Int(2 * n - 1);
-			if (next.iszero() || !(next < t)) { t = next; break; }      // the smallest term: stop
+			// the smallest term: the remainder is below the first term left out
+			if (next.iszero() || !(next < t)) { tail = next + widen<Int>(enext); break; }
 			t = next;
+			et = enext;
 			if (n & 1) Sum -= t; else Sum += t;
-			++nterms;
+			esum += et;
 		}
-		const rel<Int> Ss{ Sum, t + Int(static_cast<long long>(2 * nterms + 2)), -P };
+		const rel<Int> Ss{ Sum, widen<Int>(esum) + tail, -P };
 		// 1 / (x sqrt(pi)) = (2 / sqrt(pi)) / (2 x)
 		const rel<Int> C{ two_over_sqrt_pi<TE>(), Int(2), -P };
 		const rel<Int> invx = rel_div<Int, TE::P_bits>(rel<Int>{ Int(1), Int(0), -1 }, rel<Int>{ N, Int(0), q });
@@ -206,9 +252,11 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 	// lgamma(z) for z = N 2^q > 0, signed, at GE's P fraction bits (the caller's P + 128): z is shifted
 	// up to Z0 = 2^z0bits, then Stirling.  err bounds the result.
 	template<typename GE>
-	inline typename GE::Int lgamma_pos(const typename GE::Int& N, int q, int z0bits, typename GE::Int& err) {
+	inline typename GE::Int lgamma_pos(const typename GE::Int& N, int q, typename GE::Int& err) {
 		using Int = typename GE::Int;
 		constexpr int P = static_cast<int>(GE::P_bits);
+		// the first term left out is below 2^110 / Z0^61 <= 2^-(P + 8), a fraction of a unit
+		constexpr int z0bits = (P + 118) / 61 + 1;
 		constexpr int keep = P + 16;
 		bool inexact{ false };
 		// the integer part of z, to choose the shift m
@@ -225,8 +273,19 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 			const int qf = (q < 0) ? q : 0;
 			const Int Nf = (q < 0) ? N : shl(N, q);
 			const Int one = (q < 0) ? GE::pow2(static_cast<unsigned>(-q)) : Int(1);
-			for (long long i = 0; i < m; ++i) prod = rel_mul(prod, rel<Int>{ Nf + Int(i) * one, Int(0), qf }, keep);
-			Nz = Nf + Int(m) * one;                                          // z + m, exact
+			// the factors z + i are exact: the product's error is its own, times each later factor,
+			// plus the trims, as rel_mul keeps it, with two products per factor instead of four
+			Int pv(1), pe(0), f(Nf);
+			int ps = 0;
+			for (long long i = 0; i < m; ++i, f += one) {
+				pv *= f;
+				if (!pe.iszero()) pe *= f;
+				ps += qf;
+				const int d = msb_of(pv) + 1 - keep;
+				if (d > 0) { pv >>= d; pe >>= d; pe += Int(2); ps += d; }
+			}
+			prod = rel<Int>{ pv, pe, ps };
+			Nz = f;                                                          // z + m, exact
 			qz = qf;
 		}
 		strip(Nz, qz);
