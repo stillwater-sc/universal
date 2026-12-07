@@ -150,7 +150,15 @@ hfloat<ndigits, es, bt> tanh(hfloat<ndigits, es, bt> x) {
 	const int top = hfloat_kernel::top_bit(x);
 	if (top < -fbits / 2 - 4) return hfloat_kernel::toward_zero(x);    // x^3 / 3 is below a unit
 	const Hfloat ax = x.isneg() ? -x : x;
-	if (!(ax < Hfloat((fbits + 8) * 7 / 20 + 1))) {
+	// the cutoff, when the format can hold it: a narrow exponent (hfloat<14,2> ends below 16) would
+	// saturate it to maxpos
+	constexpr int cut = (fbits + 8) * 7 / 20 + 1;
+	constexpr bool cut_fits = [] {
+		long long v = 1;
+		for (int e = 0; e < Hfloat::emax && v <= cut; ++e) v *= 16;
+		return v > cut;
+	}();
+	if (cut_fits && !(ax < Hfloat(cut))) {
 		// |x| >= 0.35 (fbits + 8) > (fbits + 8) ln(2) / 2: 1 - tanh|x| = 2 / (e^(2|x|) + 1) <
 		// 2^-(fbits + 7), below a unit of the hfloat just below 1, which is the result
 		const Hfloat r = hfloat_kernel::step(Hfloat(1), false);
@@ -238,7 +246,9 @@ hfloat<ndigits, es, bt> asinh(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> acosh(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (x < Hfloat(1)) { errno = EDOM; return Hfloat(0); }
+	// a format whose range ends below 1 (emax < 1) holds no argument of acosh, and its Hfloat(1) would
+	// saturate to maxpos < 1
+	if (Hfloat::emax < 1 || x < Hfloat(1)) { errno = EDOM; return Hfloat(0); }
 	if (x.isone()) return Hfloat(0);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;

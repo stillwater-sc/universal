@@ -372,6 +372,52 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
+// The review of #2175: encodings and formats the random tables do not reach
+int VerifyReviewEdges(bool reportTestCases) {
+	int fails = 0;
+	auto check = [&](bool ok, const char* what) {
+		if (!ok) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: " << what << '\n';
+		}
+	};
+	// an unnormalized 1, 0x010000 16^2: isone() read the raw encoding, so atanh took it for an inner
+	// point and indexed its log table with log(0), and pow(x, NaN) and pow(x, inf) missed the unit base
+	hfp32 nc1;
+	nc1.setbits(0x42010000ull);
+	check(nc1.isone(), "hfp32 0x42010000 (1 unnormalized) is not isone()");
+	errno = 0; check(atanh(nc1) == hfp32(SpecificValue::maxpos) && errno == ERANGE, "hfp32 atanh(unnormalized 1) is not maxpos with ERANGE");
+	errno = 0; check(atanh(-nc1) == hfp32(SpecificValue::maxneg) && errno == ERANGE, "hfp32 atanh(-unnormalized 1) is not maxneg with ERANGE");
+	errno = 0; check(pow(nc1, std::numeric_limits<double>::quiet_NaN()) == hfp32(1) && errno == 0, "hfp32 pow(unnormalized 1, NaN) is not 1");
+	errno = 0; check(pow(nc1, std::numeric_limits<double>::infinity()) == hfp32(1) && errno == 0, "hfp32 pow(unnormalized 1, inf) is not 1");
+	check(pow(nc1, hfp32(7.5)) == hfp32(1) && acosh(nc1) == hfp32(0), "hfp32 pow(unnormalized 1, 7.5) or acosh(unnormalized 1) is wrong");
+	// a zero with its sign bit set is a zero, not a negative base
+	hfp32 nz;
+	nz.setbits(0x80000000ull);
+	errno = 0; check(pow(nz, hfp32(0.5)).iszero() && errno == 0, "hfp32 pow(-0, 0.5) is not 0 without EDOM");
+	errno = 0; check(pow(nz, hfp32(-1)) == hfp32(SpecificValue::maxpos) && errno == ERANGE, "hfp32 pow(-0, -1) is not the pole");
+	check(hypot(nz, nz).iszero() && !hypot(nz, nz).isneg(), "hfp32 hypot(-0, -0) is not +0");
+	// hypot past 16^emax saturates with ERANGE; between maxpos and 16^emax it truncates to maxpos
+	errno = 0; check(hypot(hfp64(SpecificValue::maxpos), hfp64(SpecificValue::maxpos)) == hfp64(SpecificValue::maxpos) && errno == ERANGE, "hfp64 hypot(maxpos, maxpos) is not maxpos with ERANGE");
+	errno = 0; check(hypot(hfp64(SpecificValue::maxpos), hfp64(1)) == hfp64(SpecificValue::maxpos) && errno == 0, "hfp64 hypot(maxpos, 1) is not maxpos without an error");
+	// hfloat<14,2> ends below 16: tanh's cutoff 23 saturated to maxpos, and tanh(maxpos) returned the
+	// hfloat just below 1, but 1 - tanh(16) ~= 2.5e-14 is far above that unit (2^-56)
+	using H142 = hfloat<14, 2, std::uint32_t>;
+	check(text_of(tanh(H142(SpecificValue::maxpos))) == "+:0:FFFFFFFFFFF8DE", "hfloat<14,2> tanh(maxpos) is not 0.FFFFFFFFFFF8DE");
+	// hfloat<2,1> ends below 1 (maxpos = 255/256): Hfloat(1) saturated, and acosh(maxpos) passed the
+	// domain check into a negative radicand
+	using H21 = hfloat<2, 1, std::uint32_t>;
+	errno = 0; check(acosh(H21(SpecificValue::maxpos)) == H21(0) && errno == EDOM, "hfloat<2,1> acosh(maxpos < 1) is not 0 with EDOM");
+	// hfloat<28,24>: an exact power's scale reaches 2^31, past int; it wrapped, so an overflow returned
+	// zero and an underflow maxpos
+	using H24 = hfloat<28, 24, std::uint32_t>;
+	const H24 big = make<H24>("+:8388000:3000000000000000000000000000");
+	const H24 small = make<H24>("+:-8388000:3000000000000000000000000000");
+	errno = 0; check(pow(big, 65) == H24(SpecificValue::maxpos) && errno == ERANGE, "hfloat<28,24> pow(3 16^8387999, 65) is not maxpos with ERANGE");
+	errno = 0; check(pow(small, 65) == H24(0) && errno == ERANGE, "hfloat<28,24> pow(3 16^-8388001, 65) is not 0 with ERANGE");
+	return fails;
+}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -420,6 +466,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp64>(reportTestCases), "hfp64 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7> and hfloat<6,12>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyReviewEdges(reportTestCases), "review edges", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -436,8 +436,10 @@ public:
 	}
 
 	constexpr bool isone() const noexcept {
+		// on the value: setbits() accepts an unnormalized fraction, so 0x010000 16^2 is 1 too, and the
+		// math library takes isone() as the test for the value 1 (an atanh pole, pow's unit base) (#2175)
 		bool s; int e; frac_t f;
-		decode(s, e, f);
+		decode_normalized(s, e, f);
 		// 1.0 = 0.1 * 16^1: e = 1 and only the low bit of the leading hex digit set
 		frac_t one;
 		one.set(fbits - 4u);

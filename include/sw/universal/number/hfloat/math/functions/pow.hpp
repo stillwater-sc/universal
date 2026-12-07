@@ -99,7 +99,13 @@ inline bool pow_exact(const Hfloat& ax, bool ys, const YInt& Y, int qy, bool rne
 	if (static_cast<long long>(msb_of(M) + 1) * n > static_cast<long long>(cap)) return false;
 	Int Pw(1);
 	for (long long i = 0; i < n; ++i) Pw *= M;
-	r = chop<Hfloat>(rneg, static_cast<int>(static_cast<long long>(t) * n), Pw);
+	// the scale in long long, its range decided before it is narrowed to int: a wide exponent field
+	// (hfloat<28,24>) reaches 2^31
+	const long long scale = static_cast<long long>(t) * n;
+	const long long tpow = scale + msb_of(Pw);                           // the power lies in [2^tpow, 2^(tpow+1))
+	if (tpow >= 4LL * Hfloat::emax) { r = pow_out_of_range<Hfloat>(true, rneg); return true; }
+	if (tpow < 4LL * (Hfloat::emin - 1)) { r = pow_out_of_range<Hfloat>(false, rneg); return true; }
+	r = chop<Hfloat>(rneg, static_cast<int>(scale), Pw);
 	return true;
 }
 
@@ -170,14 +176,14 @@ inline Hfloat pow_core(const Hfloat& x, bool ys, const hfloat_detail::wide<YB>& 
 	strip(Y, qy);
 	const bool integer = (qy >= 0);
 	const bool odd = (qy == 0);                                          // Y is odd after the strip
+	if (x.iszero()) {                                                   // also a zero with its sign bit set
+		if (!ys) return Hfloat(0);
+		return pow_out_of_range<Hfloat>(true, false);                    // the pole
+	}
 	bool rneg = false;
 	if (x.isneg()) {
 		if (!integer) { errno = EDOM; return Hfloat(0); }
 		rneg = odd;
-	}
-	if (x.iszero()) {
-		if (!ys) return Hfloat(0);
-		return pow_out_of_range<Hfloat>(true, false);                    // the pole
 	}
 	const Hfloat ax = x.isneg() ? -x : x;
 	if (ax.isone()) return rneg ? Hfloat(-1) : Hfloat(1);

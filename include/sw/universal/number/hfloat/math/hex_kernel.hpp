@@ -385,11 +385,17 @@ template<typename Hfloat, typename Int>
 inline bool decide(Hfloat& r, bool neg, int scale2, const Int& V, const Int& err, bool last) {
 	if (last) { r = chop<Hfloat>(neg, scale2, V); return true; }
 	if (!(err < V)) return false;
+	// the endpoints must agree in value and in range: near the overflow limit both can saturate to
+	// maxpos while only one lies past 16^emax, and the result's ERANGE would then be the estimate's
 	const int saved = errno;
+	errno = 0;
 	const Hfloat lo = chop<Hfloat>(neg, scale2, V - err);
+	const bool rlo = (errno != 0);
+	errno = 0;
 	const Hfloat hi = chop<Hfloat>(neg, scale2, V + err);
-	if (!(lo == hi)) { errno = saved; return false; }
+	const bool rhi = (errno != 0);
 	errno = saved;
+	if (!(lo == hi) || rlo != rhi) return false;
 	r = chop<Hfloat>(neg, scale2, V);                              // sets errno for a result out of range
 	return true;
 }

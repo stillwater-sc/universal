@@ -13,7 +13,9 @@
 // Both squares are aligned to the smaller unit 2^qm and summed exactly, and one integer square
 // root is truncated, as sqrt does: the root R of the scaled sum has at least fbits + 4 bits, so a
 // hex-digit boundary of the result is a multiple of R's unit and the exact root truncates like R.
-// There is no intermediate overflow; a result past maxpos saturates with errno = ERANGE.
+// There is no intermediate overflow.  As for every HFP result, the range error is the exponent's: a
+// root at or past 16^emax saturates to maxpos with errno = ERANGE, while one between maxpos and
+// 16^emax truncates to maxpos, its truncated value, without an error.
 #include <cerrno>
 #include <cstdint>
 #include <universal/number/hfloat/math/hex_kernel.hpp>
@@ -27,7 +29,7 @@ hfloat<ndigits, es, bt> hypot(hfloat<ndigits, es, bt> x, hfloat<ndigits, es, bt>
 	constexpr unsigned fbits = Hfloat::fbits;
 	const Hfloat ax = x.isneg() ? -x : x;
 	const Hfloat ay = y.isneg() ? -y : y;
-	if (ay.iszero()) return ax;
+	if (ay.iszero()) return ax.iszero() ? Hfloat(0) : ax;               // no negative zero
 	if (ax.iszero()) return ay;
 	// the smaller square is below a unit of the larger value's last digit when the leading bits are
 	// more than fbits + 8 apart: the root lies in (big, big + unit) and truncates to big
