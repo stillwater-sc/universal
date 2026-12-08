@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-08**: [hfloat Stirling Coefficients for Any Precision](./2026-12-08_hfloat_stirling_coefficients.md)
+  - Status: Complete -- 1 PR merged, #2190 closed, 1 defect filed (#2192)
+  - Focus: Remove the exponential cost and the 140-hex-digit limit of hfloat's lgamma and tgamma (#2190, a follow-up of #2189), after filing the exponent overflow found while testing erf.
 - **2026-12-07**: [hfloat Native Math, and exp2/exp10 for the Multi-Doubles](./2026-12-07_hfloat_native_math_and_multidouble_exp2_exp10.md)
   - Status: Complete -- 4 PRs merged, #2175, #2176 and #2179 closed, 1 follow-up filed (#2190)
   - Focus: Finish the hfloat follow-ups of the math library benchmark (#2164): the functions that still went through double after #2167 moved sqrt, exp and log onto the hex significand. Also fix the multi-double exp2 and exp10, which lost bits through a rounded x ln 2.
@@ -332,4 +335,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-07
+**Last Updated:** 2026-12-08
