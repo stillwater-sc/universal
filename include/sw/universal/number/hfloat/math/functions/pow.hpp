@@ -75,8 +75,13 @@ inline bool pow_exact(const Hfloat& ax, bool ys, const YInt& Y, int qy, bool rne
 		}
 		const bool tneg = (q < 0) != ys;
 		if (msb_of(T) > 50 || static_cast<long long>(T) > span) { r = pow_out_of_range<Hfloat>(!tneg, rneg); return true; }
+		// the range decided on 2^tp itself before tp is narrowed to int: span's margin let
+		// minpos^2 = 2^-(2^31 + 8) through at es = 29, and the int wrapped to maxpos (#2192)
 		const long long t = static_cast<long long>(T);
-		r = chop<Hfloat>(rneg, static_cast<int>(tneg ? -t : t), Int(1));
+		const long long tp = tneg ? -t : t;
+		if (tp >= 4LL * Hfloat::emax) { r = pow_out_of_range<Hfloat>(true, rneg); return true; }
+		if (tp < 4LL * (Hfloat::emin - 1)) { r = pow_out_of_range<Hfloat>(false, rneg); return true; }
+		r = chop<Hfloat>(rneg, static_cast<int>(tp), Int(1));
 		return true;
 	}
 	if (ys) return false;                                                // 1 / N^n: N odd >= 3

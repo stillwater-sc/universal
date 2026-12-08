@@ -13,6 +13,8 @@
 //     1.5 * 1.5 was 0, 1.5 / 1.0 divided by zero (SIGFPE) and isone() was always false.
 //   - numeric_limits::epsilon() was 1.0 and digits counted bits for a radix-16 type.
 //   - setbits() shifted a uint64_t by 64 for a 64-bit block type.
+//   - (#2192) at es = 29, a product's or quotient's 4 (ae +/- be) overflowed an int: minpos * minpos
+//     and minpos / maxpos gave maxpos.
 // The reference is exact integer arithmetic on integer<1536>: an operand is F * 2^(4e - fbits), a
 // sum, product or quotient is formed exactly (a quotient as a floor with enough extra bits), and
 // truncated to ndigits hex digits with its own leading-digit normalization.
@@ -24,6 +26,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string>
 
@@ -261,6 +264,53 @@ namespace {
 		return fails;
 	}
 
+	// The widest exponent fields (#2192): a product's or quotient's exponent, 4 (ae +/- be) in bits,
+	// overflowed an int at es = 29, and minpos * minpos and minpos / maxpos gave maxpos. The
+	// integer<1536> reference above cannot reach these scales, so the expected values are the
+	// saturation and flush rules and exact products near 1.
+	template<unsigned es>
+	int VerifyWideExponent(bool reportTestCases) {
+		using H = sw::universal::hfloat<6, es, std::uint32_t>;
+		using sw::universal::SpecificValue;
+		int fails = 0;
+		auto expect = [&](bool ok, const char* what) {
+			if (!ok) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: hfloat<6," << es << "> " << what << '\n';
+			}
+		};
+		const H minpos(SpecificValue::minpos), maxpos(SpecificValue::maxpos);
+		const H minneg(SpecificValue::minneg), maxneg(SpecificValue::maxneg);
+		const H zero(0), one(1);
+		expect(minpos * minpos == zero, "minpos * minpos == 0");
+		expect(minpos * minneg == zero, "minpos * minneg == 0");
+		expect(minpos / maxpos == zero, "minpos / maxpos == 0");
+		expect(minneg / maxpos == zero, "minneg / maxpos == 0");
+		expect(maxpos * maxpos == maxpos, "maxpos * maxpos == maxpos");
+		expect(maxneg * maxpos == maxneg, "maxneg * maxpos == maxneg");
+		expect(maxpos / minpos == maxpos, "maxpos / minpos == maxpos");
+		expect(maxpos / minneg == maxneg, "maxpos / minneg == maxneg");
+		expect(one / minpos == maxpos, "1 / minpos == maxpos");
+		expect(maxpos / maxpos == one, "maxpos / maxpos == 1");
+		expect(minpos / minpos == one, "minpos / minpos == 1");
+		// minpos = 16^(emin - 1) and maxpos = (1 - 16^-6) 16^emax, with emin + emax = -1
+		const H near_one_256((1.0 - std::ldexp(1.0, -24)) / 256.0);
+		expect(minpos * maxpos == near_one_256, "minpos * maxpos == (1 - 2^-24) / 256");
+		expect(maxpos * minpos == near_one_256, "maxpos * minpos == (1 - 2^-24) / 256");
+		expect((maxpos / H(16)) * (minpos * H(16)) == near_one_256, "(maxpos / 16) * (minpos * 16)");
+		expect(minpos + maxpos == maxpos, "minpos + maxpos == maxpos");
+		// truncated toward zero: the exact difference is just below maxpos, so one unit below it
+		const H unit = maxpos / H(16777215.0);    // (1 - 16^-6) 16^emax / (16^6 - 1) = 16^(emax - 6), exact
+		const H below_maxpos = maxpos - unit;     // 0.FFFFFE 16^emax, exact
+		expect(maxpos - minpos == below_maxpos, "maxpos - minpos == one unit below maxpos");
+		if constexpr (es > 8) {                    // past a double's range
+			expect(double(minpos) == 0.0, "double(minpos) == 0");
+			expect(double(maxpos) == std::numeric_limits<double>::infinity(), "double(maxpos) == inf");
+		}
+		expect(double(minpos * maxpos) == (1.0 - std::ldexp(1.0, -24)) / 256.0, "double(minpos * maxpos)");
+		return fails;
+	}
+
 }  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -298,6 +348,9 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyRepros(reportTestCases), "hfloat", "sweep repros");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent<7>(reportTestCases), "hfloat<6,7>", "saturation and flush");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent<28>(reportTestCases), "hfloat<6,28>", "saturation and flush");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent<29>(reportTestCases), "hfloat<6,29>", "saturation and flush (#2192)");
 	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<hfp32>(10, 2000, reportTestCases), "hfp32", "+ - * / against exact");
 	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<hfp64>(20, 2000, reportTestCases), "hfp64", "+ - * / against exact");
 	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<hfp128>(34, 1000, reportTestCases), "hfp128", "+ - * / against exact");

@@ -415,6 +415,14 @@ int VerifyReviewEdges(bool reportTestCases) {
 	const H24 small = make<H24>("+:-8388000:3000000000000000000000000000");
 	errno = 0; check(pow(big, 65) == H24(SpecificValue::maxpos) && errno == ERANGE, "hfloat<28,24> pow(3 16^8387999, 65) is not maxpos with ERANGE");
 	errno = 0; check(pow(small, 65) == H24(0) && errno == ERANGE, "hfloat<28,24> pow(3 16^-8388001, 65) is not 0 with ERANGE");
+	// hfloat<6,29> (#2192): minpos = 2^-(2^30 + 4), so minpos^2 = 2^-(2^31 + 8). The power-of-two path
+	// let that scale past its margin and narrowed it to int, which wrapped to maxpos
+	using H29 = hfloat<6, 29, std::uint32_t>;
+	const H29 minpos29(SpecificValue::minpos), maxpos29(SpecificValue::maxpos);
+	errno = 0; check(pow(minpos29, H29(2)) == H29(0) && errno == ERANGE, "hfloat<6,29> pow(minpos, 2) is not 0 with ERANGE");
+	errno = 0; check(pow(minpos29, 2) == H29(0) && errno == ERANGE, "hfloat<6,29> pow(minpos, int 2) is not 0 with ERANGE");
+	errno = 0; check(pow(minpos29, H29(-2)) == maxpos29 && errno == ERANGE, "hfloat<6,29> pow(minpos, -2) is not maxpos with ERANGE");
+	errno = 0; check(pow(minpos29, H29(0.5)) * pow(minpos29, H29(0.5)) == minpos29 && errno == 0, "hfloat<6,29> pow(minpos, 0.5)^2 is not minpos");
 	return fails;
 }
 
