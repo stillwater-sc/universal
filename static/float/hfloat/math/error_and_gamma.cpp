@@ -231,6 +231,84 @@ int VerifyWideFormats(bool reportTestCases) {
 	return fails;
 }
 
+// Far past hfp128 (#2190): Stirling's coefficients are generated for the precision, so lgamma and
+// tgamma at 100 and 500 hex digits take milliseconds (Z0 = 2^z0bits with 30 fixed coefficients took
+// some 4,000 and 2^36 products).  1/3 is the truncated hfloat; expected values from mpmath at 9000
+// bits, truncated.  Both of Ziv's evaluations are checked.
+template<unsigned N>
+int VerifyGammaAtWidth(bool reportTestCases, const char* const (&expected)[5]) {
+	int fails = 0;
+	using H = hfloat<N, 7, std::uint32_t>;
+	const H half(0.5), third = H(1) / H(3);
+	for (bool last : { false, true }) {
+		hfloat_kernel::ziv_last_pass_only = last;
+		const H got[5] = { lgamma(half), lgamma(H(2.5)), tgamma(H(-2.5)), tgamma(third), lgamma(H(1000.25)) };
+		const char* what[5] = { "lgamma(1/2)", "lgamma(5/2)", "tgamma(-5/2)", "tgamma(1/3)", "lgamma(1000.25)" };
+		for (int i = 0; i < 5; ++i) {
+			if (text_of(got[i]) != expected[i]) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: hfloat<" << N << "> " << what[i] << (last ? " (second pass)" : "") << " = " << text_of(got[i]) << ", expected " << expected[i] << '\n';
+			}
+		}
+	}
+	hfloat_kernel::ziv_last_pass_only = false;
+	return fails;
+}
+const char* const gamma_100[5] = {
+	// lgamma(1/2)
+	"+:0:928682473D0DE85EAFCAB635421FA4CC2F36EDF9D9F9303719C0176577D498472D53626FA918B07369201612B6D85C33"
+	"39C5",
+	// lgamma(5/2)
+	"+:0:48E0FA02699F9E7DC01CDC5A3F7534236B64AA86ACA851CC433DD798B1C7D97C0879F900DA07EF930E67674F247EB4E6"
+	"C1C4",
+	// tgamma(-5/2)
+	"-:0:F1FFC097190C16A7574CF88FA973D9BBAC922D7B2DFD69297CD55BA43893714C2EA220C40ABB430E4B7F2DE8988F2E8C"
+	"7E09",
+	// tgamma(1/3)
+	"+:1:2ADCEEA72905E2CEEC8D3E92CD58046D84B46A6B2ED5B94301B7936769E5C95914F4F8C1CAF9FAD727162C4B282703FE"
+	"D488",
+	// lgamma(1000.25)
+	"+:4:1712F2802C64FC9AC4CCFFF1D5105E24ABA1F81B95C8EC8BDC846C4A2A215AE9764891E3F8FC54879A3830784D64430F"
+	"18B7",
+};
+const char* const gamma_500[5] = {
+	// lgamma(1/2)
+	"+:0:928682473D0DE85EAFCAB635421FA4CC2F36EDF9D9F9303719C0176577D498472D53626FA918B07369201612B6D85C33"
+	"39C5543C3AB0C9B9BBBB4F4CEE76D1DFF31C0BE1941F1344A317996D9D02FA57355F834E71BECB6094509BC02E4CE5D92570"
+	"3BE5FAA1FC4A4A358D00D4A2F93A220702A856D36E78CEC01B191CEAB6B13A33213A9342796B29B4EA2CC8CAF8F9D4141476"
+	"C3E9D0749B624AD9119BD28A1893F03CA6B2D3B46C5E2D6890C29B25995E86EB28DAAF0F4707961AEBBAE2FCF82D1B374AEB"
+	"E456D32BAA9A4FCC3425B19F198DB36F5186214BE9AF3D9AC13BC60DD41FA267834E72370489B897936A7CCC1ACA63C07D08"
+	"CF9B",
+	// lgamma(5/2)
+	"+:0:48E0FA02699F9E7DC01CDC5A3F7534236B64AA86ACA851CC433DD798B1C7D97C0879F900DA07EF930E67674F247EB4E6"
+	"C1C40CD7D6E843D33C44B1EBDBC827F9FCBF0C976DFE125FB55F53DD369BFEA4E0957AEAC7D40BD172F2C869F5DB5BA7106B"
+	"6D4739C7D00243D2FFD4DCE673C24BB3BAACFCA23FDAE42959173A447CC828EE26D21D7863A894DC5F4F6A423056A14007C8"
+	"945F61BC4E201EF6C50DB428800B576412BAC866F2597B805A67D3C6C8F2610D4559174878D80F6096A0148D112A679490AB"
+	"E2C193844510F505F457D10C92D5584A54BDEB8043AA23B8AA7EF590D179B0C9A6D8DCAD408100A715F195938808FFED14A9"
+	"2B1B",
+	// tgamma(-5/2)
+	"-:0:F1FFC097190C16A7574CF88FA973D9BBAC922D7B2DFD69297CD55BA43893714C2EA220C40ABB430E4B7F2DE8988F2E8C"
+	"7E09A46A0FDFA691C579E6CE8E011D7ED30876F7CB41B8F74FA41879CFDD25BE6816C055E7478C34AE67F813A2E63DAF7D9F"
+	"83C8460F1898F4226E88DFEC7EAB461BCB04049B7F3034110E974C21DB3F29926C75F5D164368399BC1F99E9DE08706DA400"
+	"A1FD5A6F39339032A1026B3EB6CCD2A5B3002C944194AF2977C1BD2C391885FCF372896F1E09E82D4E4F04E6B1AB4BB9F74B"
+	"99F79D4ECAC78B60F80DB0822E59DA911BB4AF7167E9430628B01EB22DED1F1FD0CCC59C24432F3D32B2C7BBECFD5D9A4359"
+	"70BD",
+	// tgamma(1/3)
+	"+:1:2ADCEEA72905E2CEEC8D3E92CD58046D84B46A6B2ED5B94301B7936769E5C95914F4F8C1CAF9FAD727162C4B282703FE"
+	"D488CB1813E246E7BA271D46E508CCEF667470B87C67D0C409A241FFB811BF1BEBD4AA63684415A19FC7448F3E90CE688C01"
+	"6F36F864C957C34935630003B0637895117817C22D7DFCBECC9328287E856FAEFA8FC9E50AD3E579D69044E6C68CFFE1F222"
+	"763148D573F3B7309A39BE21B03EA983E10CC8231358B5CA485023B821169E79EB38CA5FC44241FCFECB1166CCB7C0EA316F"
+	"1C8CEC9E2BD736C90448C431849D476B15606B9EE21A725109584B9A5F1170342ED36BC6E71785AFC11FA0E6904DE9EA9A22"
+	"AC34",
+	// lgamma(1000.25)
+	"+:4:1712F2802C64FC9AC4CCFFF1D5105E24ABA1F81B95C8EC8BDC846C4A2A215AE9764891E3F8FC54879A3830784D64430F"
+	"18B7B04B6227FF8A49DF27304E0552FDD9450E39E412EFCBBA614E7F7BD8B42D6622BE4BB995B908650C29E51C90F0D62B6C"
+	"218AA6D62E7802EBB60AF44D37B39FF9CA21208A37885DD044836F95F832F77673F334AF7325A5AD829DD478775B509290C2"
+	"AE8AEC38690431D57E74A4365A249BA49502C228E70BAB55275A849764C03D89DBEA7E41B9EA3F390B233353793DCB9AAB3E"
+	"F04B15652430A0189D46A6D41EEF861083F83820910A7D336E5D65CACEEDE0BBDCD806A22375B34B33F295CB0610281A1B1A"
+	"9E9C",
+};
+
 // Formats at the edges (#2189 review): hfloat<1,1> holds neither 1 nor 2 (maxpos is 15/16),
 // hfloat<6,12>'s exponents reach 2^-8196 and 2^8188, past the engine integer's width, hfloat<60,8>
 // holds 64! exactly, and hfloat<6,29>'s 2q passes an int.  Expected values from mpmath (and exact factorials), truncated.
@@ -292,7 +370,9 @@ int VerifyEdgeFormats(bool reportTestCases) {
 
 // The kernels' error bounds hold: each interval at 192 (or 64) bits contains the value computed at
 // 400.  Stirling's series at z = 7 and 8 used to be summed with Z0 = 8, from the caller's
-// precision, and missed its own value by 2^116 units against a bound of 2^110.
+// precision, and missed its own value by 2^116 units against a bound of 2^110.  lgamma's bound is
+// also tight (#2190): below 2^20 z units, where the fixed coefficients needed 2^111.  z runs past the
+// plan's Z0 (43 at 192 bits), where the shift stops and the series ends early.
 int VerifyKernelBounds(bool reportTestCases) {
 	int fails = 0;
 	using namespace sw::universal::hfloat_kernel;
@@ -301,7 +381,7 @@ int VerifyKernelBounds(bool reportTestCases) {
 		using GH = trig_engine<400, 24>;
 		using IL = GL::Int;
 		using IH = GH::Int;
-		for (int z : { 1, 7, 8, 9, 20 }) {
+		for (int z : { 1, 7, 8, 9, 20, 42, 43, 44, 1000, 100000 }) {
 			IL eL;
 			IH eH;
 			const IL L = lgamma_pos<GL>(IL(z), 0, eL);
@@ -317,6 +397,23 @@ int VerifyKernelBounds(bool reportTestCases) {
 			if (!(d < recast<IH>(eL))) {
 				++fails;
 				if (reportTestCases) std::cerr << "FAIL: lgamma_pos(" << z << ") at 192 bits lies outside its error bound\n";
+			}
+			if (msb_of(eL) >= 20 + msb_of(IL(z))) {                         // (z - 1/2) ln z scales ln's error by z
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: lgamma_pos(" << z << ") at 192 bits has a bound of 2^" << msb_of(eL) + 1 << " units\n";
+			}
+		}
+	}
+	{
+		// lgamma's cost budget (#2190): the shift target Z0 and the number of terms K stay linear in
+		// the precision, from hfp32's first evaluation (104 bits with 64 guard bits less) to 500 hex
+		// digits' second evaluation (4224 bits).  The fixed 30 coefficients needed Z0 = 2^((P + 118) / 61 + 1):
+		// 2^71 shift products at 4224 bits.  A count, not a clock, so it holds under sanitizers and emulation.
+		for (int P : { 104, 192, 448, 1344, 4224 }) {
+			const stirling_plan plan = plan_stirling(P);
+			if (plan.K < 1 || plan.z0 > P / 4 + 8 || plan.K > P / 6 + 8) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: lgamma's plan at " << P << " bits is Z0 = " << plan.z0 << ", K = " << plan.K << ", past the budget\n";
 			}
 		}
 	}
@@ -391,9 +488,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyEdgeFormats(reportTestCases), "hfloat<1,1>, <6,12>, <60,8>, <2,12>, <6,29>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyKernelBounds(reportTestCases), "kernel error bounds", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaAtWidth<100>(reportTestCases, gamma_100), "hfloat<100,7> gamma", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaAtWidth<500>(reportTestCases, gamma_500), "hfloat<500,7> gamma", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_3

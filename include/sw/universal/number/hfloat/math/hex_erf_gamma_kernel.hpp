@@ -15,17 +15,19 @@
 //             cancellation of at most 1.44 x^2 bits; past it, the asymptotic series
 //             e^(-x^2) / (x sqrt(pi)) sum (-1)^n (2n - 1)!! / (2 x^2)^n, summed to its smallest
 //             term, which bounds the error below 2^-(P + 8) relative.
-//   lgamma  Stirling's series with the 30 coefficients B_2k / (2k (2k - 1)) as exact fractions,
-//             after the argument is shifted up to Z0 = 2^ceil((P + 119) / 61), P the precision the
-//             series is summed at, where 30 terms leave less than 2^-(P + 8).  P carries 128 guard
-//             bits over the caller's, since the coefficients reach 2^110 and multiply the
-//             truncation of each power of 1/z.  The shift's product z (z + 1) ... (z + m - 1) is
-//             kept relatively.
+//   lgamma  Stirling's series, after the argument is shifted up to Z0.  Z0 and the number of terms K
+//             are chosen together for the precision (some 0.1 P to 0.2 P each), and the coefficients
+//             B_2k / (2k (2k - 1)) are generated for it from the tangent numbers, once per engine.
+//             The terms are relative values, so a coefficient's size costs no guard bits, and the
+//             first term left out bounds the rest.  The shift's product z (z + 1) ... (z + m - 1)
+//             is kept relatively.
 //   x < 0   the reflection Gamma(x) = pi / (sin(pi x) Gamma(1 - x)), sin(pi x) from the exact
 //             distance d of x to the nearest integer, sin(pi d) relative for any small d.
 #include <cerrno>
 #include <cstdint>
 #include <array>
+#include <cmath>
+#include <vector>
 #include <universal/number/hfloat/math/hex_kernel.hpp>
 #include <universal/number/hfloat/math/hex_trig_kernel.hpp>
 
@@ -170,56 +172,168 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		return rel_mul(rel_mul(rel_mul(C, invx, keep), E, keep), Ss, keep);
 	}
 
-	// Stirling's coefficients B_2k / (2k (2k - 1)), k = 1..30, as exact fractions; the largest is
-	// below 2^104, and the first one left out (k = 31) below 2^110
-	inline constexpr const char* stirling_num[30] = {
-		"1", "-1", "1",
-		"-1", "1", "-691",
-		"1", "-3617", "43867",
-		"-174611", "77683", "-236364091",
-		"657931", "-3392780147", "1723168255201",
-		"-7709321041217", "151628697551", "-26315271553053477373",
-		"154210205991661", "-261082718496449122051", "1520097643918070802691",
-		"-2530297234481911294093", "25932657025822267968607", "-5609403368997817686249127547",
-		"19802288209643185928499101", "-61628132164268458257532691681", "29149963634884862421418123812691",
-		"-354198989901889536240773677094747", "2913228046513104891794716413587449", "-1215233140483755572040304994079820246041491",
-	};
-	inline constexpr const char* stirling_den[30] = {
-		"12", "360", "1260", "1680", "1188",
-		"360360", "156", "122400", "244188", "125400",
-		"5796", "1506960", "300", "93960", "2492028",
-		"505920", "396", "2418179400", "444", "21106800",
-		"3109932", "118680", "25380", "104700960", "6468",
-		"324360", "2283876", "382800", "40356", "201025024200",
-	};
-
 	// v 2^n, for n >= 0
 	template<typename Int>
 	inline Int shl(const Int& v, int n) { Int r(v); r <<= n; return r; }
 
-	// a decimal integer
+	// v m and floor(v / d) for v >= 0 and a small m or d, limb by limb: a full product would cost
+	// the square of the engine integer's width, and the coefficients take some K^2 / 2 of them
 	template<typename Int>
-	inline Int parse_decimal(const char* t) {
-		const bool neg = (*t == '-');
-		if (neg) ++t;
+	inline Int mul_small(const Int& v, std::uint32_t m) {
+		static_assert(sizeof(typename Int::BlockType) == 4, "mul_small: 32-bit limbs");
 		Int r(0);
-		for (; *t; ++t) r = r * Int(10) + Int(static_cast<long long>(*t - '0'));
-		return neg ? -r : r;
+		std::uint64_t carry{ 0 };
+		for (unsigned b = 0; b < Int::nrBlocks; ++b) {
+			const std::uint64_t t = static_cast<std::uint64_t>(v.block(b)) * m + carry;
+			r.setblock(b, static_cast<std::uint32_t>(t));
+			carry = t >> 32;
+		}
+		return r;
+	}
+	template<typename Int>
+	inline Int div_small(const Int& v, std::uint32_t d) {
+		static_assert(sizeof(typename Int::BlockType) == 4, "div_small: 32-bit limbs");
+		Int r(0);
+		std::uint64_t rem{ 0 };
+		for (unsigned b = Int::nrBlocks; b-- > 0;) {
+			const std::uint64_t t = (rem << 32) | v.block(b);
+			r.setblock(b, static_cast<std::uint32_t>(t / d));
+			rem = t % d;
+		}
+		return r;
 	}
 
-	// the Stirling coefficients as engine integers, parsed once per engine
+	// a m, for a relative value a and a small m: exact
+	template<typename Int>
+	inline rel<Int> rel_scale(const rel<Int>& a, std::uint32_t m) {
+		return rel<Int>{ mul_small(a.v, m), mul_small(a.e, m), a.s };
+	}
+
+	// a + b, for relative values a, b >= 0: the finer one is cut to the coarser one's unit
+	template<typename Int>
+	inline rel<Int> rel_add(const rel<Int>& a, const rel<Int>& b) {
+		const rel<Int>& hi = (a.s >= b.s) ? a : b;
+		const rel<Int>& lo = (a.s >= b.s) ? b : a;
+		const int d = hi.s - lo.s;
+		Int v(lo.v), e(lo.e);
+		if (d > 0) {
+			if (d >= static_cast<int>(Int::nbits) - 1) { v = Int(0); e = Int(0); }   // lo is below a unit of hi
+			else { v >>= d; e >>= d; }
+			e += Int(2);
+		}
+		return rel<Int>{ hi.v + v, hi.e + e, hi.s };
+	}
+
+	// a b, relatively, cut to `keep` bits, with one full product: the error a.v b.e + b.v a.e + a.e b.e
+	// is bounded by shifts, (a.v + a.e) < 2^(msb + 1) and b.v < 2^(msb + 1), at most twice the exact
+	// bound.  For the series, whose errors stay a few bits wide.
+	template<typename Int>
+	inline rel<Int> rel_mul_lean(const rel<Int>& a0, const rel<Int>& b0, int keep) {
+		const rel<Int> a = rel_trim(a0, keep);
+		const rel<Int> b = rel_trim(b0, keep);
+		Int e(0);
+		if (!b.e.iszero()) e += shl(b.e, msb_of(a.v + a.e) + 1);
+		if (!a.e.iszero()) e += shl(a.e, msb_of(b.v) + 1);
+		return rel_trim(rel<Int>{ a.v * b.v, e, a.s + b.s }, keep);
+	}
+
+	// an upper bound on v 2^sh, v >= 0, in whole units: 2^(msb + 1 + sh), or 1 below a unit
+	template<typename Int>
+	inline Int units_above(const Int& v, int sh) {
+		if (v.iszero()) return Int(0);
+		const int b = msb_of(v) + 1 + sh;
+		if (b <= 0) return Int(1);
+		Int r(1);
+		r <<= b;
+		return r;
+	}
+
+	// Stirling's series lgamma(z) = (z - 1/2) ln z - z + ln(2 pi) / 2 + sum c_k / z^(2k - 1), with
+	// c_k = B_2k / (2k (2k - 1)) = (-1)^(k - 1) T_k / ((2k - 1) 2^2k (2^2k - 1)), T_k the tangent numbers.
+	// The series envelops lgamma for z > 0: the remainder after any term is below the next one.
+	// Its terms fall to about e^(-2 pi z), at k ~ pi z, so z is shifted up to Z0 first, at the cost of
+	// a product per step, and K terms are summed.  The plan picks the cheapest Z0 and K whose first
+	// term left out, |c_(K+1)| / Z0^(2K + 1), is below 2^-(P + 16), with |c_k| < 2 zeta(2) (2k - 2)! / (2 pi)^2k.
+	struct stirling_plan {
+		long long z0;
+		int K;
+	};
+	inline stirling_plan plan_stirling(int P) {
+		const double l2pi = std::log2(2.0 * 3.14159265358979323846);
+		const double lzeta = 1.0 + std::log2(1.645);                      // log2(2 zeta(2))
+		const double target = -static_cast<double>(P) - 16.0;
+		stirling_plan best{ 1LL << 20, 0 };
+		double cost = 1e300;
+		for (long long z = 1; z < (1LL << 20) && static_cast<double>(z) < cost; ++z) {
+			const double lz = std::log2(static_cast<double>(z));
+			double lf{ 0.0 };                                                // log2((2k)!)
+			double prev = 1e300;
+			for (int k = 1; ; ++k) {
+				lf += std::log2(2.0 * k - 1.0) + std::log2(2.0 * k);
+				const double t = lzeta + lf - (2.0 * k + 2.0) * l2pi - (2.0 * k + 1.0) * lz;   // |c_(k+1)| / z^(2k + 1)
+				const double c = static_cast<double>(z) + 3.0 * k;    // a product per shift step, about 3 per term (measured)
+				if (c >= cost || t > prev) break;                            // dearer, or past the smallest term
+				if (t <= target) { cost = c; best = stirling_plan{ z, k }; break; }
+				prev = t;
+			}
+		}
+		return best;
+	}
+
+	// the plan and |c_1| .. |c_(K+1)| as relative values, generated once per engine at P + 32 bits from
+	// the tangent numbers (Brent and Harvey's recurrence: products by small integers and sums of
+	// positive values, so the relative error grows by a few units per step), errors tracked, and
+	// stored at the series' P + 16 bits
 	template<typename GE>
-	inline const std::array<typename GE::Int, 60>& stirling_coefficients() {
+	struct stirling_table {
+		stirling_plan plan;
+		std::vector<rel<typename GE::Int>> c;
+	};
+	template<typename GE>
+	inline const stirling_table<GE>& stirling_coefficients() {
 		using Int = typename GE::Int;
-		static const std::array<Int, 60> c = [] {
-			std::array<Int, 60> t{};
-			for (int k = 0; k < 30; ++k) {
-				t[2 * k] = parse_decimal<Int>(stirling_num[k]);
-				t[2 * k + 1] = parse_decimal<Int>(stirling_den[k]);
+		static const stirling_table<GE> table = [] {
+			constexpr int keep = static_cast<int>(GE::P_bits) + 32;
+			stirling_table<GE> t{ plan_stirling(static_cast<int>(GE::P_bits)), {} };
+			const int n = t.plan.K + 1;
+			std::vector<rel<Int>> T(static_cast<std::size_t>(n) + 1);
+			T[1] = rel<Int>{ Int(1), Int(0), 0 };
+			for (int k = 2; k <= n; ++k) T[k] = rel_trim(rel_scale(T[k - 1], static_cast<std::uint32_t>(k - 1)), keep);
+			for (int k = 2; k <= n; ++k) {
+				T[k] = rel_trim(rel_scale(T[k], 2u), keep);
+				for (int j = k + 1; j <= n; ++j) {
+					T[j] = rel_trim(rel_add(rel_scale(T[j - 1], static_cast<std::uint32_t>(j - k)),
+					                        rel_scale(T[j], static_cast<std::uint32_t>(j - k + 2))), keep);
+				}
+			}
+			t.c.reserve(static_cast<std::size_t>(n));
+			for (int k = 1; k <= n; ++k) {
+				// T_k / (2k - 1): widened to keep + 16 bits first (the small T_k are exact integers of a
+				// few bits), then a floor
+				const int up = keep + 16 - msb_of(T[k].v);
+				rel<Int> a{ shl(T[k].v, up), shl(T[k].e, up), T[k].s - up };
+				const std::uint32_t d = static_cast<std::uint32_t>(2 * k - 1);
+				a.v = div_small(a.v, d);
+				a.e = div_small(a.e, d) + Int(2);
+				// / (2^2k - 1) = 2^-2k (1 + 2^-2k + 2^-4k + ...): each term truncated, and the terms
+				// that vanish sum below 2 units; the error grows by at most 4/3
+				Int sum(a.v);
+				long long terms{ 0 };
+				for (long long sh = 2LL * k; sh < static_cast<long long>(Int::nbits) - 1; sh += 2LL * k) {
+					Int u(a.v);
+					u >>= static_cast<int>(sh);
+					if (u.iszero()) break;
+					sum += u;
+					++terms;
+				}
+				a.e = a.e + a.e + Int(terms + 2);
+				a.v = sum;
+				a.s -= 4 * k;                                                     // 2^-2k twice
+				t.c.push_back(rel_trim(a, static_cast<int>(GE::P_bits) + 16));     // the series' precision
 			}
 			return t;
 		}();
-		return c;
+		return table;
 	}
 
 	// log of a positive relative value a = (v +- e) 2^s, at the engine's P fraction bits, signed
@@ -261,24 +375,21 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 	}
 
 	// lgamma(z) for z = N 2^q > 0, signed, at GE's P fraction bits (the caller's P + 128): z is shifted
-	// up to Z0 = 2^z0bits, then Stirling.  err bounds the result.
+	// up to the plan's Z0, then Stirling.  err bounds the result.
 	template<typename GE>
 	inline typename GE::Int lgamma_pos(const typename GE::Int& N, int q, typename GE::Int& err) {
 		using Int = typename GE::Int;
 		constexpr int P = static_cast<int>(GE::P_bits);
-		// the first term left out is below 2^110 / Z0^61 <= 2^-(P + 8), a fraction of a unit.  The
-		// shift takes up to Z0 products, so the cost doubles every 61 bits of P: some 10^3 products
-		// for hfp128's second evaluation, 10^5 at 100 hex digits.  Formats much wider than that
-		// need more coefficients, generated for their precision, to keep Z0 small.
-		constexpr int z0bits = (P + 118) / 61 + 1;
 		constexpr int keep = P + 16;
+		const auto& table = stirling_coefficients<GE>();
+		const long long Z0 = table.plan.z0;                                  // below 2^20
 		bool inexact{ false };
 		// the integer part of z, to choose the shift m
 		const int top = msb_of(N) + q;
 		long long m = 0;
-		if (top < z0bits) {
+		if (top < 24) {
 			const long long zi = (q >= 0) ? static_cast<long long>(N) << q : static_cast<long long>(GE::shift(N, q, inexact));
-			m = (1LL << z0bits) - zi;
+			if (zi < Z0) m = Z0 - zi;
 		}
 		Int Nz(N);
 		int qz = q;
@@ -314,19 +425,26 @@ namespace sw { namespace universal { namespace hfloat_kernel {
 		const Int T1 = GE::shift(H * lnz, qh, inexact);
 		const Int E1 = GE::shift(H * Int(static_cast<long long>(elnz)), qh, inexact) + Int(2);
 		const Int Zp = GE::shift(Nz, qz + P, inexact);                     // z, exact
-		// the series sum c_k / z^(2k - 1), with 1 / z = 2^(P - qz) / Nz
-		// below 2^-P when z > 2^P: its floor is then zero
-		const Int W = (qz <= P) ? GE::pow2(static_cast<unsigned>(P - qz)) / Nz : Int(0);
-		const Int W2 = GE::mul(W, W);
-		const auto& c = stirling_coefficients<GE>();
-		Int S(0), pw(W);
-		for (int k = 0; k < 30; ++k) {
-			if (pw.iszero()) break;
-			S += (c[2 * k] * pw) / c[2 * k + 1];
-			pw = GE::mul(pw, W2);
+		// the series sum c_k / z^(2k - 1), each term a relative value read at P fraction bits.  It
+		// stops at the plan's K + 1st term, or at the first one below 2^-(P + 4), whichever comes
+		// first, and that term bounds the rest.
+		const rel<Int> w = rel_div<Int, GE::P_bits>(rel<Int>{ Int(1), Int(0), 0 }, rel<Int>{ Nz, Int(0), qz });
+		const rel<Int> w2 = rel_mul_lean(w, w, keep);
+		rel<Int> pw = w;                                                     // 1 / z^(2k - 1)
+		Int S(0), ES(0);
+		for (int k = 1; ; ++k) {
+			const rel<Int> t = rel_mul_lean(table.c[static_cast<std::size_t>(k - 1)], pw, keep);
+			const int sh = t.s + P;                                          // t = v 2^sh units of 2^-P
+			if (k > table.plan.K || msb_of(t.v) + sh < -4) {
+				ES += units_above(t.v + t.e, sh);
+				break;
+			}
+			Int V(t.v);
+			if (sh < 0) V >>= -sh; else V <<= sh;                            // a floor: one unit
+			S += (k & 1) ? V : -V;
+			ES += units_above(t.e, sh) + Int(1);
+			pw = rel_mul_lean(pw, w2, keep);
 		}
-		// each power is within k + 1 units, times |c_k| < 2^104, and the left-out tail is below 2^-P
-		const Int ES = Int(32) * GE::pow2(105);
 		const auto& h = half_ln_2pi<GE>();
 		Int L = T1 - Zp + h.v + S;
 		err = E1 + ES + Int(static_cast<long long>(h.err)) + Int(8);
