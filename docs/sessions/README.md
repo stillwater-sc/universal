@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-07**: [hfloat Native Math, and exp2/exp10 for the Multi-Doubles](./2026-12-07_hfloat_native_math_and_multidouble_exp2_exp10.md)
+  - Status: Complete -- 4 PRs merged, #2175, #2176 and #2179 closed, 1 follow-up filed (#2190)
+  - Focus: Finish the hfloat follow-ups of the math library benchmark (#2164): the functions that still went through double after #2167 moved sqrt, exp and log onto the hex significand. Also fix the multi-double exp2 and exp10, which lost bits through a rounded x ln 2.
 - **2026-12-06**: [dfloat pow, Trigonometry, erf and Gamma](./2026-12-06_dfloat_pow_trig_erf_and_gamma.md)
   - Status: Complete -- 3 PRs merged, #2172 and #2173 closed
   - Focus: Finish the dfloat follow-ups of the math library benchmark (#2164): the functions that still went through double after #2166 moved exp and log onto the decimal significand.
@@ -329,4 +332,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-06
+**Last Updated:** 2026-12-07
