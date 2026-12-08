@@ -95,13 +95,6 @@ inline bool power_of_two(const Hfloat& x) {
 	return bits == 1;
 }
 
-// lgamma_pos shifts its argument up to 2^z0bits, which takes up to that many products and grows
-// with the precision; past 140 hex digits the second evaluation's shift passes 2^24 products and
-// its scale the int range.  Wider formats need Stirling coefficients generated for their
-// precision (#2190).
-template<typename Hfloat>
-constexpr bool gamma_supported() { return Hfloat::fbits <= 560; }
-
 } // namespace hfloat_kernel
 
 // error function erf(x) = 2 / sqrt(pi) times the integral of e^(-t^2) from 0 to x
@@ -190,7 +183,6 @@ hfloat<ndigits, es, bt> erfc(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	static_assert(hfloat_kernel::gamma_supported<Hfloat>(), "hfloat tgamma: formats past 140 hex digits are not supported yet (#2190)");
 	if (x.iszero()) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
 	if (hfloat_kernel::gamma_pole(x)) { errno = EDOM; return Hfloat(0); }
 	// a positive integer n <= 300: (n - 1)! exactly, truncated once.  A format wide enough to hold
@@ -293,7 +285,6 @@ hfloat<ndigits, es, bt> tgamma(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> lgamma(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	static_assert(hfloat_kernel::gamma_supported<Hfloat>(), "hfloat lgamma: formats past 140 hex digits are not supported yet (#2190)");
 	if (hfloat_kernel::gamma_pole(x)) { errno = ERANGE; return Hfloat(SpecificValue::maxpos); }
 	if (x.isone() || (hfloat_kernel::holds<Hfloat>(2) && x == Hfloat(2))) return Hfloat(0);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {

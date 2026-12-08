@@ -37,6 +37,7 @@
 // The constants ln(2), ln(10) and ln(1 + i/16) are not tables: each is 2 atanh(a/b) of a small
 // rational, summed once per precision at 48 bits past P and cached, so any width is covered.
 #include <cerrno>
+#include <bit>
 #include <cstdint>
 #include <array>
 #include <universal/internal/blockbinary/blockbinary.hpp>
@@ -262,10 +263,20 @@ struct engine {
 	}
 };
 
-// the position of the leading 1 bit of v > 0, for an integer of any width; -1 for zero
+// the position of the leading 1 bit of v > 0, for an integer of any width; -1 for zero.  The sign
+// bit is not read.  Limb by limb: the kernels call it on every trim.
 template<typename Int>
 inline int msb_of(const Int& v) {
-	for (unsigned i = Int::nbits - 1; i-- > 0;) if (v.at(i)) return static_cast<int>(i);
+	constexpr unsigned bib = Int::bitsInBlock;
+	for (unsigned b = Int::nrBlocks; b-- > 0;) {
+		std::uint64_t x = static_cast<std::uint64_t>(v.block(b));
+		const unsigned lo = b * bib;
+		if (lo + bib > Int::nbits - 1) {                                  // the block holding the sign bit
+			const unsigned keep = Int::nbits - 1 - lo;
+			x &= (keep >= 64) ? ~0ull : ((1ull << keep) - 1ull);
+		}
+		if (x != 0) return static_cast<int>(lo) + static_cast<int>(std::bit_width(x)) - 1;
+	}
 	return -1;
 }
 
