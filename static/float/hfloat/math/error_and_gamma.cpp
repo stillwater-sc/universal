@@ -405,6 +405,19 @@ int VerifyKernelBounds(bool reportTestCases) {
 		}
 	}
 	{
+		// lgamma's cost budget (#2190): the shift target Z0 and the number of terms K stay linear in
+		// the precision, from hfp32's first evaluation (104 bits with 64 guard bits less) to 500 hex
+		// digits' second evaluation (4224 bits).  The fixed 30 coefficients needed Z0 = 2^((P + 118) / 61 + 1):
+		// 2^71 shift products at 4224 bits.  A count, not a clock, so it holds under sanitizers and emulation.
+		for (int P : { 104, 192, 448, 1344, 4224 }) {
+			const stirling_plan plan = plan_stirling(P);
+			if (plan.K < 1 || plan.z0 > P / 4 + 8 || plan.K > P / 6 + 8) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: lgamma's plan at " << P << " bits is Z0 = " << plan.z0 << ", K = " << plan.K << ", past the budget\n";
+			}
+		}
+	}
+	{
 		// erfc's asymptotic sum, near its threshold x^2 = 0.7 (64 + 8)
 		using TL = trig_engine<64, 64>;
 		using TH = trig_engine<400, 64>;
