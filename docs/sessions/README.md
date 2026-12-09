@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-09**: [hfloat Wide-Exponent Arithmetic and the cfloat Exact-Reference Sanitizer Time](./2026-12-09_hfloat_wide_exponent_and_sanitizer_time.md)
+  - Status: Complete -- 2 PRs merged, #2192 and #2185 closed
+  - Focus: Fix hfloat's exponent arithmetic, which overflowed `int` once es >= 29 (#2192, filed while testing erf in #2189). Then bring `cfloat_exact_reference` back under the sanitizer job's 600 s timeout (#2185).
 - **2026-12-08**: [hfloat Stirling Coefficients for Any Precision](./2026-12-08_hfloat_stirling_coefficients.md)
   - Status: Complete -- 1 PR merged, #2190 closed, 1 defect filed (#2192)
   - Focus: Remove the exponential cost and the 140-hex-digit limit of hfloat's lgamma and tgamma (#2190, a follow-up of #2189), after filing the exponent overflow found while testing erf.
@@ -335,4 +338,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-08
+**Last Updated:** 2026-12-09
