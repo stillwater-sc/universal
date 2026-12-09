@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: exp2 and exp10 reduce their argument exactly (dd exp2 kept 98.5 of 106 bits at x = 772.8), and exp2 of an integer and every representable 10^k are exact ([#2186](https://github.com/stillwater-sc/universal/pull/2186))
 - **hfloat**: sin, cos, tan, asin, acos, atan and atan2 are hex-native and truncated once, with a Payne-Hanek reduction on 4096 stored bits of 2/pi (an argument past them, possible only with a wide exponent field, gives 0 with EDOM); asin/acos outside [-1, 1] set EDOM ([#2188](https://github.com/stillwater-sc/universal/pull/2188))
 - **hfloat**: erf, erfc, tgamma and lgamma are hex-native and truncated once (erfc underflowed at double's limit, not the format's); tgamma is exact for positive integers up to 300; tgamma(0) and lgamma at a pole saturate with ERANGE, tgamma at a negative integer gives 0 with EDOM; formats past 140 hex digits were refused at compile time, until #2193 lifted the limit ([#2189](https://github.com/stillwater-sc/universal/pull/2189))
+- **hfloat**: products, quotients and pow at the edges of a 29-bit exponent field saturate or flush instead of wrapping (hfloat<6,29> `minpos * minpos` and `minpos / maxpos` gave maxpos); an exponent field wider than 29 bits no longer compiles (es = 30 gave wrong results, es = 31 did not compile) ([#2195](https://github.com/stillwater-sc/universal/pull/2195))
 
 ### Added
 
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **hfloat**: Hex-native, truncated trigonometric functions ([#2188](https://github.com/stillwater-sc/universal/pull/2188))
 - **hfloat**: Hex-native, truncated erf, erfc, tgamma and lgamma ([#2189](https://github.com/stillwater-sc/universal/pull/2189))
 - **hfloat**: lgamma and tgamma generate their Stirling coefficients for the precision, so their cost grows linearly instead of doubling every 61 bits, and formats past 140 hex digits are supported (500 hex digits: 66-87 ms per call) ([#2193](https://github.com/stillwater-sc/universal/pull/2193))
+- **hfloat**: Wide-exponent products and quotients formed in 64 bits; es capped at 29 ([#2195](https://github.com/stillwater-sc/universal/pull/2195))
 
 ### Documentation
 
@@ -61,9 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the rest of dfloat's native math: pow, trigonometry, erf and gamma
 - Record hfloat's native pow, trigonometry, erf and gamma, and the multi-double exp2 and exp10
 - Record hfloat's generated Stirling coefficients and the wide-exponent overflow
+- Record hfloat's wide-exponent fix and the cfloat exact-reference sanitizer time
 
 ### CI/CD
 
+- Trim cfloat_exact_reference's level-1 run under the sanitizer timeout ([#2196](https://github.com/stillwater-sc/universal/pull/2196))
 - Record that the POWER failures on Ubuntu 26.04 are a QEMU bug, and keep the POWER image on 24.04 ([#2165](https://github.com/stillwater-sc/universal/pull/2165))
 - Build the cross-compilation images on Ubuntu 26.04 ([#2158](https://github.com/stillwater-sc/universal/pull/2158))
 
