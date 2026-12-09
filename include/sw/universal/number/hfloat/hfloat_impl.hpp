@@ -80,6 +80,11 @@ class hfloat {
 public:
 	static constexpr unsigned ndigits     = _ndigits;            // hex fraction digits
 	static constexpr unsigned es          = _es;                 // exponent bits
+	// The widest exponent field (#2192): with es = 29 a value's binary scale, 4 e - fbits, stays
+	// within 2^30 of zero, so it fits an int with room for the sums the math library forms on
+	// it. A product's or quotient's 4 (ae +/- be) does not, and is formed in long long. es = 30
+	// would put a single value's scale at INT_MIN, and es = 31 overflows the bias itself.
+	static_assert(_es >= 1u && _es <= 29u, "hfloat: the exponent field must be 1 to 29 bits");
 	static constexpr unsigned fbits       = ndigits * 4u;        // fraction bits
 	static constexpr unsigned nbits       = 1u + es + fbits;     // total bits
 	static constexpr int      bias        = (1 << (es - 1));     // exponent bias (64 for es=7)
@@ -581,7 +586,7 @@ protected:
 		store(r);
 	}
 
-	static constexpr int floor_div4(int b) noexcept { return (b >= 0) ? (b / 4) : -((-b + 3) / 4); }
+	static constexpr long long floor_div4(long long b) noexcept { return (b >= 0) ? (b / 4) : -((-b + 3) / 4); }
 
 	///////////////////////////////////////////////////////////////////
 	// The one rounding step of every operation: f * 2^-P * 16^e, an exact value, becomes the
@@ -593,15 +598,18 @@ protected:
 		static_assert(C >= fbits, "normalize_chop: the register must hold a full fraction");
 		const int m = f.msb();
 		if (m < 0) { setzero(); return; }
-		const int b  = m - P + 4 * e;          // the value lies in [2^b, 2^(b+1))
-		const int er = floor_div4(b) + 1;      // 16^(er-1) <= value < 16^er
+		// in long long (#2192): e is the sum or difference of two exponents, and 4 e passes an int
+		// at es = 29
+		const long long b  = static_cast<long long>(m) - P + 4LL * e;   // the value lies in [2^b, 2^(b+1))
+		const long long er = floor_div4(b) + 1;                         // 16^(er-1) <= value < 16^er
 		if (er > emax) { if (s) maxneg(); else maxpos(); return; }
 		if (er < emin) { setzero(); return; }
-		// fraction = floor(value * 16^-er * 2^fbits): its top bit lands in the leading hex digit
-		const int sh = 4 * e - P - 4 * er + static_cast<int>(fbits);
+		// fraction = floor(value * 16^-er * 2^fbits): its top bit lands in the leading hex digit,
+		// so sh = fbits - m + (b - 4 er), with b - 4 er in [-4, -1]: it fits an int
+		const int sh = static_cast<int>(4LL * e - P - 4LL * er + static_cast<long long>(fbits));
 		if (sh >= 0) f.shl(static_cast<unsigned>(sh));
 		else         f.shr(static_cast<unsigned>(-sh));
-		encode(s, er, f);
+		encode(s, static_cast<int>(er), f);
 	}
 
 	///////////////////////////////////////////////////////////////////
@@ -651,22 +659,23 @@ protected:
 		decode_normalized(s, e, f);   // the 64-bit window below needs the leading digit at the top
 		if (f.iszero()) return s ? -0.0 : 0.0;
 		uint64_t top = 0;
-		int shift = 0;                                   // value = top * 2^shift
+		long long shift = 0;                             // value = top * 2^shift (long long: #2192)
 		if constexpr (fbits > 64) {
 			const bool sticky = f.shr(fbits - 64u);
 			top = f.low64() | (sticky ? 1u : 0u);
-			shift = 4 * e - 64;
+			shift = 4LL * e - 64;
 		}
 		else {
 			top = f.low64();
-			shift = 4 * e - static_cast<int>(fbits);
+			shift = 4LL * e - static_cast<long long>(fbits);
 		}
 		int m = 63;
 		while (((top >> m) & 1u) == 0u) --m;
-		const int bs = m + shift;                        // 2^bs <= |value| < 2^(bs+1)
+		const long long bs = m + shift;                  // 2^bs <= |value| < 2^(bs+1)
 		const double inf = std::numeric_limits<double>::infinity();
 		if (bs > 1023) return s ? -inf : inf;
-		const int p = (bs >= -1022) ? 53 : 53 - (-1022 - bs);   // the bits the double keeps
+		if (bs < -1022 - 54) return s ? -0.0 : 0.0;      // below half the smallest subnormal
+		const int p = (bs >= -1022) ? 53 : 53 - static_cast<int>(-1022 - bs);   // the bits the double keeps
 		if (p < 0) return s ? -0.0 : 0.0;
 		const int drop = m + 1 - p;
 		uint64_t kept = top;
@@ -685,7 +694,7 @@ protected:
 			if (round_bit && (rest || (kept & 1u) != 0)) ++kept;
 			shift += drop;
 		}
-		const double result = sw::universal::constexpr_ldexp(static_cast<double>(kept), shift);
+		const double result = sw::universal::constexpr_ldexp(static_cast<double>(kept), static_cast<int>(shift));
 		return s ? -result : result;
 	}
 

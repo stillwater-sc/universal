@@ -20,7 +20,7 @@ The `hfloat` type provides a faithful, portable C++ implementation of IBM hexade
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `ndigits` | `unsigned` | -- | Number of hexadecimal fraction digits |
-| `es` | `unsigned` | -- | Exponent field width in bits |
+| `es` | `unsigned` | -- | Exponent field width in bits, 1 to 29 |
 | `bt` | typename | `uint32_t` | Storage block type |
 
 ### Key Properties
