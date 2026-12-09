@@ -48,6 +48,50 @@ int VerifyArithmeticRightShift(bool reportTestCases) {
 	return nrOfFailedTests;
 }
 
+// shift right of wide, multi-limb blockbinaries by every stride from 0 to nbits + 1, against a
+// bit-by-bit reference: bit j of the result is bit j + shift of the operand, or the sign
+// extension once j + shift reaches nbits (zero for an Unsigned blockbinary). The operands are
+// pseudo-random patterns with the sign bit both clear and set. Also checks that the storage bits
+// above nbits stay zero, which iszero() and operator== rely on.
+template<unsigned nbits, typename BlockType, sw::universal::BinaryNumberType NumberType = sw::universal::BinaryNumberType::Signed>
+int VerifyWideRightShift(bool reportTestCases) {
+	using namespace sw::universal;
+	using BlockBinary = blockbinary<nbits, BlockType, NumberType>;
+	constexpr unsigned MSU = BlockBinary::MSU;
+	constexpr BlockType MSU_MASK = BlockBinary::MSU_MASK;
+	int nrOfFailedTests = 0;
+	std::uint64_t state = 0x9E3779B97F4A7C15ull;
+	auto next = [&state]() {
+		state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+		return state;
+	};
+	for (int pattern = 0; pattern < 8; ++pattern) {
+		BlockBinary a;
+		a.clear();
+		for (unsigned b = 0; b <= MSU; ++b) a.setblock(b, BlockType(next()));
+		a.setblock(MSU, BlockType(a.block(MSU) & MSU_MASK));
+		a.setbit(nbits - 1, (pattern & 1) != 0);   // alternate the sign bit
+		const bool negative = (NumberType == BinaryNumberType::Signed) && a.test(nbits - 1);
+		for (unsigned shift = 0; shift <= nbits + 1; ++shift) {
+			BlockBinary r(a);
+			r >>= static_cast<int>(shift);
+			bool fail = false;
+			for (unsigned j = 0; j < nbits; ++j) {
+				const bool expected = (j + shift < nbits) ? a.test(j + shift) : negative;
+				if (r.test(j) != expected) { fail = true; break; }
+			}
+			if (BlockType(r.block(MSU) & BlockType(~MSU_MASK)) != 0) fail = true;
+			if (fail) {
+				++nrOfFailedTests;
+				if (reportTestCases) {
+					std::cerr << "FAIL: " << to_binary(a) << " >> " << shift << " = " << to_binary(r) << '\n';
+				}
+			}
+		}
+	}
+	return nrOfFailedTests;
+}
+
 void ShiftExamples() {
 	using namespace sw::universal;
 
@@ -195,6 +239,17 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	// wide multi-limb configurations, with and without a partial most significant limb (#2198)
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<65, uint8_t>(reportTestCases), "blockbinary<65,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<100, uint8_t>(reportTestCases), "blockbinary<100,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<128, uint16_t>(reportTestCases), "blockbinary<128,uint16_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<100, uint32_t>(reportTestCases), "blockbinary<100,uint32_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<544, uint32_t>(reportTestCases), "blockbinary<544,uint32_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<130, uint64_t>(reportTestCases), "blockbinary<130,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<192, uint64_t>(reportTestCases), "blockbinary<192,uint64_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyWideRightShift<100, uint32_t, BinaryNumberType::Unsigned>(reportTestCases)), "blockbinary<100,uint32_t,Unsigned>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyWideRightShift<67, uint8_t, BinaryNumberType::Unsigned>(reportTestCases)), "blockbinary<67,uint8_t,Unsigned>", test_tag);
+
 	// multi-limb and wider limb configurations: the shift crosses limb boundaries
 	nrOfFailedTestCases += ReportTestResult(VerifyArithmeticRightShift<12, uint16_t>(reportTestCases), "blockbinary<12,uint16_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyArithmeticRightShift<33, uint32_t>(reportTestCases), "blockbinary<33,uint32_t>", test_tag);

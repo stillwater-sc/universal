@@ -605,64 +605,33 @@ public:
 			if (negative) flip();
 			return *this;
 		}
-		bool signext = sign();
-		unsigned blockShift = 0;
-		if (bitsToShift >= static_cast<int>(bitsInBlock)) {
-			blockShift = static_cast<unsigned>(bitsToShift) / bitsInBlock;
-			if (MSU >= blockShift) {
-				// shift by blocks
-				for (unsigned i = 0; i <= MSU - blockShift; ++i) {
-					_block[i] = _block[i + blockShift];
-				}
-			}
-			// adjust the shift
-			bitsToShift -= static_cast<int>(blockShift * bitsInBlock);
-			if (bitsToShift == 0) {
-				// fix up the leading zeros if we have a negative number
-				if (signext) {
-					// bitsToShift is guaranteed to be less than nbits
-					bitsToShift += static_cast<int>(blockShift * bitsInBlock);
-					for (unsigned i = nbits - static_cast<unsigned>(bitsToShift); i < nbits; ++i) {
-						this->setbit(i);
-					}
-				}
-				else {
-					// clean up the blocks we have shifted clean
-					bitsToShift += static_cast<int>(blockShift * bitsInBlock);
-					for (unsigned i = nbits - static_cast<unsigned>(bitsToShift); i < nbits; ++i) {
-						this->setbit(i, false);
-					}
-				}
-				return *this;
+		const bool signext = sign();
+		const unsigned shift = static_cast<unsigned>(bitsToShift);   // 0 < shift < nbits
+		const unsigned blockShift = shift / bitsInBlock;            // <= MSU, as shift < nbits
+		const unsigned bitShift = shift % bitsInBlock;
+		// the highest block that still receives bits of the value; the blocks above it
+		// lie wholly in the vacated range and are filled below
+		const unsigned top = MSU - blockShift;
+		if (blockShift > 0) {
+			for (unsigned i = 0; i <= top; ++i) {
+				_block[i] = _block[i + blockShift];
 			}
 		}
-		if constexpr (MSU > 0) {
-			bt mask = ALL_ONES;
-			// mask for the lower bits in the block that need to move to the lower word
-			mask >>= (bitsInBlock - static_cast<unsigned>(bitsToShift));
-			for (unsigned i = 0; i < MSU; ++i) {  // TODO: can this be improved? we should not have to work on the upper blocks in case we block shifted
-				_block[i] >>= bitsToShift;
-				// mix in the bits from the left
-				bt bits = bt(mask & _block[i + 1]);
-				_block[i] |= (bits << (bitsInBlock - static_cast<unsigned>(bitsToShift)));
+		if (bitShift > 0) {
+			for (unsigned i = 0; i < top; ++i) {
+				_block[i] = bt((_block[i] >> bitShift) | (_block[i + 1] << (bitsInBlock - bitShift)));
 			}
+			_block[top] = bt(_block[top] >> bitShift);
 		}
-		_block[MSU] >>= bitsToShift;
 
-		// fix up the leading zeros if we have a negative number
-		if (signext) {
-			// bitsToShift is guaranteed to be less than nbits
-			bitsToShift += static_cast<int>(blockShift * bitsInBlock);
-			for (unsigned i = nbits - static_cast<unsigned>(bitsToShift); i < nbits; ++i) {
-				this->setbit(i);
-			}
-		}
-		else {
-			// clean up the blocks we have shifted clean
-			bitsToShift += static_cast<int>(blockShift * bitsInBlock);
-			for (unsigned i = nbits - static_cast<unsigned>(bitsToShift); i < nbits; ++i) {
-				this->setbit(i, false);
-			}
+		// fill the vacated bits [nbits - shift, nbits) with the sign extension, a block at a time
+		const unsigned low = nbits - shift;
+		const unsigned lowBlock = low / bitsInBlock;
+		const bt fill = signext ? ALL_ONES : bt(0);
+		const bt upperMask = bt(ALL_ONES << (low % bitsInBlock));
+		_block[lowBlock] = bt((_block[lowBlock] & bt(~upperMask)) | (fill & upperMask));
+		for (unsigned i = lowBlock + 1; i <= MSU; ++i) {
+			_block[i] = fill;
 		}
 
 		// enforce precondition for fast comparison by properly nulling bits that are outside of nbits
