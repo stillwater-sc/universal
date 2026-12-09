@@ -21,8 +21,9 @@
    decodes the operands exactly and rounds by the cfloat rule. This test holds it to
 
    - cfloat arithmetic over every pair of 8-bit encodings, in every combination of subnormals,
-     max-exponent values and saturation: ties, subnormals, flush to zero, overflow to inf or
-     maxpos, inf and NaN operands, signed zeros;
+     max-exponent values and saturation (at level 1, five configurations that hold every pair of
+     them): ties, subnormals, flush to zero, overflow to inf or maxpos, inf and NaN operands,
+     signed zeros;
    - double's reference for c32 and c48, where double holds the results;
    - signed zeros: the comparison tells +0 from -0, which cfloat's == does not;
    - an operand round trip for c80 and c128: decoding an encoding exactly and rounding it back
@@ -263,25 +264,24 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-	// every combination of subnormals, max-exponent values, saturation (es = 1 needs both of the first two)
+	// The exact reference is the cost of this test, about 35 us per operation under UBSan -O0, so
+	// level 1 sweeps five of the ten 8-bit configurations (#2185): together they hold every pair of
+	// (subnormals, max-exponent values, saturation) values, es = 1 (which needs the first two), and
+	// es = 3 and 4. The other five run at level 2. The random checks use fixed seeds, so level 2's
+	// longer runs include level 1's cases.
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 1, std::uint8_t, true,  true,  false>>(reportTestCases), "cfloat<8,1,t,t,f>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, false, false>>(reportTestCases), "cfloat<8,3,f,f,f>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, true,  false, false>>(reportTestCases), "cfloat<8,3,t,f,f>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, true,  false>>(reportTestCases), "cfloat<8,3,f,t,f>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 4, std::uint8_t, true,  true,  false>>(reportTestCases), "cfloat<8,4,t,t,f>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, false, true >>(reportTestCases), "cfloat<8,3,f,f,t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, true,  false, true >>(reportTestCases), "cfloat<8,3,t,f,t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, true,  true >>(reportTestCases), "cfloat<8,3,f,t,t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 4, std::uint8_t, true,  true,  true >>(reportTestCases), "cfloat<8,4,t,t,t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 5, std::uint8_t, false, false, false>>(reportTestCases), "cfloat<8,5,f,f,f>", test_tag);
 
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c32>(2000, reportTestCases), "c32", "exact vs double");
-	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c48>(2000, reportTestCases), "c48", "exact vs double");
+	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c48>(1000, reportTestCases), "c48", "exact vs double");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroSignsCompared<c32>(reportTestCases), "c32", "signed zeros");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroSignsCompared<c128>(reportTestCases), "c128", "signed zeros");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c80>(2000, reportTestCases), "c80", "operand round trip");
-	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c128>(2000, reportTestCases), "c128", "operand round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c80>(1000, reportTestCases), "c80", "operand round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c128>(1000, reportTestCases), "c128", "operand round trip");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomEncodingsReachEveryBit<c128>(reportTestCases), "c128", "random encodings");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomEncodingKeepsSetbitsWithoutExactReference(reportTestCases), "dd-like", "random encodings");
 
@@ -295,6 +295,16 @@ try {
 #endif
 
 #if REGRESSION_LEVEL_2
+	// the other five 8-bit configurations, so that every combination of the three flags is swept
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, true,  false, false>>(reportTestCases), "cfloat<8,3,t,f,f>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, true,  false>>(reportTestCases), "cfloat<8,3,f,t,f>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 4, std::uint8_t, true,  true,  false>>(reportTestCases), "cfloat<8,4,t,t,f>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, false, true >>(reportTestCases), "cfloat<8,3,f,f,t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 5, std::uint8_t, false, false, false>>(reportTestCases), "cfloat<8,5,f,f,f>", test_tag);
+
+	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c48>(10000, reportTestCases), "c48", "exact vs double");
+	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c80>(10000, reportTestCases), "c80", "operand round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyOperandRoundTrip<c128>(10000, reportTestCases), "c128", "operand round trip");
 #endif
 
 #if REGRESSION_LEVEL_3

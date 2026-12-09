@@ -130,8 +130,11 @@ jobs:
         # (the -j 2 this replaces was sized for the old 2 vCPU / 7 GB runner), which
         # leaves ~4 GB per test under ASan's ~2-3x shadow-memory multiplier.
         # --timeout caps any hung instrumented test instead of CTest's 1500s default.
-        # The slowest legitimate test, er_math_hyperbolic, runs ~197s solo under UBSan
-        # -O0; 600s leaves room for it to share the machine with three others.
+        # The slowest tests under UBSan -O0 (2026-12, at -j 4 with three neighbours):
+        # cfloat_exact_reference ~320-400s before #2185 trimmed its level-1 sweep by 40%,
+        # dfixpnt_cordic ~290s, el_math_hypot ~210s, posit_fused_ops and
+        # posit_reference_type ~190s (~360s on a slow runner). 600s leaves the trimmed
+        # cfloat_exact_reference (~230s solo) room to share the machine.
         run: |
           echo "runner: $(nproc) CPUs, $(free -g | awk '/Mem:/ {print $2}') GB"
           ctest -j $(nproc) --timeout 600 --output-on-failure ${{ matrix.ctest_select }}
