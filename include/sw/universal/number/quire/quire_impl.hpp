@@ -358,16 +358,8 @@ public:
 				reset();
 			}
 			else {
-				// determine which is larger
-				bool rhs_larger = false;
-				for (int i = static_cast<int>(qbits) - 1; i >= 0; --i) {
-					bool a = _accu.test(static_cast<unsigned>(i));
-					bool b = rhs._accu.test(static_cast<unsigned>(i));
-					if (a != b) {
-						rhs_larger = b;
-						break;
-					}
-				}
+				// determine which is larger: blockbinary's Unsigned < compares limb by limb (#2202)
+				const bool rhs_larger = _accu < rhs._accu;
 				if (rhs_larger) {
 					// |rhs| > |this|: compute rhs - this (unsigned subtraction is
 					// correct via two's complement when minuend >= subtrahend)
@@ -500,27 +492,22 @@ public:
 		if (_is_overflow) { result.setinf(_sign); return result; }
 		if (iszero()) { result.setzero(_sign); return result; }
 
-		// find MSB to determine scale
-		int msb = -1;
-		for (int i = static_cast<int>(qbits) - 1; i >= 0; --i) {
-			if (_accu.test(static_cast<unsigned>(i))) {
-				msb = i;
-				break;
-			}
-		}
+		const int msb = msb_index_of_accumulator();
 		if (msb < 0) { result.setzero(_sign); return result; }
 
-		int s = msb - static_cast<int>(radix_point);
+		// REP layout: the hidden bit is at index fbits == qbits, at the radix, and the qbits bits
+		// below it hold the rest of the accumulator. The leading bit used to land at qbits - 1, so
+		// every value read 8x too small (1.5 -> 0.1875, #2202). Limb by limb: the accumulator
+		// shifted up so its leading bit leaves the top, then the hidden bit set on its own.
 		result.setnormal();
 		result.setsign(_sign);
-		result.setscale(s);
-		// set the significand bits: MSB is the hidden bit
-		for (int i = msb; i >= 0; --i) {
-			unsigned bit_in_result = static_cast<unsigned>(msb - i);
-			if (bit_in_result < qbits) {
-				result.setbit(qbits - 1 - bit_in_result, _accu.test(static_cast<unsigned>(i)));
-			}
-		}
+		result.setscale(msb - static_cast<int>(radix_point));
+		result.setradix();
+		accumulator_type below = _accu;
+		const unsigned shift = qbits - static_cast<unsigned>(msb);   // 1 .. qbits
+		if (shift < qbits) below <<= static_cast<int>(shift); else below.clear();
+		for (unsigned b = 0; b < accumulator_type::nrBlocks; ++b) result.setblock(b, below.block(b));
+		result.setbit(qbits);
 		return result;
 	}
 
@@ -565,8 +552,15 @@ public:
 			return TargetType(_is_ninf ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity());
 		}
 		if (_is_overflow) {
-			// past the accumulator: an infinity for a floating-point target (#2094)
-			return TargetType(_sign ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity());
+			// past the accumulator: an infinity for a target with infinities (#2094), and +-maxpos for
+			// one without, as quire_resolve gives; a posit used to get NaR from the infinity (#2202)
+			if constexpr (std::numeric_limits<TargetType>::is_specialized && !std::numeric_limits<TargetType>::has_infinity &&
+			              std::is_constructible_v<TargetType, SpecificValue>) {
+				return TargetType(_sign ? SpecificValue::maxneg : SpecificValue::maxpos);
+			}
+			else {
+				return TargetType(_sign ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity());
+			}
 		}
 		if (iszero()) return TargetType(0);
 		const int s = scale();
@@ -855,13 +849,9 @@ private:
 		accumulator_type temp{};
 		int base = accu_base_offset(v);
 		scatter_to_accumulator(v, base, temp);
-		// compare from MSB down
-		for (int i = static_cast<int>(qbits) - 1; i >= 0; --i) {
-			bool a = _accu.test(static_cast<unsigned>(i));
-			bool b = temp.test(static_cast<unsigned>(i));
-			if (a && !b) return 1;
-			if (!a && b) return -1;
-		}
+		// limb by limb (#2202): the bit-by-bit loop made opposite-sign accumulation ~8x slower
+		if (_accu < temp) return -1;
+		if (temp < _accu) return 1;
 		return 0;
 	}
 
@@ -943,22 +933,10 @@ bool operator<(const quire<NumberType, capacity, LimbType>& lhs,
 	if (lhs.above_all() || rhs.below_all()) return false;
 	if (lhs.iszero() && rhs.iszero()) return false;  // +0 == -0
 	if (lhs._sign != rhs._sign) return lhs._sign;  // negative < positive
-	// Both same sign: compare magnitudes using MSB-first unsigned comparison.
-	// We do NOT delegate to blockbinary::operator< because it uses sign-aware
-	// logic (checks MSB as sign bit), which is incorrect for Unsigned blocks.
-	constexpr unsigned qb = quire<NumberType, capacity, LimbType>::qbits;
-	bool mag_less = false;
-	bool mag_equal = true;
-	for (int i = static_cast<int>(qb) - 1; i >= 0; --i) {
-		bool a = lhs._accu.test(static_cast<unsigned>(i));
-		bool b = rhs._accu.test(static_cast<unsigned>(i));
-		if (a != b) {
-			mag_less = b;  // lhs bit is 0, rhs bit is 1 => lhs magnitude < rhs magnitude
-			mag_equal = false;
-			break;
-		}
-	}
-	if (mag_equal) return false;
+	// Both same sign: compare magnitudes with blockbinary's Unsigned <, limb by limb (#2202; the
+	// sign-aware ordering this used to avoid applies only to Signed blocks).
+	if (lhs._accu == rhs._accu) return false;
+	const bool mag_less = lhs._accu < rhs._accu;
 	// both negative: larger magnitude means smaller value
 	return lhs._sign ? !mag_less : mag_less;
 }

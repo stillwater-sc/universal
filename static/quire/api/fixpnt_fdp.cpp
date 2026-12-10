@@ -987,6 +987,34 @@ int TestWideFdpRounding() {
 	return nrOfFailedTestCases;
 }
 
+// quire +=, -= and = with a fixpnt keep every bit of the operand: the blocktriple it was placed
+// through had rbits fraction bits, so only rbits + 1 significant bits arrived (#2202)
+template<typename F>
+int CheckOperandWidth(const char* label, double value) {
+	int fails = 0;
+	const F v(value);
+	const double exact = double(v);
+	quire<F> q;
+	q += v;
+	if (q.template convert_to<double>() != exact) { std::cerr << "FAIL: " << label << " += " << exact << " gives " << q.template convert_to<double>() << '\n'; ++fails; }
+	q.clear();
+	q -= v;
+	if (q.template convert_to<double>() != -exact) { std::cerr << "FAIL: " << label << " -= " << exact << " gives " << q.template convert_to<double>() << '\n'; ++fails; }
+	q = v;
+	if (q.template convert_to<double>() != exact) { std::cerr << "FAIL: " << label << " = " << exact << " gives " << q.template convert_to<double>() << '\n'; ++fails; }
+	return fails;
+}
+int TestQuireOperandWidth() {
+	int fails = 0;
+	fails += CheckOperandWidth<fixpnt<16, 8, Modulo, uint16_t>>("quire<fixpnt<16,8>>", 100.00390625);
+	fails += CheckOperandWidth<fixpnt<16, 8, Modulo, uint16_t>>("quire<fixpnt<16,8>>", -77.66015625);
+	fails += CheckOperandWidth<fixpnt<8, 0, Modulo, uint8_t>>("quire<fixpnt<8,0>>", 7.0);        // rbits = 0
+	fails += CheckOperandWidth<fixpnt<8, 0, Modulo, uint8_t>>("quire<fixpnt<8,0>>", -128.0);     // maxneg
+	fails += CheckOperandWidth<fixpnt<32, 4, Modulo, uint32_t>>("quire<fixpnt<32,4>>", 1000.0625);
+	fails += CheckOperandWidth<fixpnt<8, 8, Modulo, uint8_t>>("quire<fixpnt<8,8>>", -0.3984375);  // rbits = nbits
+	return fails;
+}
+
 int TestNonFiniteResolve() {
 	int nrOfFailedTestCases = 0;
 	nrOfFailedTestCases += CheckNonFiniteResolve<fixpnt<16, 4, Saturate, std::uint16_t>>("fixpnt<16,4,Saturate>");
@@ -1010,6 +1038,7 @@ try {
 	std::cout << std::string(60, '=') << '\n';
 
 	nrOfFailedTestCases += ReportTestResult(TestQuireMul(), "fixpnt quire_mul", "unrounded product");
+	nrOfFailedTestCases += ReportTestResult(TestQuireOperandWidth(), "fixpnt quire", "+=, -=, = keep every operand bit");
 	nrOfFailedTestCases += ReportTestResult(TestBasicFdp(), "fixpnt fdp", "basic dot product");
 	nrOfFailedTestCases += ReportTestResult(TestFdp1024(), "fixpnt fdp", "1024-element vectors");
 	nrOfFailedTestCases += ReportTestResult(TestFdpStride(), "fixpnt fdp_stride", "strided dot product");

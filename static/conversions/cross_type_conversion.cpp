@@ -691,6 +691,122 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 	return nrOfFailures;
 }
 
+// Values past double's range (#2202): the cast and the mixed operators went through double, which
+// overflowed or flushed them. posit<32,6> reaches 2^1920 and 2^-1920, cfloat<32,12> 2^2047 and
+// (subnormal) 2^-2065.
+int VerifyBeyondDoubleRange(bool reportTestCases) {
+	using P = posit<32, 6>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	// 2^k in C, built exactly from doubles
+	auto c2 = [](int k) { C v(1.0); const C step(std::ldexp(1.0, k >= 0 ? 512 : -512)); int r = k;
+	                      while (r >= 512 || r <= -512) { v *= step; r += (r > 0 ? -512 : 512); }
+	                      return v * C(std::ldexp(1.0, r)); };
+
+	// casts
+	const P pmax(SpecificValue::maxpos), pmin(SpecificValue::minpos);
+	if (!(universal_cast<C>(pmax) == c2(1920))) fail("universal_cast<cfloat<32,12>>(posit<32,6> maxpos = 2^1920) is not 2^1920");
+	if (!(universal_cast<C>(-pmax) == -c2(1920))) fail("universal_cast<cfloat<32,12>>(-2^1920) is not -2^1920");
+	if (!(universal_cast<C>(pmin) == c2(-1920))) fail("universal_cast<cfloat<32,12>>(posit<32,6> minpos = 2^-1920) is not 2^-1920");
+	const C cmax(SpecificValue::maxpos), cmin(SpecificValue::minpos);
+	if (!(universal_cast<P>(cmax) == pmax)) fail("universal_cast<posit<32,6>>(cfloat<32,12> maxpos) is not maxpos");
+	if (!(universal_cast<P>(-cmax) == -pmax)) fail("universal_cast<posit<32,6>>(-cfloat<32,12> maxpos) is not -maxpos");
+	if (!(universal_cast<P>(cmin) == pmin)) fail("universal_cast<posit<32,6>>(cfloat<32,12> minpos) is not minpos");
+	P assigned;
+	universal_assign(assigned, cmax);
+	if (!(assigned == pmax)) fail("universal_assign(posit<32,6>, cfloat<32,12> maxpos) is not maxpos");
+	// a value past double's range that both types hold exactly, with more than one significant bit
+	const C c1500 = c2(1500) * C(1.5);
+	if (!(universal_cast<P>(c1500) == universal_cast<P>(c2(1500)) * P(1.5))) fail("universal_cast<posit<32,6>>(1.5 * 2^1500) is not 1.5 * 2^1500");
+
+	// comparisons: in double both were inf, or both 0
+	const C a = c2(1500);
+	const P b = universal_cast<P>(c2(1600));
+	if (a == b) fail("cfloat<32,12>(2^1500) == posit<32,6>(2^1600)");
+	if (!(a != b)) fail("cfloat<32,12>(2^1500) != posit<32,6>(2^1600) is false");
+	if (!(a < b) || a > b || !(a <= b) || a >= b) fail("cfloat<32,12>(2^1500) does not order below posit<32,6>(2^1600)");
+	if (!(b > a) || b < a) fail("posit<32,6>(2^1600) does not order above cfloat<32,12>(2^1500)");
+	const P same = universal_cast<P>(a);
+	if (!(a == same) || a < same || same < a) fail("cfloat<32,12>(2^1500) does not equal posit<32,6>(2^1500)");
+	if (c2(-1500) == universal_cast<P>(c2(-1600))) fail("cfloat<32,12>(2^-1500) == posit<32,6>(2^-1600)");
+
+	// arithmetic: 2^1500 + 1 in cfloat<32,12> is 2^1500, not inf
+	const auto sum = a + posit<16, 1>(1);
+	if (!(sum == a)) fail("cfloat<32,12>(2^1500) + posit<16,1>(1) is not 2^1500");
+	const auto product = cfloat<16, 5, uint16_t, true, false, false>(2) * a;
+	if (!(product == c2(1501))) fail("cfloat<16,5>(2) * cfloat<32,12>(2^1500) is not 2^1501");
+	return fails;
+}
+
+// The mixed operators compute in the promoted type, and compare exactly (#2202)
+int VerifyMixedExactness(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	using H = cfloat<16, 5, uint16_t, true, false, false>;
+	// dd(1 + 2^-80) * cfloat<16,5>(1): the double product lost the low limb
+	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
+	if (!(x * H(1) == x)) fail("dd(1 + 2^-80) * cfloat<16,5>(1) is not 1 + 2^-80");
+	if (!(H(1) * x == x)) fail("cfloat<16,5>(1) * dd(1 + 2^-80) is not 1 + 2^-80");
+	if (!(x - H(1) == dd(std::ldexp(1.0, -80)))) fail("dd(1 + 2^-80) - cfloat<16,5>(1) is not 2^-80");
+	dd y = x;
+	y += H(1);
+	if (!(y == dd(2.0) + dd(std::ldexp(1.0, -80)))) fail("dd(1 + 2^-80) += cfloat<16,5>(1) is not 2 + 2^-80");
+	// comparisons beyond double's precision: in double, 1 + 2^-80 and 1 were equal
+	if (x == H(1)) fail("dd(1 + 2^-80) == cfloat<16,5>(1)");
+	if (!(x > H(1)) || !(H(1) < x) || x <= H(1)) fail("dd(1 + 2^-80) does not order above cfloat<16,5>(1)");
+	return fails;
+}
+
+// An integer compared with a floating-point value, exactly: the value was converted to the integer
+// type, which saturated and truncated it (#2202)
+int VerifyIntegerRealComparison(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	const integer<8> i127(127), i100(100), im100(-100), im128(-128);
+	if (i127 == 1e300) fail("integer<8>(127) == 1e300");
+	if (!(i127 < 1e300) || i127 > 1e300) fail("integer<8>(127) is not below 1e300");
+	if (!(i127 < 200.0) || i127 >= 200.0) fail("integer<8>(127) is not below 200.0");
+	if (!(i127 < 127.5)) fail("integer<8>(127) is not below 127.5");
+	if (!(im128 > -128.5) || !(im128 > -1e300)) fail("integer<8>(-128) is not above -128.5 and -1e300");
+	if (i100 == 100.5) fail("integer<8>(100) == 100.5");
+	if (!(i100 < 100.5) || !(i100 > 99.5) || !(i100 == 100.0) || !(i100 <= 100.0) || !(i100 >= 100.0)) fail("integer<8>(100) against 100.5, 99.5, 100.0");
+	if (!(im100 > -100.5) || !(im100 < -99.5)) fail("integer<8>(-100) against -100.5, -99.5");
+	if (!(100.5 > i100) || !(99.5 < i100) || !(100.0 <= i100) || !(100.0 >= i100)) fail("100.5, 99.5, 100.0 against integer<8>(100)");
+	if (!(i100 == 100.0f) || !(i100 < 100.25f)) fail("integer<8>(100) against float");
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	if (i100 == nan || i100 < nan || i100 > nan || i100 <= nan || i100 >= nan || !(i100 != nan)) fail("integer<8>(100) against NaN is ordered");
+	if (nan <= i100 || nan >= i100) fail("NaN against integer<8>(100) is ordered");
+	// unsigned kinds: a WholeNumber's range is [0, 2^nbits - 2]
+	using W = integer<8, uint8_t, IntegerNumberType::WholeNumber>;
+	const W w254(254);
+	if (!(w254 == 254.0) || !(w254 < 254.5) || !(w254 < 255.0) || !(w254 > -0.5)) fail("WholeNumber<8>(254) against 254, 254.5, 255, -0.5");
+	// a wide integer against a double past 2^63
+	const integer<128> wide = integer<128>(1) << 100;
+	if (!(wide == std::ldexp(1.0, 100)) || !(wide < std::ldexp(1.0, 101)) || !(wide > std::ldexp(1.0, 99))) fail("integer<128>(2^100) against 2^100, 2^101, 2^99");
+	return fails;
+}
+
+// A narrowing cast rounds once at the target's overflow and subnormal ties; these hold today, and
+// pin the round-once path (#2149) where the target's range ends
+int VerifyNarrowingRangeTies(bool reportTestCases) {
+	using H  = cfloat<16, 5, uint16_t, true, false, false>;
+	using HS = cfloat<16, 5, uint16_t, true, false, true>;   // saturating
+	int fails = 0;
+	auto check = [&](const char* what, double got, double expected) {
+		if (!(got == expected)) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << " gives " << got << ", expected " << expected << '\n'; }
+	};
+	const dd tiny(std::ldexp(1.0, -100));
+	check("dd(65520 - 2^-100) -> cfloat<16,5>", double(universal_cast<H>(dd(65520.0) - tiny)), 65504.0);
+	check("dd(65520 + 2^-100) -> cfloat<16,5>", double(universal_cast<H>(dd(65520.0) + tiny)), std::numeric_limits<double>::infinity());
+	check("dd(65520 + 2^-100) -> saturating cfloat<16,5>", double(universal_cast<HS>(dd(65520.0) + tiny)), 65504.0);
+	const dd t2(std::ldexp(1.0, -130));
+	check("dd(2^-25 + 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(std::ldexp(1.0, -25)) + t2)), std::ldexp(1.0, -24));
+	check("dd(2^-25 - 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(std::ldexp(1.0, -25)) - t2)), 0.0);
+	check("dd(1.5 * 2^-24 - 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(1.5 * std::ldexp(1.0, -24)) - t2)), std::ldexp(1.0, -24));
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -981,6 +1097,10 @@ try {
 	// Section 7b: casts wider than the long double / double intermediate (#2133)
 	nrOfFailedTestCases += ReportTestResult(VerifyWidePrecisionCast(reportTestCases), "dd/qd/cfloat<128,15>", "wide precision cast");
 	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRoundsOnce(reportTestCases), "dd/qd/cfloat<128,15>", "narrowing cast rounds once");
+	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRangeTies(reportTestCases), "dd -> cfloat<16,5>", "round once at overflow and subnormal ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyBeyondDoubleRange(reportTestCases), "posit<32,6>/cfloat<32,12>", "past double's range");
+	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

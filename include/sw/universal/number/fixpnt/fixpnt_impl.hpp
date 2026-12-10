@@ -685,9 +685,11 @@ public:
 	// collect a copy of the underlying bit representation
 	constexpr blockbinary<nbits, bt, BinaryNumberType::Signed> bits() const noexcept { return _block; }
 
-	// normalize: decompose fixpnt value into a blocktriple<rbits, REP> for quire accumulation
-	template<typename TargetBlockType = bt>
-	void normalize(blocktriple<rbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
+	// normalize: decompose the fixpnt value into a blocktriple<tfbits, REP> for quire accumulation.
+	// The leading one goes to the hidden bit and the tfbits bits below it follow; with
+	// tfbits >= nbits - 1 (quire_traits<fixpnt>::fbits) every significant bit is kept (#2202).
+	template<unsigned tfbits, typename TargetBlockType = bt>
+	void normalize(blocktriple<tfbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
 		if (iszero()) { tgt.setzero(); return; }
 		tgt.setnormal();
 		tgt.setsign(isneg());
@@ -702,11 +704,11 @@ public:
 		if (msb < 0) { tgt.setzero(); return; }
 		int scale = msb - static_cast<int>(rbits);
 		tgt.setscale(scale);
-		// copy bits: hidden bit at rbits, fraction bits below
-		tgt.setbit(rbits);  // hidden bit
-		for (unsigned k = 0; k < rbits && static_cast<int>(k) <= msb; ++k) {
+		// copy bits: hidden bit at tfbits, fraction bits below
+		tgt.setbit(tfbits);  // hidden bit
+		for (unsigned k = 0; k < tfbits && static_cast<int>(k) < msb; ++k) {
 			int src = msb - 1 - static_cast<int>(k);
-			if (src >= 0) tgt.setbit(rbits - 1 - k, magnitude.test(static_cast<unsigned>(src)));
+			tgt.setbit(tfbits - 1 - k, magnitude.test(static_cast<unsigned>(src)));
 		}
 	}
 

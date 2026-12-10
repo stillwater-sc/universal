@@ -37,6 +37,49 @@ namespace {
 		return 1;
 	}
 
+	// to_blocktriple() of a finite quire is its value: the leading bit used to land one place below
+	// the REP layout's hidden bit, so every value read 8x too small (1.5 -> 0.1875, #2202)
+	template<typename Quire>
+	int CheckToBlocktriple(const Quire& q, double expected, int expectedScale, const std::string& what, bool reportTestCases) {
+		const auto b = q.to_blocktriple();
+		const double got = double(b);
+		int fails = report(got == expected, what + ": to_blocktriple() is " + std::to_string(got) + ", not " + std::to_string(expected), reportTestCases);
+		fails += report(b.scale() == expectedScale, what + ": to_blocktriple() scale is " + std::to_string(b.scale()), reportTestCases);
+		return fails;
+	}
+	int VerifyToBlocktriple(bool reportTestCases) {
+		int fails = 0;
+		{
+			using P = posit<16, 1>;
+			quire<P> q;
+			q += quire_mul(P(1.5), P(1));
+			fails += CheckToBlocktriple(q, 1.5, 0, "quire<posit<16,1>> 1.5", reportTestCases);
+			q.clear();
+			q -= quire_mul(P(2.5), P(1));
+			fails += CheckToBlocktriple(q, -2.5, 1, "quire<posit<16,1>> -2.5", reportTestCases);
+		}
+		{
+			using P = posit<8, 0>;
+			quire<P> q;
+			q += quire_mul(P(3), P(1));
+			fails += CheckToBlocktriple(q, 3.0, 1, "quire<posit<8,0>> 3", reportTestCases);
+		}
+		{
+			using C = cfloat<32, 8, std::uint32_t, true, false, false>;
+			quire<C> q;   // a wide value, its bits far apart: 2^100 + 2^60 + 2^-100
+			q += quire_mul(C(std::ldexp(1.0, 50)), C(std::ldexp(1.0, 50)));
+			q += quire_mul(C(std::ldexp(1.0, 30)), C(std::ldexp(1.0, 30)));
+			q += quire_mul(C(std::ldexp(1.0, -50)), C(std::ldexp(1.0, -50)));
+			fails += CheckToBlocktriple(q, std::ldexp(1.0, 100) + std::ldexp(1.0, 60), 100, "quire<cfloat<32,8>> 2^100 + 2^60 + 2^-100", reportTestCases);
+			const auto b = q.to_blocktriple();   // the lowest bit too: 2^-100 is 200 places below the hidden bit
+			constexpr unsigned hidden = quire<C>::qbits;
+			fails += report(b.test(hidden) && b.test(hidden - 40u) && b.test(hidden - 200u), "quire<cfloat<32,8>> to_blocktriple() lost a bit of 2^100 + 2^60 + 2^-100", reportTestCases);
+		}
+		// an overflowed sum is a carry past the top, which is sticky: the quire does not wrap (#2094)
+		fails += report(!std::numeric_limits<quire<posit<16, 1>>>::is_modulo, "numeric_limits<quire>::is_modulo is true", reportTestCases);
+		return fails;
+	}
+
 	// the operand range: an operand whose leading bit lies past either end of the accumulator is
 	// dropped; one that just fits is kept
 	int VerifyOperandRange(bool reportTestCases) {
@@ -310,6 +353,7 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyOperandRange(reportTestCases), test_tag, "operand range");
+	nrOfFailedTestCases += ReportTestResult(VerifyToBlocktriple(reportTestCases), test_tag, "to_blocktriple");
 	nrOfFailedTestCases += ReportTestResult(VerifyConvertToNative<std::uint32_t>(reportTestCases), test_tag, "convert_to native (uint32 limbs)");
 	nrOfFailedTestCases += ReportTestResult(VerifyConvertToNative<std::uint64_t>(reportTestCases), test_tag, "convert_to native (uint64 limbs)");
 	nrOfFailedTestCases += ReportTestResult(VerifyConvertToNative<std::uint8_t>(reportTestCases), test_tag, "convert_to native (uint8 limbs)");

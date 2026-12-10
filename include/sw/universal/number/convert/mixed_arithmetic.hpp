@@ -26,7 +26,9 @@
 
 #include <type_traits>
 #include <concepts>
+#include <compare>
 #include <universal/traits/cross_type_traits.hpp>
+#include <universal/number/convert/universal_convert.hpp>
 
 namespace sw { namespace universal {
 
@@ -38,17 +40,67 @@ namespace sw { namespace universal {
 //   2. The operands are different types (same-type ops are handled
 //      by each number system's own operators)
 //
-// The computation is performed in double precision and converted
-// to the promoted result type. This is correct for types with
-// <= 52 bits of precision and provides a reasonable approximation
-// for wider types.
+// Two operand types whose every value a double holds (at most 52 fraction bits, inside its range)
+// compute in double, where + - * / of the two is exact or rounded once, and the result is rounded
+// to the promoted type. Any other pair is converted to the promoted type with universal_cast, which
+// rounds once and keeps a value past double's range, and computes in that type's arithmetic: in
+// double, cfloat<32,12>(2^1500) + posit<16,1>(1) overflowed to inf, and dd(1 + 2^-80) times
+// cfloat<16,5>(1) lost its low limb (#2202). Converting a narrow pair to the promoted type first
+// would round the wider operand before the operation rounds again (posit<32,2> + cfloat<32,8>).
+
+namespace detail {
+	// every value of T1 and of T2 is a double: the operators compute there
+	template<typename T1, typename T2>
+	inline constexpr bool computes_in_double_v =
+		fits_double_range_v<T1> && fits_double_range_v<T2> &&
+		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
+
+	template<typename R, typename T>
+	constexpr R to_promoted(const T& v) noexcept {
+		if constexpr (std::is_same_v<R, T>) return v;
+		else return universal_cast<R>(v);
+	}
+
+	// x against y, exactly, for x of the promoted type R. y is converted to R; universal_cast rounds
+	// monotonically, so a y that lands off x orders as its rounding does. When it lands on x, y is
+	// compared in its own type with x converted back to it, which is x itself when Y holds x.
+	template<typename R, typename Y>
+	constexpr std::partial_ordering compare_promoted(const R& x, const Y& y) noexcept {
+		const double dx = static_cast<double>(x), dy = static_cast<double>(y);
+		if (dx != dx || dy != dy) return std::partial_ordering::unordered;   // NaN, NaR
+		const R ry = universal_cast<R>(y);
+		if (x < ry) return std::partial_ordering::less;
+		if (ry < x) return std::partial_ordering::greater;
+		if (!(x == ry)) return std::partial_ordering::unordered;
+		const Y xy = universal_cast<Y>(x);
+		if (xy < y) return std::partial_ordering::less;
+		if (y < xy) return std::partial_ordering::greater;
+		return std::partial_ordering::equivalent;
+	}
+
+	// lhs against rhs. Two types whose values all fit a double compare there, exactly; others compare
+	// in the promoted type, which keeps their range: in double, cfloat<32,12>(2^1500) and
+	// posit<32,6>(2^1600) were both inf and compared equal (#2202).
+	template<typename T1, typename T2>
+	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {
+		if constexpr (computes_in_double_v<T1, T2>) {
+			return static_cast<double>(lhs) <=> static_cast<double>(rhs);
+		}
+		else {
+			using R = promote_t<T1, T2>;
+			if constexpr (std::is_same_v<R, T1>) return compare_promoted(lhs, rhs);
+			else return 0 <=> compare_promoted(rhs, lhs);
+		}
+	}
+}  // namespace detail
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator+(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) + static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) + static_cast<double>(rhs));
+	else return detail::to_promoted<Result>(lhs) + detail::to_promoted<Result>(rhs);
 }
 
 template<typename T1, typename T2>
@@ -56,7 +108,8 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator-(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) - static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) - static_cast<double>(rhs));
+	else return detail::to_promoted<Result>(lhs) - detail::to_promoted<Result>(rhs);
 }
 
 template<typename T1, typename T2>
@@ -64,7 +117,8 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator*(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) * static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) * static_cast<double>(rhs));
+	else return detail::to_promoted<Result>(lhs) * detail::to_promoted<Result>(rhs);
 }
 
 template<typename T1, typename T2>
@@ -72,68 +126,68 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator/(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) / static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) / static_cast<double>(rhs));
+	else return detail::to_promoted<Result>(lhs) / detail::to_promoted<Result>(rhs);
 }
 
 ////////////////////////////////////////////////////////////////////
-// Mixed-type comparison operators
-//
-// Comparisons are performed in double precision. This provides
-// correct ordering for all types with <= 52 bits of precision.
+// Mixed-type comparison operators: exact (detail::mixed_compare)
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator==(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) == static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) == 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator!=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) != static_cast<double>(rhs);
+	return !(detail::mixed_compare(lhs, rhs) == 0);
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator<(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) < static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) < 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator<=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) <= static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) <= 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator>(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) > static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) > 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator>=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) >= static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) >= 0;
 }
 
 ////////////////////////////////////////////////////////////////////
 // Mixed-type compound assignment operators
 //
-// These convert the RHS to the LHS type, then use the LHS type's
-// native compound assignment.
+// Two types that fit a double: the right operand converted to the left's type, then the left type's
+// own operator, as before. Any other pair: a op= b is a = a op b, computed in the promoted type as
+// the binary operator is, and rounded to the left operand's type.
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator+=(T1& lhs, const T2& rhs) {
-	lhs += T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs += T1(static_cast<double>(rhs));
+	else lhs = detail::to_promoted<T1>(lhs + rhs);
 	return lhs;
 }
 
@@ -141,7 +195,8 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator-=(T1& lhs, const T2& rhs) {
-	lhs -= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs -= T1(static_cast<double>(rhs));
+	else lhs = detail::to_promoted<T1>(lhs - rhs);
 	return lhs;
 }
 
@@ -149,7 +204,8 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator*=(T1& lhs, const T2& rhs) {
-	lhs *= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs *= T1(static_cast<double>(rhs));
+	else lhs = detail::to_promoted<T1>(lhs * rhs);
 	return lhs;
 }
 
@@ -157,7 +213,8 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator/=(T1& lhs, const T2& rhs) {
-	lhs /= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs /= T1(static_cast<double>(rhs));
+	else lhs = detail::to_promoted<T1>(lhs / rhs);
 	return lhs;
 }
 

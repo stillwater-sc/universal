@@ -202,6 +202,52 @@ int VerifyRoundOut() {
 	return nrOfFailedTestCases;
 }
 
+// accumulator_value to a result other than float, double or the element type rounds once, and
+// accumulator_assign is exact for a type that cannot hold 1 (#2202)
+int VerifyRoundOnce() {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	{
+		// 1 + 2^-24 + 2^-60 to cfloat<32,8>: through the rounded double it is the tie 1 + 2^-24, which
+		// goes to 1; rounded once it is 1 + 2^-23
+		using P = posit<32, 2>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		quire<P> q;
+		accumulator_clear(q);
+		accumulator_add_product(q, P(1), P(1));
+		accumulator_add_product(q, P(std::ldexp(1.0, -12)), P(std::ldexp(1.0, -12)));
+		accumulator_add_product(q, P(std::ldexp(1.0, -30)), P(std::ldexp(1.0, -30)));
+		const C got = accumulator_value(q, std::type_identity<C>{});
+		if (double(got) != 1.0 + std::ldexp(1.0, -23)) {
+			std::cerr << "FAIL: 1 + 2^-24 + 2^-60 to cfloat<32,8> gives " << got << '\n';
+			++nrOfFailedTestCases;
+		}
+		// an integral result reads every bit, not a 53-bit double: 2^60 + 1
+		quire<P> w;
+		accumulator_clear(w);
+		accumulator_add_product(w, P(std::ldexp(1.0, 30)), P(std::ldexp(1.0, 30)));
+		accumulator_add_product(w, P(1), P(1));
+		const std::int64_t n = accumulator_value(w, std::type_identity<std::int64_t>{});
+		if (n != (std::int64_t(1) << 60) + 1) {
+			std::cerr << "FAIL: 2^60 + 1 to int64 gives " << n << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
+	{
+		// fixpnt<8,8> holds [-1/2, 1/2): 1 saturates, and v * 1 was not v
+		using F = fixpnt<8, 8, Modulo, uint8_t>;
+		for (double v : { 0.25, -0.5, 0.49609375, -0.00390625 }) {
+			quire<F> q;
+			accumulator_assign(q, F(v));
+			if (accumulator_value(q, std::type_identity<double>{}) != v) {
+				std::cerr << "FAIL: accumulator_assign(fixpnt<8,8>(" << v << ")) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+				++nrOfFailedTestCases;
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // quire<float> and quire<double>: the products are exact, subnormals
 // included, and the round-out reads the whole quire.
 template<typename Real>
@@ -296,6 +342,7 @@ try {
 	using client::VerifyAccumulatorProtocol;
 	nrOfFailedTestCases += ReportTestResult(client::VerifyProtocolConstraints(), "quire", "protocol constraints");
 	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOut(), "quire<cfloat<32,8>>", "round-out to float/double");
+	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOnce(), "quire", "round-out once, exact assign");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<16, 1>>(4096.0, true, "posit<16,1>"), "quire<posit<16,1>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<32, 2>>(1048576.0 * 1024.0 * 1024.0, true, "posit<32,2>"), "quire<posit<32,2>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<bposit<16, 6, 5, std::uint16_t>>(4096.0, true, "bposit<16,6,5>"), "quire<bposit<16,6,5>>", "accumulator protocol");
