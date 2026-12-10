@@ -818,6 +818,14 @@ int VerifyBridgeEdges(bool reportTestCases) {
 		const F64 f64(SpecificValue::maxpos);
 		if (c47 == f64 || !(c47 > f64) || !(f64 < c47)) fail("cfloat<16,12>(2^47) does not order above fixpnt<64,16> maxpos");
 		if (!(-c47 < -f64) || -c47 == -f64) fail("cfloat<16,12>(-2^47) does not order below -fixpnt<64,16> maxpos");
+		// a fixpnt's lowest() is -2^47 itself
+		if (!(-c47 == F64(SpecificValue::maxneg))) fail("cfloat<16,12>(-2^47) does not equal fixpnt<64,16> maxneg");
+		// lns<8,0> holds 2^63 itself, with max_exponent 63
+		using L = lns<8, 0, uint8_t>;
+		const L lmax(SpecificValue::maxpos);
+		const C12 c63(std::ldexp(1.0, 63));
+		if (!(c63 == lmax) || c63 > lmax || c63 < lmax) fail("cfloat<16,12>(2^63) does not equal lns<8,0> maxpos (2^63)");
+		if (!(C12(std::ldexp(1.0, 64)) > lmax)) fail("cfloat<16,12>(2^64) does not order above lns<8,0> maxpos");
 		const F64 f46(std::ldexp(1.0, 46));
 		if (!(C12(std::ldexp(1.0, 46)) == f46)) fail("cfloat<16,12>(2^46) does not equal fixpnt<64,16>(2^46)");
 	}
@@ -903,6 +911,7 @@ int VerifyIntegerRealComparison(bool reportTestCases) {
 	// and as a constant expression
 	static_assert(!((integer<128>(1) << 63) == (9223372036854775808.0L + 0.5L)), "integer<128>(2^63) == 2^63 + 0.5L");
 	static_assert((integer<128>(1) << 63) < (9223372036854775808.0L + 0.5L), "integer<128>(2^63) < 2^63 + 0.5L");
+	static_assert(integer<16385>(0) < std::numeric_limits<long double>::max(), "integer<16385>(0) < LDBL_MAX");
 #endif
 #if LONG_DOUBLE_SUPPORT
 	// a long double wider than 64 bits holds a fraction past 2^63 (binary128, double-double)

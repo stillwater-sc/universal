@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <concepts>
 #include <compare>
+#include <cmath>
 #include <limits>
 #include <universal/traits/cross_type_traits.hpp>
 #include <universal/number/convert/universal_convert.hpp>
@@ -103,15 +104,33 @@ namespace detail {
 		const double inf = std::numeric_limits<double>::infinity();
 		if (dx != dy && dx > -inf && dx < inf && dy > -inf && dy < inf) return dx <=> dy;
 		const Y xy = universal_cast<Y>(x);
-		// x converted back onto the end of Y's range may be a saturation, not x. Every finite Y lies
-		// below 2^max_exponent in magnitude (a two's complement lowest() may reach it), so an x whose
-		// leading bit is at or past it lies past Y's end. fixpnt<64,16> maxpos is 2^47 - 2^-16, and
-		// cfloat<16,12>(2^47) rounds from it and saturates back to it, with one double (CodeRabbit on #2208)
+		// x converted back onto the end of Y's range may be a saturation, not x. Every finite Y lies at
+		// or below 2^max_exponent in magnitude, so an x whose leading bit is past it lies past Y's end;
+		// at it, x does too when Y's end lies below 2^max_exponent: fixpnt<64,16> maxpos is 2^47 - 2^-16,
+		// and cfloat<16,12>(2^47) rounds from it and saturates back to it, with one double. lns<8,0>
+		// holds 2^63 itself, with max_exponent 63; a Y of at most 53 digits says so exactly in double,
+		// and a wider one (fixpnt, integer, posit) ends below 2^max_exponent (CodeRabbit on #2208)
 		if constexpr (std::numeric_limits<Y>::is_specialized && requires { x.scale(); }) {
-			const Y top = std::numeric_limits<Y>::max(), bottom = std::numeric_limits<Y>::lowest();
 			constexpr int me = std::numeric_limits<Y>::max_exponent;
-			if (xy == top && !x.sign() && x.scale() >= me) return std::partial_ordering::greater;
-			if (xy == bottom && x.sign() && x.scale() > me) return std::partial_ordering::less;
+			const Y top = std::numeric_limits<Y>::max(), bottom = std::numeric_limits<Y>::lowest();
+			// whether the end is 2^me itself: exactly in double for a Y of at most 53 digits; a wider Y
+			// reaches it only with a two's complement lowest(), a power of two, which double holds
+			auto endIsPow2 = [](const Y& end, bool isBottom) {
+				if constexpr (me < 1024) {
+					const double d = std::fabs(static_cast<double>(end));
+					if (d != std::ldexp(1.0, me)) return false;
+					return std::numeric_limits<Y>::digits <= 53 || isBottom;
+				}
+				else return false;
+			};
+			auto pastEnd = [&](const Y& end, bool isBottom) {
+				const int sx = x.scale();
+				if (sx > me) return true;
+				if (sx < me) return false;
+				return !endIsPow2(end, isBottom) || std::fabs(dx) > std::ldexp(1.0, me);
+			};
+			if (xy == top && !x.sign() && pastEnd(top, false)) return std::partial_ordering::greater;
+			if (xy == bottom && x.sign() && pastEnd(bottom, true)) return std::partial_ordering::less;
 		}
 		if (xy < y) return std::partial_ordering::less;
 		if (y < xy) return std::partial_ordering::greater;

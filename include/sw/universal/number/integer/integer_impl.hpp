@@ -2220,7 +2220,7 @@ constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs
 		// expression, which integer's operator long double is not (CodeRabbit on #2208)
 		Real r = (v < Real(0)) ? -v : v;
 		Real p(1);
-		while (p * Real(2) <= r) p *= Real(2);
+		while (p <= r / Real(2)) p *= Real(2);   // r / 2, not p * 2: that overflows near max() (CodeRabbit on #2208)
 		for (; p >= Real(1); p /= Real(2)) { if (r >= p) r -= p; }
 		whole = v - ((v < Real(0)) ? -r : r);
 	}
