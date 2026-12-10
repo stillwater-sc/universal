@@ -942,6 +942,32 @@ int VerifyMixedExactness(bool reportTestCases) {
 		C14 d;
 		universal_assign(d, big);
 		if (c.isinf() || c.scale() != 1500 || !(c == d)) fail("cfloat<32,12>(2^1500) -> cfloat<14,12> is not 2^1500");
+		// from a posit, rounded to nearest even at the one fraction bit
+		using P = posit<32, 6>;
+		const P pmax(SpecificValue::maxpos);   // 2^1920
+		const C14 cm = universal_cast<C14>(pmax);
+		C14 dm;
+		universal_assign(dm, pmax);
+		if (cm.isinf() || cm.scale() != 1920 || !(cm == dm)) fail("posit<32,6> maxpos -> cfloat<14,12> is not 2^1920");
+		const P p100(std::ldexp(1.0, 100));
+		const P p1000 = p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100;   // 2^1000
+		auto one_bit = [&](double m) { return universal_cast<C14>(P(m) * p1000 * p100); };   // m * 2^1100
+		const C14 c1100 = one_bit(1.0), c1101 = one_bit(2.0), c1100h = one_bit(1.5);
+		if (c1100.scale() != 1100 || c1101.scale() != 1101 || c1100h.scale() != 1100 || c1100 == c1100h) fail("posit -> cfloat<14,12> one-bit fixtures");
+		if (!(one_bit(1.75) == c1101)) fail("posit 1.75 * 2^1100 -> cfloat<14,12> does not round up to 2^1101");
+		if (!(one_bit(1.25) == c1100)) fail("posit 1.25 * 2^1100 -> cfloat<14,12> does not tie to even 2^1100");
+		if (!(one_bit(1.375) == c1100h)) fail("posit 1.375 * 2^1100 -> cfloat<14,12> does not round to 1.5 * 2^1100");
+		if (!(one_bit(1.125) == c1100)) fail("posit 1.125 * 2^1100 -> cfloat<14,12> does not round to 2^1100");
+	}
+	// a quotient near double's top is not split: 1.1875 * 2^1010 ties to 1.25 * 2^1010 in cfloat<16,12>
+	{
+		using W = cfloat<60, 11, uint32_t, true, false, false>;   // 48 fraction bits, double's range
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		const W a(1.1875 * std::ldexp(1.0, 990));
+		const C12 b(std::ldexp(1.0, -20));
+		const C12 p10(std::ldexp(1.0, 10)), p1000(std::ldexp(1.0, 1000));
+		const C12 expected = C12(1.25) * p1000 * p10;
+		if (!(a / b == expected)) fail("cfloat<60,11>(1.1875 * 2^990) / cfloat<16,12>(2^-20) is not 1.25 * 2^1010");
 	}
 	// a NaturalNumber's NaNN is unordered against a floating-point value
 	{

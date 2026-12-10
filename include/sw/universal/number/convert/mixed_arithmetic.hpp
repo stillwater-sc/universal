@@ -119,7 +119,9 @@ namespace detail {
 		constexpr double inf = std::numeric_limits<double>::infinity();
 		auto finite = [](double x) { return x > -inf && x < inf; };
 		auto mag = [](double x) { return x < 0.0 ? -x : x; };
-		if (!finite(da) || !finite(db) || da != da || db != db) {   // special operands: as double gives them
+		// a NaN takes the type's own operator, which signals a signaling NaN (CodeRabbit on #2208)
+		if (da != da || db != db) return false;
+		if (!finite(da) || !finite(db)) {   // infinite operands: as double gives them
 			switch (op) {
 			case '+': r = da + db; break;
 			case '-': r = da - db; break;
@@ -149,6 +151,7 @@ namespace detail {
 		default: {
 			r = da / db;
 			if (r != 0.0 && mag(r) < lo) return false;
+			if (mag(r) > hi) return false;   // the split of r would overflow (CodeRabbit on #2208)
 			const double pe = two_product_error(r, db, r * db);
 			const double rem = (da - r * db) - pe;   // da - r * db, exactly
 			err = (db < 0.0) ? -rem : rem;            // the sign of da / db - r

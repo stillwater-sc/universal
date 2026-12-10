@@ -164,6 +164,18 @@ int VerifyRoundOut() {
 	constexpr std::type_identity<float>  to_float{};
 	const Scalar one(1), three(3);
 
+	// to bool: nonzero below double's range, where the double rounds to 0 (CodeRabbit on #2208)
+	{
+		quire<double> qd;
+		accumulator_clear(qd);
+		const double dmin = std::numeric_limits<double>::denorm_min();
+		accumulator_add_product(qd, dmin, dmin);
+		if (!accumulator_value(qd, std::type_identity<bool>{})) {
+			std::cerr << "FAIL: quire<double> holding denorm_min^2 converts to false\n";
+			++nrOfFailedTestCases;
+		}
+	}
+
 	// 1 + 3*2^-54: nearest double is 1 + 2^-52; truncation gives 1
 	Quire q = sum({ {one, one}, {three * p2(-27), p2(-27)} });
 	check("1 + 3*2^-54 to double", accumulator_value(q, to_double), 1.0 + std::ldexp(1.0, -52));

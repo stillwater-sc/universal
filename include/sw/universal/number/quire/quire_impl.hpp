@@ -562,7 +562,12 @@ public:
 				return TargetType(_sign ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity());
 			}
 		}
-		if (iszero()) return TargetType(0);
+		if (iszero()) {
+			// zero keeps the quire's sign, as quire_round_to gives it, and is built from a floating-point
+			// zero, so a narrow Result needs only its constructor from double (CodeRabbit on #2208)
+			if constexpr (std::is_integral_v<TargetType>) return TargetType(0);
+			else return TargetType(_sign ? -0.0 : 0.0);
+		}
 		const int s = scale();
 		if constexpr (std::is_floating_point_v<TargetType>) {
 			return round_to_native<TargetType>(s, false);

@@ -394,20 +394,11 @@ struct is_blocktriple_bridge_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExp
 // hidden bit, the source's bits below those folded into the lowest as a sticky bit. Handing over the
 // source's REP blocktriple rounded at the source's width, and cfloat then masked the extra bits:
 // posit<32,6>(1.5) -> cfloat<32,12> was 1 (CodeRabbit on #2208). 2 * fbits >= fbits + 2 keeps the
-// round and sticky bits apart, which needs a target with at least 2 fraction bits.
-// a cfloat target with one fraction bit has no room for the bridge's round and sticky bits; from
-// another cfloat its converting constructor carries the value past double's range instead, where
-// the double fallback overflowed cfloat<32,12>(2^1500) -> cfloat<14,12> (CodeRabbit on #2208)
-template<typename T> struct is_cfloat_type : std::false_type {};
-template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
-struct is_cfloat_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
-template<typename Target, typename Source>
-inline constexpr bool cfloat_constructible_v = is_cfloat_type<Target>::value && is_cfloat_type<Source>::value &&
-	std::is_constructible_v<Target, const Source&>;
-
+// round and sticky bits apart, which needs a target with at least 2 fraction bits; a target with one
+// is rounded here, to nearest even, and handed over exact (posit<32,6> maxpos -> cfloat<14,12>).
 template<typename Target, typename Source>
 concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
-	requires { requires Target::fbits >= 2u; } &&
+	requires { requires Target::fbits >= 1u; } &&
 	requires(const Source& s, Target& t,
 	         blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType>& r,
 	         const blocktriple<Target::fbits, BlockTripleOperator::MUL, typename Target::BlockType>& m) {
@@ -435,10 +426,33 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 	m.setsign(r.sign());
 	m.setscale(r.scale());
 	m.setradix();
-	for (int j = SF; j >= 0; --j) {
-		if (!r.test(static_cast<unsigned>(j))) continue;
-		const int d = 2 * TF - (SF - j);
-		m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));   // below the window: the sticky bit
+	if constexpr (TF >= 2) {
+		for (int j = SF; j >= 0; --j) {
+			if (!r.test(static_cast<unsigned>(j))) continue;
+			const int d = 2 * TF - (SF - j);
+			m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));   // below the window: the sticky bit
+		}
+	}
+	else {
+		// one fraction bit: no room for both round and sticky bits, so round to nearest even here and
+		// hand over the exact result. In the target's subnormal range that would round twice: the
+		// plain path takes it.
+		if constexpr (std::numeric_limits<Target>::is_specialized) {
+			if (r.scale() < std::numeric_limits<Target>::min_exponent - 1) return false;
+		}
+		const bool f = (SF >= 1) && r.test(static_cast<unsigned>(SF - 1));
+		const bool guard = (SF >= 2) && r.test(static_cast<unsigned>(SF - 2));
+		bool sticky = false;
+		for (int j = SF - 3; j >= 0; --j) sticky = sticky || r.test(static_cast<unsigned>(j));
+		int scale = r.scale();
+		bool frac = f;
+		if (guard && (sticky || f)) {
+			if (f) { frac = false; ++scale; }   // 1.1 + ulp carries into 10.0
+			else frac = true;
+		}
+		m.setscale(scale);
+		m.setbit(static_cast<unsigned>(2 * TF));   // hidden bit
+		if (frac) m.setbit(static_cast<unsigned>(2 * TF - 1));
 	}
 	convert(m, out);
 	return true;
@@ -533,9 +547,6 @@ constexpr Target universal_cast(const Source& src) noexcept {
 		Target t{};
 		if (detail::cast_via_blocktriple<Target>(src, t)) return t;
 	}
-	else if constexpr (!detail::fits_double_range_v<Source> && detail::cfloat_constructible_v<Target, Source>) {
-		return Target(src);
-	}
 	if constexpr (maxPrec <= 52u || !LONG_DOUBLE_SUPPORT) {
 		// Both types fit within double's 52-bit significand -- exact. Without long double
 		// support the types have no long double conversion to go through.
@@ -587,10 +598,6 @@ constexpr Target& universal_assign(Target& tgt, const Source& src) noexcept {
 			tgt = t;
 			return tgt;
 		}
-	}
-	else if constexpr (!detail::fits_double_range_v<Source> && detail::cfloat_constructible_v<Target, Source>) {
-		tgt = Target(src);
-		return tgt;
 	}
 	if constexpr (maxPrec <= 52u || !LONG_DOUBLE_SUPPORT) {
 		tgt = static_cast<double>(src);
