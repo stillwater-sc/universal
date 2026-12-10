@@ -2187,11 +2187,14 @@ template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typen
 constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs, Real v) noexcept {
 	if (v != v) return 2;
 	constexpr bool isSigned = (NumberType == IntegerNumberType::IntegerNumber);
-	// the first integer past the largest value: 2^(nbits-1) signed, 2^nbits - 1 for a WholeNumber
-	// (all ones is its NaN), 2^nbits for a NaturalNumber; in Real, where it may round or be infinite
+	// the first integer past the largest stored value: 2^(nbits-1) signed, 2^nbits for an unsigned
+	// kind (a WholeNumber stores all ones from an unsigned value, though a cast from a floating-point
+	// value reserves it); in Real, where it may round, or be infinite for a wide integer
 	Real top(1);
 	for (unsigned i = 0; i < (isSigned ? nbits - 1u : nbits); ++i) top *= Real(2);
-	if constexpr (NumberType == IntegerNumberType::WholeNumber) top -= Real(1);
+	// an infinity is past every value even when top is infinite too: -inf < -inf is false
+	if (v == std::numeric_limits<Real>::infinity()) return -1;
+	if (v == -std::numeric_limits<Real>::infinity()) return 1;
 	if (v >= top) return -1;
 	if constexpr (isSigned) { if (v < -top) return 1; }
 	else { if (v < Real(0)) return 1; }

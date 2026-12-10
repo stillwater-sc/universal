@@ -777,10 +777,16 @@ int VerifyIntegerRealComparison(bool reportTestCases) {
 	const double nan = std::numeric_limits<double>::quiet_NaN();
 	if (i100 == nan || i100 < nan || i100 > nan || i100 <= nan || i100 >= nan || !(i100 != nan)) fail("integer<8>(100) against NaN is ordered");
 	if (nan <= i100 || nan >= i100) fail("NaN against integer<8>(100) is ordered");
-	// unsigned kinds: a WholeNumber's range is [0, 2^nbits - 2]
+	// unsigned kinds: a WholeNumber stores all ones from an unsigned value
 	using W = integer<8, uint8_t, IntegerNumberType::WholeNumber>;
-	const W w254(254);
+	const W w254(254), w255(255u);
 	if (!(w254 == 254.0) || !(w254 < 254.5) || !(w254 < 255.0) || !(w254 > -0.5)) fail("WholeNumber<8>(254) against 254, 254.5, 255, -0.5");
+	if (!(w255 == 255.0) || w255 < 255.0 || !(w255 < 255.5) || !(w255 < 256.0)) fail("WholeNumber<8>(255) against 255, 255.5, 256");
+	// infinities, where the range bound itself overflows to infinity (2^2047 > DBL_MAX)
+	const double inf = std::numeric_limits<double>::infinity();
+	const integer<2048> zero2048(0);
+	if (!(zero2048 > -inf) || zero2048 < -inf || !(zero2048 < inf) || zero2048 > inf) fail("integer<2048>(0) against +-inf");
+	if (!(i127 < inf) || !(i127 > -inf)) fail("integer<8>(127) against +-inf");
 	// a wide integer against a double past 2^63
 	const integer<128> wide = integer<128>(1) << 100;
 	if (!(wide == std::ldexp(1.0, 100)) || !(wide < std::ldexp(1.0, 101)) || !(wide > std::ldexp(1.0, 99))) fail("integer<128>(2^100) against 2^100, 2^101, 2^99");
