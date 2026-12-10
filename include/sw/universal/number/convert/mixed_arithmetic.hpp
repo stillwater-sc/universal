@@ -83,15 +83,17 @@ namespace detail {
 		else return false;
 	}
 
-	// two types of at most 50 fraction bits: double holds every value of either inside its range, so a
+	// operands of at most 52 fraction bits and a result of at most 50: double holds every value of either
+	// operand inside its range, so a
 	// pair of such values computes in double, as before #2202, where the promoted type would round the
 	// narrower-range operand first: cfloat<16,12>(1) - cfloat<16,5>(1.0625) gave 0, as cfloat<16,12>
 	// has 3 fraction bits (CodeRabbit on #2208). An inexact double result is rounded to odd from its
 	// exact error, so the result type's rounding of it is the single correct one (that needs 2 bits
-	// more than the result type: 50 + 2 <= 52). A value past double's range, a result that overflows
+	// more than the result type: 50 + 2 <= 52; the operands only need to be doubles). A value past double's range, a result that overflows
 	// or underflows it, or a zero divisor (the type's own division signals it) takes the promoted type.
-	template<typename T1, typename T2>
-	inline constexpr bool narrow_values_v = precision_bits_v<T1> <= 50u && precision_bits_v<T2> <= 50u;
+	template<typename T1, typename T2, typename R>
+	inline constexpr bool narrow_values_v =
+		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u && precision_bits_v<R> <= 50u;
 
 	// whether v is exactly the double d; an infinity only from an infinite v: a saturating cfloat's maxpos
 	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
@@ -134,6 +136,8 @@ namespace detail {
 		// the Dekker split overflows near double's top, and its error terms underflow near its bottom
 		constexpr double hi = 0x1p995, lo = 0x1p-969;
 		if ((op == '*' || op == '/') && (mag(da) > hi || mag(db) > hi)) return false;
+		// a subnormal or tiny operand underflows the residual terms, which then read as exact
+		if ((op == '*' || op == '/') && ((da != 0.0 && mag(da) < lo) || (db != 0.0 && mag(db) < lo))) return false;
 		double err = 0.0;
 		switch (op) {
 		case '+': case '-': {
@@ -309,7 +313,7 @@ constexpr promote_t<T1, T2> operator+(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
 	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) + static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
 			double r{};
 			if (detail::op_in_double<'+'>(lhs, rhs, r)) return Result(r);
 		}
@@ -324,7 +328,7 @@ constexpr promote_t<T1, T2> operator-(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
 	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) - static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
 			double r{};
 			if (detail::op_in_double<'-'>(lhs, rhs, r)) return Result(r);
 		}
@@ -339,7 +343,7 @@ constexpr promote_t<T1, T2> operator*(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
 	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) * static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
 			double r{};
 			if (detail::op_in_double<'*'>(lhs, rhs, r)) return Result(r);
 		}
@@ -354,7 +358,7 @@ constexpr promote_t<T1, T2> operator/(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
 	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) / static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
 			double r{};
 			if (detail::op_in_double<'/'>(lhs, rhs, r)) return Result(r);
 		}
@@ -423,7 +427,7 @@ template<typename T1, typename T2>
 constexpr T1& operator+=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs += T1(static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
 			double r{};
 			if (detail::op_in_double<'+'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
 		}
@@ -438,7 +442,7 @@ template<typename T1, typename T2>
 constexpr T1& operator-=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs -= T1(static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
 			double r{};
 			if (detail::op_in_double<'-'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
 		}
@@ -453,7 +457,7 @@ template<typename T1, typename T2>
 constexpr T1& operator*=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs *= T1(static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
 			double r{};
 			if (detail::op_in_double<'*'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
 		}
@@ -468,7 +472,7 @@ template<typename T1, typename T2>
 constexpr T1& operator/=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs /= T1(static_cast<double>(rhs));
 	else {
-		if constexpr (detail::narrow_values_v<T1, T2>) {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
 			double r{};
 			if (detail::op_in_double<'/'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
 		}

@@ -958,6 +958,30 @@ int VerifyMixedExactness(bool reportTestCases) {
 		if (!(one_bit(1.25) == c1100)) fail("posit 1.25 * 2^1100 -> cfloat<14,12> does not tie to even 2^1100");
 		if (!(one_bit(1.375) == c1100h)) fail("posit 1.375 * 2^1100 -> cfloat<14,12> does not round to 1.5 * 2^1100");
 		if (!(one_bit(1.125) == c1100)) fail("posit 1.125 * 2^1100 -> cfloat<14,12> does not round to 2^1100");
+		// the subnormal range of cfloat<14,12>: emin = -2046, its one subnormal 2^-2047
+		const C32 m500(std::ldexp(1.0, -500)), m47(std::ldexp(1.0, -47));
+		const C32 tiny = m500 * m500 * m500 * m500 * m47;   // 2^-2047
+		const C14 sub = universal_cast<C14>(tiny);
+		if (sub.iszero() || sub.scale() != -2047) fail("cfloat<32,12>(2^-2047) -> cfloat<14,12> is not its subnormal 2^-2047");
+		const C14 up = universal_cast<C14>(tiny * C32(1.5));   // a tie at the odd subnormal: up to 2^-2046
+		if (up.scale() != -2046) fail("cfloat<32,12>(1.5 * 2^-2047) -> cfloat<14,12> does not round to 2^-2046");
+		const C14 down = universal_cast<C14>(tiny * C32(0.5));   // a tie between 0 and the subnormal: 0
+		if (!down.iszero()) fail("cfloat<32,12>(2^-2048) -> cfloat<14,12> does not round to 0");
+		const C14 above = universal_cast<C14>(tiny * C32(0.75));
+		if (!(above == sub)) fail("cfloat<32,12>(0.75 * 2^-2047) -> cfloat<14,12> does not round to 2^-2047");
+	}
+	// a posit target with one fraction bit keeps the plain path: cfloat<32,12>(6.125) -> posit<5,1> is 8
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		using P5 = posit<5, 1>;
+		if (!(universal_cast<P5>(C32(6.125)) == P5(8.0))) fail("cfloat<32,12>(6.125) -> posit<5,1> is not 8");
+		if (!(universal_cast<P5>(C32(6.0)) == P5(4.0))) fail("cfloat<32,12>(6) -> posit<5,1> does not tie to 4");
+	}
+	// a 52-bit operand with a narrow result computes in double: cfloat<16,12>(1) - cfloat<64,11>(1.0625)
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using D = cfloat<64, 11, uint32_t, true, false, false>;
+		if (!(double(C12(1.0) - D(1.0625)) == -0.0625)) fail("cfloat<16,12>(1) - cfloat<64,11>(1.0625) is not -0.0625");
 	}
 	// a quotient near double's top is not split: 1.1875 * 2^1010 ties to 1.25 * 2^1010 in cfloat<16,12>
 	{

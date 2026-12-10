@@ -396,6 +396,10 @@ struct is_blocktriple_bridge_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExp
 // posit<32,6>(1.5) -> cfloat<32,12> was 1 (CodeRabbit on #2208). 2 * fbits >= fbits + 2 keeps the
 // round and sticky bits apart, which needs a target with at least 2 fraction bits; a target with one
 // is rounded here, to nearest even, and handed over exact (posit<32,6> maxpos -> cfloat<14,12>).
+template<typename T> struct is_cfloat_type : std::false_type {};
+template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
+struct is_cfloat_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
+
 template<typename Target, typename Source>
 concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
 	requires { requires Target::fbits >= 1u; } &&
@@ -434,25 +438,47 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 		}
 	}
 	else {
-		// one fraction bit: no room for both round and sticky bits, so round to nearest even here and
-		// hand over the exact result. In the target's subnormal range that would round twice: the
-		// plain path takes it.
-		if constexpr (std::numeric_limits<Target>::is_specialized) {
-			if (r.scale() < std::numeric_limits<Target>::min_exponent - 1) return false;
+		// one fraction bit: no room for both round and sticky bits, so a cfloat target is rounded to
+		// nearest even here and handed the exact result. A posit is not: its precision tapers, and a
+		// value rounded to one fraction bit can become a tie at a coarser regime (CodeRabbit on #2208).
+		if constexpr (!is_cfloat_type<Target>::value) {
+			return false;
 		}
-		const bool f = (SF >= 1) && r.test(static_cast<unsigned>(SF - 1));
-		const bool guard = (SF >= 2) && r.test(static_cast<unsigned>(SF - 2));
-		bool sticky = false;
-		for (int j = SF - 3; j >= 0; --j) sticky = sticky || r.test(static_cast<unsigned>(j));
-		int scale = r.scale();
-		bool frac = f;
-		if (guard && (sticky || f)) {
-			if (f) { frac = false; ++scale; }   // 1.1 + ulp carries into 10.0
-			else frac = true;
+		else {
+			const bool f = (SF >= 1) && r.test(static_cast<unsigned>(SF - 1));
+			const bool guard = (SF >= 2) && r.test(static_cast<unsigned>(SF - 2));
+			bool sticky = false;
+			for (int j = SF - 3; j >= 0; --j) sticky = sticky || r.test(static_cast<unsigned>(j));
+			constexpr int emin = std::numeric_limits<Target>::min_exponent - 1;   // smallest normal scale
+			int scale = r.scale();
+			bool frac = false;
+			if (scale >= emin) {
+				frac = f;
+				if (guard && (sticky || f)) {
+					if (f) { frac = false; ++scale; }   // 1.1 + ulp carries into 10.0
+					else frac = true;
+				}
+			}
+			else if (!Target::hasSubnormals) {
+				return false;   // below the normal range of a cfloat without subnormals: its own rule
+			}
+			else if (scale == emin - 1) {
+				// between the one subnormal, 2^(emin-1), and 2^emin: f is the rounding bit and the
+				// subnormal is odd, so a set f rounds up, a tie included
+				if (f) scale = emin;
+			}
+			else if (scale == emin - 2) {
+				// between 0 and 2^(emin-1): the hidden bit is the rounding bit and 0 is even
+				if (!(f || guard || sticky)) return false;   // a tie: zero, which the plain path signs
+				scale = emin - 1;
+			}
+			else {
+				return false;   // below half the subnormal: zero
+			}
+			m.setscale(scale);
+			m.setbit(static_cast<unsigned>(2 * TF));   // hidden bit
+			if (frac) m.setbit(static_cast<unsigned>(2 * TF - 1));
 		}
-		m.setscale(scale);
-		m.setbit(static_cast<unsigned>(2 * TF));   // hidden bit
-		if (frac) m.setbit(static_cast<unsigned>(2 * TF - 1));
 	}
 	convert(m, out);
 	return true;
