@@ -2233,7 +2233,14 @@ constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // integer - literal binary logic operators
 // equal: precondition is that the byte-storage is properly nulled in all arithmetic paths
+// an operand the literal comparisons accept: a native floating-point value, or anything an integer is
+// built from. Another number system (cfloat, fixpnt, posit) is left to the exact mixed-type comparisons
+// of mixed_arithmetic.hpp; unconstrained, these templates took it and failed to compile (CodeRabbit on #2208)
+template<typename IntType, unsigned nbits, typename BlockType>
+concept integer_comparable_literal = std::is_floating_point_v<IntType> ||
+	std::is_constructible_v<integer<nbits, BlockType, IntegerNumberType::IntegerNumber>, IntType>;
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator==(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == 0;
 	else {
@@ -2242,10 +2249,12 @@ constexpr inline bool operator==(const integer<nbits, BlockType, NumberType>& lh
 	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator!=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	return !operator==(lhs, rhs);
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator< (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == -1;
 	else {
@@ -2255,6 +2264,7 @@ constexpr inline bool operator< (const integer<nbits, BlockType, NumberType>& lh
 	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator> (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == 1;
 	else {
@@ -2264,10 +2274,12 @@ constexpr inline bool operator> (const integer<nbits, BlockType, NumberType>& lh
 	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator<=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	return operator< (lhs, rhs) || operator==(lhs, rhs);
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator>=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	return operator> (lhs, rhs) || operator==(lhs, rhs);   // not !(lhs < rhs): a NaN is unordered
 }
@@ -2277,26 +2289,32 @@ constexpr inline bool operator>=(const integer<nbits, BlockType, NumberType>& lh
 // precondition is that the byte-storage is properly nulled in all arithmetic paths
 
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator==(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator==(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator!=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return !operator==(lhs, rhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator< (IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator>(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator> (IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator< (rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator<=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator>=(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator>=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator<=(rhs, lhs);   // not !(lhs < rhs): a NaN is unordered
 }

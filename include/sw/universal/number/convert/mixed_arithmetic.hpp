@@ -59,13 +59,20 @@ namespace detail {
 		else return false;
 	}
 
-	// every value of T1 and of T2 is a double, or one of them is an exact type: the operators compute
-	// in double, as they did before #2202
+	// every value of T1 and of T2 is a double: comparisons are exact in double
+	template<typename T1, typename T2>
+	inline constexpr bool exact_in_double_v =
+		fits_double_range_v<T1> && fits_double_range_v<T2> &&
+		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
+
+	// the arithmetic operators compute in double when every value of both is a double, or when one is
+	// an exact type and both lie inside double's range: an exact promoted type would truncate the
+	// other's fraction first. Past double's range the promoted type keeps the value: in double,
+	// integer<64>(1) + cfloat<32,12>(2^1500) overflowed to inf (CodeRabbit on #2208)
 	template<typename T1, typename T2>
 	inline constexpr bool computes_in_double_v =
-		(fits_double_range_v<T1> && fits_double_range_v<T2> &&
-		 precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u) ||
-		is_exact_type<T1>() || is_exact_type<T2>();
+		exact_in_double_v<T1, T2> ||
+		((is_exact_type<T1>() || is_exact_type<T2>()) && fits_double_range_v<T1> && fits_double_range_v<T2>);
 
 	// an infinity of T, told apart from a finite value past double's range, which also reads as inf
 	template<typename T>
@@ -184,7 +191,9 @@ namespace detail {
 	// posit<32,6>(2^1600) were both inf and compared equal (#2202).
 	template<typename T1, typename T2>
 	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {
-		if constexpr (computes_in_double_v<T1, T2>) {
+		// double only where it holds both exactly: integer<64>(2^53 + 1) == cfloat<32,8>(2^53) read as
+		// equal through double (CodeRabbit on #2208); the promoted compare tells them apart
+		if constexpr (exact_in_double_v<T1, T2>) {
 			return static_cast<double>(lhs) <=> static_cast<double>(rhs);
 		}
 		else if constexpr (bridge_comparable<T1, T2>) {

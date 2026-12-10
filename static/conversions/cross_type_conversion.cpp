@@ -872,6 +872,22 @@ int VerifyMixedExactness(bool reportTestCases) {
 	const fixpnt<32, 16> half(0.5);
 	if (!(double(two * half) == 1.0)) fail("integer<64>(2) * fixpnt<32,16>(0.5) is not 1");
 	if (!(double(four / half) == 8.0)) fail("integer<64>(4) / fixpnt<32,16>(0.5) is not 8");
+	if (!(two > half) || !(half < two) || two == half) fail("integer<64>(2) against fixpnt<32,16>(0.5)");
+	if (!(integer<64>(1) > half) || !(integer<64>(0) < half)) fail("integer<64>(1), (0) against fixpnt<32,16>(0.5)");
+	// an exact type keeps double only inside double's range, and compares exactly past 53 bits
+	{
+		using C12 = cfloat<32, 12, uint32_t, true, false, false>;
+		const C12 big(std::ldexp(1.0, 1500));
+		const integer<64> one(1);
+		if (!(one + big == big) || !(big + one == big)) fail("integer<64>(1) + cfloat<32,12>(2^1500) is not 2^1500");
+		if (!(one < big) || !(big > one) || one == big) fail("integer<64>(1) against cfloat<32,12>(2^1500)");
+		using C8 = cfloat<32, 8, uint32_t, true, false, false>;
+		integer<64> p53 = (integer<64>(1) << 53);
+		const integer<64> p53plus1 = p53 + integer<64>(1);
+		const C8 c53(std::ldexp(1.0, 53));
+		if (p53plus1 == c53 || !(p53plus1 > c53) || !(c53 < p53plus1)) fail("integer<64>(2^53 + 1) against cfloat<32,8>(2^53)");
+		if (!(p53 == c53) || p53 < c53 || p53 > c53) fail("integer<64>(2^53) does not equal cfloat<32,8>(2^53)");
+	}
 	return fails;
 }
 
