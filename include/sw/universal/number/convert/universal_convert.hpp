@@ -399,7 +399,7 @@ template<typename Target, typename Source>
 concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
 	requires { requires Target::fbits >= 2u; } &&
 	requires(const Source& s, Target& t,
-	         blocktriple<Source::fbits, BlockTripleOperator::REP, typename Target::BlockType>& r,
+	         blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType>& r,
 	         const blocktriple<Target::fbits, BlockTripleOperator::MUL, typename Target::BlockType>& m) {
 		s.normalize(r);
 		convert(m, t);
@@ -416,7 +416,9 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 	constexpr int SF = static_cast<int>(Source::fbits);
 	constexpr int TF = static_cast<int>(Target::fbits);
 	using TB = typename Target::BlockType;
-	blocktriple<Source::fbits, BlockTripleOperator::REP, TB> r;   // hidden bit at SF
+	// the source's own block type: cfloat's wide normalize copies blocks by index, and a narrower
+	// block type kept only the low bits of each (CodeRabbit on #2208)
+	blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType> r;   // hidden bit at SF
 	src.normalize(r);
 	blocktriple<Target::fbits, BlockTripleOperator::MUL, TB> m;   // hidden bit at the radix, 2 * TF
 	m.setnormal();

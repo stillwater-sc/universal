@@ -770,6 +770,55 @@ int VerifyBlocktripleBridgeRounding(bool reportTestCases) {
 	return fails;
 }
 
+// Second CodeRabbit round on #2208: a wide cfloat through the bridge, its subnormals, comparisons
+// without the bridge, and compound assignments that keep the left operand's precision
+int VerifyBridgeEdges(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	using W32 = cfloat<128, 15, uint32_t, true, false, false>;
+	using W8  = cfloat<128, 15, uint8_t, true, false, false>;
+	// 1.5 * 2^2000 into the same format with byte blocks: the normalize used the target's block type
+	W32 a(1.5);
+	W8 b(1.5);
+	for (int i = 0; i < 4; ++i) { a *= W32(std::ldexp(1.0, 500)); b *= W8(std::ldexp(1.0, 500)); }
+	if (!(universal_cast<W8>(a) == b)) fail("universal_cast<cfloat<128,15,uint8_t>>(1.5 * 2^2000) is not 1.5 * 2^2000");
+	W8 assigned;
+	universal_assign(assigned, a);
+	if (!(assigned == b)) fail("universal_assign(cfloat<128,15,uint8_t>, 1.5 * 2^2000) is not 1.5 * 2^2000");
+	// a wide subnormal: only fraction bit 111 set is 2^-16383; its normalize lowered the scale
+	W32 sub;
+	sub.clear();
+	sub.setbit(111);
+	if (!(universal_cast<W32>(sub) == sub)) fail("universal_cast<cfloat<128,15>> of the subnormal 2^-16383 is not itself");
+	if (!(universal_cast<W32>(universal_cast<W8>(sub)) == sub)) fail("cfloat<128,15> subnormal 2^-16383 through uint8_t blocks is not itself");
+	// a cfloat with one fraction bit has no bridge: the comparison must not go through double
+	using C1 = cfloat<14, 12, uint16_t, true, false, false>;
+	using P  = posit<32, 6>;
+	using C  = cfloat<32, 12, uint32_t, true, false, false>;
+	C1 c1600(1.0);
+	for (int i = 0; i < 1600 / 400; ++i) c1600 *= C1(std::ldexp(1.0, 400));
+	C c1500(1.0);
+	for (int i = 0; i < 1500 / 500; ++i) c1500 *= C(std::ldexp(1.0, 500));
+	const P p1500 = universal_cast<P>(c1500);
+	if (!(c1600 > p1500) || c1600 < p1500 || c1600 == p1500) fail("cfloat<14,12>(2^1600) does not order above posit<32,6>(2^1500)");
+	if (!(p1500 < c1600)) fail("posit<32,6>(2^1500) does not order below cfloat<14,12>(2^1600)");
+	// compound assignment keeps the left operand's precision: promote_t<dd, cfloat<32,12>> is the cfloat
+	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
+	dd y = x;
+	y += C(0.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) += cfloat<32,12>(0) lost the low limb");
+	y *= C(1.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) *= cfloat<32,12>(1) lost the low limb");
+	y /= C(1.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) /= cfloat<32,12>(1) lost the low limb");
+	y -= C(0.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) -= cfloat<32,12>(0) lost the low limb");
+	// an integer against a float is a constant expression, with a range bound past float's range
+	static_assert(integer<256>(1) == 1.0f, "integer<256>(1) == 1.0f is not a constant expression");
+	static_assert(integer<256>(1) < 1.5f, "integer<256>(1) < 1.5f is not a constant expression");
+	return fails;
+}
+
 // The mixed operators compute in the promoted type, and compare exactly (#2202)
 int VerifyMixedExactness(bool reportTestCases) {
 	int fails = 0;
@@ -1155,6 +1204,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRangeTies(reportTestCases), "dd -> cfloat<16,5>", "round once at overflow and subnormal ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyBeyondDoubleRange(reportTestCases), "posit<32,6>/cfloat<32,12>", "past double's range");
 	nrOfFailedTestCases += ReportTestResult(VerifyBlocktripleBridgeRounding(reportTestCases), "posit<32,6>/cfloat<32,12>", "bridge rounds at the target's width");
+	nrOfFailedTestCases += ReportTestResult(VerifyBridgeEdges(reportTestCases), "cfloat<128,15>/cfloat<14,12>/dd", "bridge edges, compound assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 

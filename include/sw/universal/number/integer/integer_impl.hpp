@@ -2187,17 +2187,21 @@ template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typen
 constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs, Real v) noexcept {
 	if (v != v) return 2;
 	constexpr bool isSigned = (NumberType == IntegerNumberType::IntegerNumber);
-	// the first integer past the largest stored value: 2^(nbits-1) signed, 2^nbits for an unsigned
-	// kind (a WholeNumber stores all ones from an unsigned value, though a cast from a floating-point
-	// value reserves it); in Real, where it may round, or be infinite for a wide integer
-	Real top(1);
-	for (unsigned i = 0; i < (isSigned ? nbits - 1u : nbits); ++i) top *= Real(2);
-	// an infinity is past every value even when top is infinite too: -inf < -inf is false
+	// an infinity is past every value; then the first integer past the largest stored value:
+	// 2^(nbits-1) signed, 2^nbits for an unsigned kind (a WholeNumber stores all ones from an unsigned
+	// value, though a cast from a floating-point value reserves it), in Real, where it may round
 	if (v == std::numeric_limits<Real>::infinity()) return -1;
 	if (v == -std::numeric_limits<Real>::infinity()) return 1;
-	if (v >= top) return -1;
-	if constexpr (isSigned) { if (v < -top) return 1; }
-	else { if (v < Real(0)) return 1; }
+	constexpr unsigned topBits = isSigned ? nbits - 1u : nbits;
+	// a bound past Real's finite range is not built: no finite v reaches it, and the overflow to
+	// infinity made integer<256>(1) == 1.0f not a constant expression (CodeRabbit on #2208)
+	if constexpr (topBits < static_cast<unsigned>(std::numeric_limits<Real>::max_exponent)) {
+		Real top(1);
+		for (unsigned i = 0; i < topBits; ++i) top *= Real(2);
+		if (v >= top) return -1;
+		if constexpr (isSigned) { if (v < -top) return 1; }
+	}
+	if constexpr (!isSigned) { if (v < Real(0)) return 1; }
 	// the integer part, truncated toward zero: in a signed integer one bit wider, so the top of an
 	// unsigned kind's range fits, then copied in as literal_operand does
 	const integer<nbits + 1u, BlockType, IntegerNumberType::IntegerNumber> wide(v);

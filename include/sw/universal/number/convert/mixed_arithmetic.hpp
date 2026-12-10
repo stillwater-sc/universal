@@ -102,6 +102,48 @@ namespace detail {
 		return std::partial_ordering::equivalent;
 	}
 
+	// two blocktriple-bridge types (posit, cfloat) compare from their normalized forms, with no
+	// conversion that could round, overflow or flush either one: a cfloat with too few fraction bits
+	// for the bridge converted through double, and 2^1600 compared below 2^1500 (CodeRabbit on #2208)
+	template<typename T1, typename T2>
+	concept bridge_comparable = is_blocktriple_bridge_type<T1>::value && is_blocktriple_bridge_type<T2>::value &&
+		requires(const T1& a, const T2& b,
+		         blocktriple<T1::fbits, BlockTripleOperator::REP, typename T1::BlockType>& ra,
+		         blocktriple<T2::fbits, BlockTripleOperator::REP, typename T2::BlockType>& rb) {
+			a.normalize(ra);
+			b.normalize(rb);
+		};
+
+	template<typename T1, typename T2>
+	constexpr std::partial_ordering bridge_compare(const T1& a, const T2& b) noexcept {
+		const double da = static_cast<double>(a), db = static_cast<double>(b);
+		if (da != da || db != db) return std::partial_ordering::unordered;   // NaN, NaR
+		auto signum = [](const auto& v) { return v.iszero() ? 0 : (v.sign() ? -1 : 1); };
+		const int sa = signum(a), sb = signum(b);
+		if (sa != sb) return sa <=> sb;
+		if (sa == 0) return std::partial_ordering::equivalent;
+		const bool ia = is_infinite(a), ib = is_infinite(b);
+		int mag = 0;   // |a| against |b|
+		if (ia || ib) mag = (ia ? 1 : 0) - (ib ? 1 : 0);
+		else {
+			constexpr int F1 = static_cast<int>(T1::fbits), F2 = static_cast<int>(T2::fbits);
+			blocktriple<T1::fbits, BlockTripleOperator::REP, typename T1::BlockType> ra;
+			blocktriple<T2::fbits, BlockTripleOperator::REP, typename T2::BlockType> rb;
+			a.normalize(ra);
+			b.normalize(rb);
+			if (ra.scale() != rb.scale()) mag = (ra.scale() > rb.scale()) ? 1 : -1;
+			else {
+				const int n = (F1 > F2) ? F1 : F2;
+				for (int k = 0; k <= n && mag == 0; ++k) {   // from the hidden bit down
+					const bool x = (k <= F1) && ra.test(static_cast<unsigned>(F1 - k));
+					const bool y = (k <= F2) && rb.test(static_cast<unsigned>(F2 - k));
+					if (x != y) mag = x ? 1 : -1;
+				}
+			}
+		}
+		return (sa > 0) ? (mag <=> 0) : (0 <=> mag);
+	}
+
 	// lhs against rhs. Two types whose values all fit a double compare there, exactly, as do pairs with
 	// an exact type (as before); others compare in the promoted type, which keeps their range: in double, cfloat<32,12>(2^1500) and
 	// posit<32,6>(2^1600) were both inf and compared equal (#2202).
@@ -109,6 +151,9 @@ namespace detail {
 	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {
 		if constexpr (computes_in_double_v<T1, T2>) {
 			return static_cast<double>(lhs) <=> static_cast<double>(rhs);
+		}
+		else if constexpr (bridge_comparable<T1, T2>) {
+			return bridge_compare(lhs, rhs);
 		}
 		else {
 			using R = promote_t<T1, T2>;
@@ -202,16 +247,18 @@ constexpr bool operator>=(const T1& lhs, const T2& rhs) {
 ////////////////////////////////////////////////////////////////////
 // Mixed-type compound assignment operators
 //
-// Two types that fit a double: the right operand converted to the left's type, then the left type's
-// own operator, as before. Any other pair: a op= b is a = a op b, computed in the promoted type as
-// the binary operator is, and rounded to the left operand's type.
+// The right operand is converted to the left's type, through double for two types that fit one, as
+// before, and with universal_cast otherwise, which keeps a value past double's range; then the left
+// type's own operator. Computing in the promoted type would round the left operand first: dd(1 +
+// 2^-80) += cfloat<32,12>(0) lost the low limb, as promote_t ranks cfloat<32,12> above dd by range
+// (CodeRabbit on #2208).
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator+=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs += T1(static_cast<double>(rhs));
-	else lhs = detail::to_promoted<T1>(lhs + rhs);
+	else lhs += detail::to_promoted<T1>(rhs);
 	return lhs;
 }
 
@@ -220,7 +267,7 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator-=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs -= T1(static_cast<double>(rhs));
-	else lhs = detail::to_promoted<T1>(lhs - rhs);
+	else lhs -= detail::to_promoted<T1>(rhs);
 	return lhs;
 }
 
@@ -229,7 +276,7 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator*=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs *= T1(static_cast<double>(rhs));
-	else lhs = detail::to_promoted<T1>(lhs * rhs);
+	else lhs *= detail::to_promoted<T1>(rhs);
 	return lhs;
 }
 
@@ -238,7 +285,7 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator/=(T1& lhs, const T2& rhs) {
 	if constexpr (detail::computes_in_double_v<T1, T2>) lhs /= T1(static_cast<double>(rhs));
-	else lhs = detail::to_promoted<T1>(lhs / rhs);
+	else lhs /= detail::to_promoted<T1>(rhs);
 	return lhs;
 }
 
