@@ -812,6 +812,14 @@ int VerifyBridgeEdges(bool reportTestCases) {
 		const F g(32768.0 - std::ldexp(1.0, -16));
 		if (!(g == f) || !(g == F(SpecificValue::maxpos))) fail("fixpnt<32,16> maxpos sanity");
 		if (!(C12(4.0) == F(4.0)) || C12(4.0) < F(4.0)) fail("cfloat<16,12>(4) does not equal fixpnt<32,16>(4)");
+		// the same, where both round to one double: fixpnt<64,16> maxpos is 2^47 - 2^-16
+		using F64 = fixpnt<64, 16, Saturate, uint32_t>;
+		const C12 c47(std::ldexp(1.0, 47));
+		const F64 f64(SpecificValue::maxpos);
+		if (c47 == f64 || !(c47 > f64) || !(f64 < c47)) fail("cfloat<16,12>(2^47) does not order above fixpnt<64,16> maxpos");
+		if (!(-c47 < -f64) || -c47 == -f64) fail("cfloat<16,12>(-2^47) does not order below -fixpnt<64,16> maxpos");
+		const F64 f46(std::ldexp(1.0, 46));
+		if (!(C12(std::ldexp(1.0, 46)) == f46)) fail("cfloat<16,12>(2^46) does not equal fixpnt<64,16>(2^46)");
 	}
 	// compound assignment keeps the left operand's precision: promote_t<dd, cfloat<32,12>> is the cfloat
 	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
@@ -891,6 +899,11 @@ int VerifyIntegerRealComparison(bool reportTestCases) {
 	// a wide integer against a double past 2^63
 	const integer<128> wide = integer<128>(1) << 100;
 	if (!(wide == std::ldexp(1.0, 100)) || !(wide < std::ldexp(1.0, 101)) || !(wide > std::ldexp(1.0, 99))) fail("integer<128>(2^100) against 2^100, 2^101, 2^99");
+#if LONG_DOUBLE_SUPPORT && defined(__LDBL_MANT_DIG__) && (__LDBL_MANT_DIG__ > 64)
+	// and as a constant expression
+	static_assert(!((integer<128>(1) << 63) == (9223372036854775808.0L + 0.5L)), "integer<128>(2^63) == 2^63 + 0.5L");
+	static_assert((integer<128>(1) << 63) < (9223372036854775808.0L + 0.5L), "integer<128>(2^63) < 2^63 + 0.5L");
+#endif
 #if LONG_DOUBLE_SUPPORT
 	// a long double wider than 64 bits holds a fraction past 2^63 (binary128, double-double)
 	if constexpr (std::numeric_limits<long double>::digits > 64) {

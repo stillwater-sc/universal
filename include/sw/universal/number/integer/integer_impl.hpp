@@ -2214,7 +2214,16 @@ constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs
 	const Real bound = Real(9223372036854775808.0);   // 2^63
 	Real whole = v;
 	if (v < bound && v > -bound) whole = static_cast<Real>(static_cast<long long>(v));
-	else if constexpr (std::numeric_limits<Real>::digits > 64) whole = static_cast<Real>(wide);
+	else if constexpr (std::numeric_limits<Real>::digits > 64) {
+		// strip the powers of two from the magnitude, largest first: each subtraction is exact (the
+		// rest is in the power's binade), what is left is the fraction, and it all stays a constant
+		// expression, which integer's operator long double is not (CodeRabbit on #2208)
+		Real r = (v < Real(0)) ? -v : v;
+		Real p(1);
+		while (p * Real(2) <= r) p *= Real(2);
+		for (; p >= Real(1); p /= Real(2)) { if (r >= p) r -= p; }
+		whole = v - ((v < Real(0)) ? -r : r);
+	}
 	const Real frac = v - whole;
 	if (lhs < t) return -1;
 	if (t < lhs) return 1;

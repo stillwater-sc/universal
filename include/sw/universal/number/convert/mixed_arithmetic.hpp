@@ -103,6 +103,16 @@ namespace detail {
 		const double inf = std::numeric_limits<double>::infinity();
 		if (dx != dy && dx > -inf && dx < inf && dy > -inf && dy < inf) return dx <=> dy;
 		const Y xy = universal_cast<Y>(x);
+		// x converted back onto the end of Y's range may be a saturation, not x. Every finite Y lies
+		// below 2^max_exponent in magnitude (a two's complement lowest() may reach it), so an x whose
+		// leading bit is at or past it lies past Y's end. fixpnt<64,16> maxpos is 2^47 - 2^-16, and
+		// cfloat<16,12>(2^47) rounds from it and saturates back to it, with one double (CodeRabbit on #2208)
+		if constexpr (std::numeric_limits<Y>::is_specialized && requires { x.scale(); }) {
+			const Y top = std::numeric_limits<Y>::max(), bottom = std::numeric_limits<Y>::lowest();
+			constexpr int me = std::numeric_limits<Y>::max_exponent;
+			if (xy == top && !x.sign() && x.scale() >= me) return std::partial_ordering::greater;
+			if (xy == bottom && x.sign() && x.scale() > me) return std::partial_ordering::less;
+		}
 		if (xy < y) return std::partial_ordering::less;
 		if (y < xy) return std::partial_ordering::greater;
 		return std::partial_ordering::equivalent;
