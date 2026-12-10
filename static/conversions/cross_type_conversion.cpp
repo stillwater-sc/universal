@@ -911,7 +911,11 @@ int VerifyIntegerRealComparison(bool reportTestCases) {
 	// and as a constant expression
 	static_assert(!((integer<128>(1) << 63) == (9223372036854775808.0L + 0.5L)), "integer<128>(2^63) == 2^63 + 0.5L");
 	static_assert((integer<128>(1) << 63) < (9223372036854775808.0L + 0.5L), "integer<128>(2^63) < 2^63 + 0.5L");
-	static_assert(integer<16385>(0) < std::numeric_limits<long double>::max(), "integer<16385>(0) < LDBL_MAX");
+#endif
+#if LONG_DOUBLE_SUPPORT
+	// integer<16385> reaches the power search with LDBL_MAX; a run-time check, since building the
+	// integer from it at compile time exceeds clang's constexpr step limit
+	if (!(integer<16385>(0) < std::numeric_limits<long double>::max())) fail("integer<16385>(0) < LDBL_MAX");
 #endif
 #if LONG_DOUBLE_SUPPORT
 	// a long double wider than 64 bits holds a fraction past 2^63 (binary128, double-double)
