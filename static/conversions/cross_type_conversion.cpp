@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <random>
 // number system includes
 #include <universal/number/posit/posit.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
@@ -739,6 +740,36 @@ int VerifyBeyondDoubleRange(bool reportTestCases) {
 	return fails;
 }
 
+// The blocktriple bridge rounds at the target's width: every posit<32,6> and cfloat<32,12> value
+// inside double's range converts as it does through the double, which holds it exactly and rounds it
+// once. Rounding at the source's width gave posit<32,6>(1.5) -> cfloat<32,12> = 1 (CodeRabbit on #2208).
+int VerifyBlocktripleBridgeRounding(bool reportTestCases) {
+	using P = posit<32, 6>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	if (!(double(universal_cast<C>(P(1.5))) == 1.5)) fail("universal_cast<cfloat<32,12>>(posit<32,6>(1.5)) is not 1.5");
+	C assigned;
+	universal_assign(assigned, P(-2.75));
+	if (!(double(assigned) == -2.75)) fail("universal_assign(cfloat<32,12>, posit<32,6>(-2.75)) is not -2.75");
+	std::mt19937_64 rng(2208);
+	for (int i = 0; i < 20000; ++i) {
+		P p;
+		p.setbits(rng() & 0xFFFF'FFFFull);
+		const double dp = double(p);
+		if (p.isnar() || p.iszero() || !(std::fabs(dp) < 1e300 && std::fabs(dp) > 1e-300)) continue;
+		const C viaBridge = universal_cast<C>(p), viaDouble(dp);
+		if (!(viaBridge == viaDouble)) { fail("posit<32,6> " + std::to_string(dp) + " -> cfloat<32,12> differs from the double route"); if (fails > 10) break; }
+		C c;
+		c.setbits(rng() & 0xFFFF'FFFFull);
+		const double dc = double(c);
+		if (c.isnan() || c.isinf() || c.iszero() || !(std::fabs(dc) < 1e300 && std::fabs(dc) > 1e-300)) continue;
+		const P back = universal_cast<P>(c), backDouble(dc);
+		if (!(back == backDouble)) { fail("cfloat<32,12> " + std::to_string(dc) + " -> posit<32,6> differs from the double route"); if (fails > 10) break; }
+	}
+	return fails;
+}
+
 // The mixed operators compute in the promoted type, and compare exactly (#2202)
 int VerifyMixedExactness(bool reportTestCases) {
 	int fails = 0;
@@ -755,6 +786,16 @@ int VerifyMixedExactness(bool reportTestCases) {
 	// comparisons beyond double's precision: in double, 1 + 2^-80 and 1 were equal
 	if (x == H(1)) fail("dd(1 + 2^-80) == cfloat<16,5>(1)");
 	if (!(x > H(1)) || !(H(1) < x) || x <= H(1)) fail("dd(1 + 2^-80) does not order above cfloat<16,5>(1)");
+	// infinities order before the conversion to the promoted type: posit has none (CodeRabbit on #2208)
+	const posit<32, 6> one(1);
+	const H pinf(SpecificValue::infpos), ninf(SpecificValue::infneg);
+	if (!(one < pinf) || one > pinf || !(pinf > one)) fail("posit<32,6>(1) does not order below cfloat<16,5>(+inf)");
+	if (!(one > ninf) || one < ninf || !(ninf < one)) fail("posit<32,6>(1) does not order above cfloat<16,5>(-inf)");
+	// an exact type keeps the double route: converting 0.5 to integer<64> truncated it (CodeRabbit on #2208)
+	const integer<64> two(2), four(4);
+	const fixpnt<32, 16> half(0.5);
+	if (!(double(two * half) == 1.0)) fail("integer<64>(2) * fixpnt<32,16>(0.5) is not 1");
+	if (!(double(four / half) == 8.0)) fail("integer<64>(4) / fixpnt<32,16>(0.5) is not 8");
 	return fails;
 }
 
@@ -790,6 +831,14 @@ int VerifyIntegerRealComparison(bool reportTestCases) {
 	// a wide integer against a double past 2^63
 	const integer<128> wide = integer<128>(1) << 100;
 	if (!(wide == std::ldexp(1.0, 100)) || !(wide < std::ldexp(1.0, 101)) || !(wide > std::ldexp(1.0, 99))) fail("integer<128>(2^100) against 2^100, 2^101, 2^99");
+#if LONG_DOUBLE_SUPPORT
+	// a long double wider than 64 bits holds a fraction past 2^63 (binary128, double-double)
+	if constexpr (std::numeric_limits<long double>::digits > 64) {
+		const integer<128> p63 = integer<128>(1) << 63;
+		const long double v = std::ldexp(1.0L, 63) + 0.5L;
+		if (p63 == v || !(p63 < v)) fail("integer<128>(2^63) against long double 2^63 + 0.5");
+	}
+#endif
 	return fails;
 }
 
@@ -1105,6 +1154,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRoundsOnce(reportTestCases), "dd/qd/cfloat<128,15>", "narrowing cast rounds once");
 	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRangeTies(reportTestCases), "dd -> cfloat<16,5>", "round once at overflow and subnormal ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyBeyondDoubleRange(reportTestCases), "posit<32,6>/cfloat<32,12>", "past double's range");
+	nrOfFailedTestCases += ReportTestResult(VerifyBlocktripleBridgeRounding(reportTestCases), "posit<32,6>/cfloat<32,12>", "bridge rounds at the target's width");
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 

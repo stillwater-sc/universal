@@ -389,11 +389,20 @@ struct is_blocktriple_bridge_type<posit<nbits, es, bt>> : std::true_type {};
 template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
 struct is_blocktriple_bridge_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
 
+// The target rounds a blocktriple to the blocktriple's own fbits (roundingDecision), so the source's
+// bits are handed over in a MUL blocktriple of the target's width: 2 * fbits fraction bits below the
+// hidden bit, the source's bits below those folded into the lowest as a sticky bit. Handing over the
+// source's REP blocktriple rounded at the source's width, and cfloat then masked the extra bits:
+// posit<32,6>(1.5) -> cfloat<32,12> was 1 (CodeRabbit on #2208). 2 * fbits >= fbits + 2 keeps the
+// round and sticky bits apart, which needs a target with at least 2 fraction bits.
 template<typename Target, typename Source>
 concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
-	requires(const Source& s, Target& t, blocktriple<Source::fbits, BlockTripleOperator::REP, typename Target::BlockType>& b) {
-		s.normalize(b);
-		convert(b, t);
+	requires { requires Target::fbits >= 2u; } &&
+	requires(const Source& s, Target& t,
+	         blocktriple<Source::fbits, BlockTripleOperator::REP, typename Target::BlockType>& r,
+	         const blocktriple<Target::fbits, BlockTripleOperator::MUL, typename Target::BlockType>& m) {
+		s.normalize(r);
+		convert(m, t);
 	};
 
 // src rounded once to Target through the blocktriple bridge. false for a zero or a non-finite value,
@@ -404,9 +413,22 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 	if constexpr (requires { src.isnar(); }) { if (src.isnar()) return false; }
 	if constexpr (requires { src.isnan(); }) { if (src.isnan()) return false; }
 	if constexpr (requires { src.isinf(); }) { if (src.isinf()) return false; }
-	blocktriple<Source::fbits, BlockTripleOperator::REP, typename Target::BlockType> b;
-	src.normalize(b);
-	convert(b, out);
+	constexpr int SF = static_cast<int>(Source::fbits);
+	constexpr int TF = static_cast<int>(Target::fbits);
+	using TB = typename Target::BlockType;
+	blocktriple<Source::fbits, BlockTripleOperator::REP, TB> r;   // hidden bit at SF
+	src.normalize(r);
+	blocktriple<Target::fbits, BlockTripleOperator::MUL, TB> m;   // hidden bit at the radix, 2 * TF
+	m.setnormal();
+	m.setsign(r.sign());
+	m.setscale(r.scale());
+	m.setradix();
+	for (int j = SF; j >= 0; --j) {
+		if (!r.test(static_cast<unsigned>(j))) continue;
+		const int d = 2 * TF - (SF - j);
+		m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));   // below the window: the sticky bit
+	}
+	convert(m, out);
 	return true;
 }
 

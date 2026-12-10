@@ -2204,10 +2204,13 @@ constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs
 	integer<nbits, BlockType, NumberType> t;
 	t.clear();
 	for (unsigned i = 0; i < integer<nbits, BlockType, NumberType>::nrBlocks; ++i) t.setblock(i, wide.block(i));
-	// the fraction: v is an integer at and past 2^63, where every Real with at most 64 significand
-	// bits is one; below, the native truncation is exact
+	// the fraction: below 2^63 the native truncation is exact; at and past it, a Real of at most 64
+	// significand bits is an integer, and a wider one (binary128, double-double long double) is its
+	// truncated part, which it holds, plus a fraction (CodeRabbit on #2208)
 	const Real bound = Real(9223372036854775808.0);   // 2^63
-	const Real whole = (v < bound && v > -bound) ? static_cast<Real>(static_cast<long long>(v)) : v;
+	Real whole = v;
+	if (v < bound && v > -bound) whole = static_cast<Real>(static_cast<long long>(v));
+	else if constexpr (std::numeric_limits<Real>::digits > 64) whole = static_cast<Real>(wide);
 	const Real frac = v - whole;
 	if (lhs < t) return -1;
 	if (t < lhs) return 1;

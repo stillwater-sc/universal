@@ -49,11 +49,28 @@ namespace sw { namespace universal {
 // would round the wider operand before the operation rounds again (posit<32,2> + cfloat<32,8>).
 
 namespace detail {
-	// every value of T1 and of T2 is a double: the operators compute there
+	// an exact type (integer, fixpnt, rational): converting the other operand into it would truncate a
+	// fraction before the operation, integer<64>(2) * fixpnt<32,16>(0.5) gave 0 (CodeRabbit on #2208)
+	template<typename T>
+	constexpr bool is_exact_type() {
+		if constexpr (has_limits_v<T>) return std::numeric_limits<T>::is_exact;
+		else return false;
+	}
+
+	// every value of T1 and of T2 is a double, or one of them is an exact type: the operators compute
+	// in double, as they did before #2202
 	template<typename T1, typename T2>
 	inline constexpr bool computes_in_double_v =
-		fits_double_range_v<T1> && fits_double_range_v<T2> &&
-		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
+		(fits_double_range_v<T1> && fits_double_range_v<T2> &&
+		 precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u) ||
+		is_exact_type<T1>() || is_exact_type<T2>();
+
+	// an infinity of T, told apart from a finite value past double's range, which also reads as inf
+	template<typename T>
+	constexpr bool is_infinite(const T& v) noexcept {
+		if constexpr (requires { v.isinf(); }) return v.isinf();
+		else return false;
+	}
 
 	template<typename R, typename T>
 	constexpr R to_promoted(const T& v) noexcept {
@@ -68,6 +85,13 @@ namespace detail {
 	constexpr std::partial_ordering compare_promoted(const R& x, const Y& y) noexcept {
 		const double dx = static_cast<double>(x), dy = static_cast<double>(y);
 		if (dx != dx || dy != dy) return std::partial_ordering::unordered;   // NaN, NaR
+		// an infinity orders before any conversion: posit has none, and cfloat(+inf) became NaR, which
+		// orders below every posit (CodeRabbit on #2208)
+		const bool xi = is_infinite(x), yi = is_infinite(y);
+		if (xi || yi) {
+			const int xs = xi ? (x.sign() ? -1 : 1) : 0, ys = yi ? (y.sign() ? -1 : 1) : 0;
+			return xs <=> ys;
+		}
 		const R ry = universal_cast<R>(y);
 		if (x < ry) return std::partial_ordering::less;
 		if (ry < x) return std::partial_ordering::greater;
@@ -78,8 +102,8 @@ namespace detail {
 		return std::partial_ordering::equivalent;
 	}
 
-	// lhs against rhs. Two types whose values all fit a double compare there, exactly; others compare
-	// in the promoted type, which keeps their range: in double, cfloat<32,12>(2^1500) and
+	// lhs against rhs. Two types whose values all fit a double compare there, exactly, as do pairs with
+	// an exact type (as before); others compare in the promoted type, which keeps their range: in double, cfloat<32,12>(2^1500) and
 	// posit<32,6>(2^1600) were both inf and compared equal (#2202).
 	template<typename T1, typename T2>
 	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {

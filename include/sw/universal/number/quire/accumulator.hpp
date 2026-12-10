@@ -166,8 +166,11 @@ Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::ty
 	else if constexpr (std::is_same_v<Result, float> || std::is_same_v<Result, double>) {
 		return quire_round_to<Result>(q);
 	}
-	else if constexpr (std::is_integral_v<Result> || (sizeof(Result) <= 8 && quire_converts_through_double_v<Result>)) {
-		// once: convert_to rounds to odd through double, and Result's rounding of that is correct; an
+	else if constexpr (std::is_integral_v<Result> ||
+	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result>)) {
+		// once: convert_to rounds to odd through double, and Result's rounding of that is correct (a type
+		// with numeric_limits, which says it rounds to its own digits; a wrapper of a double would keep
+		// the odd bit, CodeRabbit on #2208); an
 		// integral Result takes the integer-cast rule from every bit, not a 53-bit double (#2202)
 		return q.template convert_to<Result>();
 	}
