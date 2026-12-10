@@ -1053,10 +1053,11 @@ int VerifyMixedExactness(bool reportTestCases) {
 			bool iszero() const { return false; }
 			bool sign() const { return false; }
 		};
-		using C5m = cfloat<16, 5, uint16_t, true, false, false>;
-		C5m c(1.0);
+		// 12 exponent bits: past double's range, so op_in_double checks Minimal itself
+		using C12m = cfloat<16, 12, uint16_t, true, false, false>;
+		C12m c(1.0);
 		c += Minimal{};
-		if (!(double(c) == 3.0)) fail("cfloat<16,5>(1) += Minimal(2) is not 3");
+		if (!(double(c) == 3.0)) fail("cfloat<16,12>(1) += Minimal(2) is not 3");
 	}
 	// a literal operand that converts from an lvalue only
 	{
