@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <concepts>
 #include <compare>
+#include <limits>
 #include <universal/traits/cross_type_traits.hpp>
 #include <universal/number/convert/universal_convert.hpp>
 
@@ -96,6 +97,11 @@ namespace detail {
 		if (x < ry) return std::partial_ordering::less;
 		if (ry < x) return std::partial_ordering::greater;
 		if (!(x == ry)) return std::partial_ordering::unordered;
+		// y rounded onto x. Where both are finite doubles that differ, their order is the values'
+		// (rounding to double is monotone): the conversion back to Y may saturate, and fixpnt<32,16>
+		// maxpos = 32768 - 2^-16 against cfloat<16,12>(32768) read as equal (CodeRabbit on #2208)
+		const double inf = std::numeric_limits<double>::infinity();
+		if (dx != dy && dx > -inf && dx < inf && dy > -inf && dy < inf) return dx <=> dy;
 		const Y xy = universal_cast<Y>(x);
 		if (xy < y) return std::partial_ordering::less;
 		if (y < xy) return std::partial_ordering::greater;

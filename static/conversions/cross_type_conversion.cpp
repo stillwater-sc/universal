@@ -802,6 +802,17 @@ int VerifyBridgeEdges(bool reportTestCases) {
 	const P p1500 = universal_cast<P>(c1500);
 	if (!(c1600 > p1500) || c1600 < p1500 || c1600 == p1500) fail("cfloat<14,12>(2^1600) does not order above posit<32,6>(2^1500)");
 	if (!(p1500 < c1600)) fail("posit<32,6>(2^1500) does not order below cfloat<14,12>(2^1600)");
+	// a saturating conversion back must not prove a tie: fixpnt<32,16> maxpos is 32768 - 2^-16
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using F = fixpnt<32, 16, Saturate, uint32_t>;
+		const C12 c(32768.0);
+		const F f(SpecificValue::maxpos);
+		if (c == f || !(c > f) || !(f < c) || c <= f) fail("cfloat<16,12>(32768) does not order above fixpnt<32,16> maxpos");
+		const F g(32768.0 - std::ldexp(1.0, -16));
+		if (!(g == f) || !(g == F(SpecificValue::maxpos))) fail("fixpnt<32,16> maxpos sanity");
+		if (!(C12(4.0) == F(4.0)) || C12(4.0) < F(4.0)) fail("cfloat<16,12>(4) does not equal fixpnt<32,16>(4)");
+	}
 	// compound assignment keeps the left operand's precision: promote_t<dd, cfloat<32,12>> is the cfloat
 	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
 	dd y = x;
