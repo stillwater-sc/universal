@@ -67,9 +67,18 @@ int VerifyAccumulatorProtocol(double big, bool cancels, const std::string& tag) 
 		std::cerr << "FAIL: " << tag << " assign/value round trip\n";
 		++nrOfFailedTestCases;
 	}
+	// to bool: a nonzero sum is true, also below 1 (CodeRabbit on #2208)
+	if (!accumulator_value(q, std::type_identity<bool>{})) {
+		std::cerr << "FAIL: " << tag << " value<bool> of 0.75 is false\n";
+		++nrOfFailedTestCases;
+	}
 	accumulator_clear(q);
 	if (!q.iszero()) {
 		std::cerr << "FAIL: " << tag << " clear\n";
+		++nrOfFailedTestCases;
+	}
+	if (accumulator_value(q, std::type_identity<bool>{})) {
+		std::cerr << "FAIL: " << tag << " value<bool> of 0 is true\n";
 		++nrOfFailedTestCases;
 	}
 

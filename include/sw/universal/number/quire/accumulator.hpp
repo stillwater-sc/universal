@@ -159,8 +159,8 @@ Real quire_round_to(const quire<NumberType, capacity, LimbType>& q) {
 
 /// The round-out. To the element type: quire_resolve, one rounding. To float or
 /// double: quire_round_to, one rounding. To an integral type or a narrow one:
-/// convert_to, one rounding. Otherwise through the correctly rounded double,
-/// which may round twice.
+/// convert_to, one rounding (bool is not truncated: a sum of 0.5 is true). Otherwise through the
+/// correctly rounded double, which may round twice.
 template<typename NumberType, unsigned capacity, typename LimbType, typename Result>
 	requires quire_accumulable<NumberType, capacity, LimbType>
 Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::type_identity<Result>) {
@@ -170,8 +170,8 @@ Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::ty
 	else if constexpr (std::is_same_v<Result, float> || std::is_same_v<Result, double>) {
 		return quire_round_to<Result>(q);
 	}
-	else if constexpr (std::is_integral_v<Result> ||
-	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result>)) {
+	else if constexpr (!std::is_same_v<Result, bool> && (std::is_integral_v<Result> ||
+	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result>))) {
 		// once: convert_to rounds to odd through double, and Result's rounding of that is correct (a type
 		// with numeric_limits, which says it rounds to its own digits; a wrapper of a double would keep
 		// the odd bit, CodeRabbit on #2208); an

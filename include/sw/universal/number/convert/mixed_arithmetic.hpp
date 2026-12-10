@@ -26,7 +26,9 @@
 
 #include <type_traits>
 #include <concepts>
+#include <bit>
 #include <compare>
+#include <cstdint>
 #include <cmath>
 #include <limits>
 #include <universal/traits/cross_type_traits.hpp>
@@ -74,48 +76,100 @@ namespace detail {
 		exact_in_double_v<T1, T2> ||
 		((is_exact_type<T1>() || is_exact_type<T2>()) && fits_double_range_v<T1> && fits_double_range_v<T2>);
 
-	// two types of at most 52 fraction bits whose range passes double's: double holds every value of
-	// either inside its range, so a pair of such values computes in double, as before #2202, where the
-	// promoted type would round the narrower-range operand first: cfloat<16,12>(1) - cfloat<16,5>(1.0625)
-	// gave 0, as cfloat<16,12> has 3 fraction bits (CodeRabbit on #2208). A value past double's range,
-	// or a result that overflows or underflows it, takes the promoted type instead.
-	template<typename T1, typename T2>
-	inline constexpr bool narrow_values_v = precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
-
-	template<typename T>
-	constexpr bool exact_double(const T& v, double& d) {
-		d = static_cast<double>(v);
-		if (d != d) return true;   // NaN, NaR: double propagates it
-		return T(d) == v;
-	}
-
-	template<char op, typename T1, typename T2>
-	constexpr bool op_in_double(const T1& a, const T2& b, double& r) {
-		double da{}, db{};
-		if (!exact_double(a, da) || !exact_double(b, db)) return false;
-		switch (op) {
-		case '+': r = da + db; break;
-		case '-': r = da - db; break;
-		case '*': r = da * db; break;
-		default:  r = da / db; break;
-		}
-		constexpr double inf = std::numeric_limits<double>::infinity();
-		constexpr double dmin = std::numeric_limits<double>::min();
-		auto finite = [&](double x) { return x > -inf && x < inf; };
-		if (finite(da) && finite(db)) {
-			if (!finite(r) && !(op == '/' && db == 0.0)) return false;              // overflow
-			if (r != 0.0 && r > -dmin && r < dmin) return false;                    // subnormal
-			if (r == 0.0 && (op == '*' || op == '/') && da != 0.0 && db != 0.0) return false;   // underflow
-		}
-		return true;
-	}
-
 	// an infinity of T, told apart from a finite value past double's range, which also reads as inf
 	template<typename T>
 	constexpr bool is_infinite(const T& v) noexcept {
 		if constexpr (requires { v.isinf(); }) return v.isinf();
 		else return false;
 	}
+
+	// two types of at most 50 fraction bits: double holds every value of either inside its range, so a
+	// pair of such values computes in double, as before #2202, where the promoted type would round the
+	// narrower-range operand first: cfloat<16,12>(1) - cfloat<16,5>(1.0625) gave 0, as cfloat<16,12>
+	// has 3 fraction bits (CodeRabbit on #2208). An inexact double result is rounded to odd from its
+	// exact error, so the result type's rounding of it is the single correct one (that needs 2 bits
+	// more than the result type: 50 + 2 <= 52). A value past double's range, a result that overflows
+	// or underflows it, or a zero divisor (the type's own division signals it) takes the promoted type.
+	template<typename T1, typename T2>
+	inline constexpr bool narrow_values_v = precision_bits_v<T1> <= 50u && precision_bits_v<T2> <= 50u;
+
+	// whether v is exactly the double d; an infinity only from an infinite v: a saturating cfloat's maxpos
+	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
+	template<typename T>
+	constexpr bool exact_double(const T& v, double& d) {
+		d = static_cast<double>(v);
+		if (d != d) return true;   // NaN, NaR: double propagates it
+		constexpr double inf = std::numeric_limits<double>::infinity();
+		if (d == inf || d == -inf) return is_infinite(v);
+		return T(d) == v;
+	}
+
+	// a and b split into high and low halves (Veltkamp), and the exact error of a * b - p (Dekker)
+	constexpr double two_product_error(double a, double b, double p) {
+		constexpr double splitter = 134217729.0;   // 2^27 + 1
+		const double ta = splitter * a, ah = ta - (ta - a), al = a - ah;
+		const double tb = splitter * b, bh = tb - (tb - b), bl = b - bh;
+		return ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+	}
+
+	template<char op, typename T1, typename T2>
+	constexpr bool op_in_double(const T1& a, const T2& b, double& r) {
+		double da{}, db{};
+		if (!exact_double(a, da) || !exact_double(b, db)) return false;
+		constexpr double inf = std::numeric_limits<double>::infinity();
+		auto finite = [](double x) { return x > -inf && x < inf; };
+		auto mag = [](double x) { return x < 0.0 ? -x : x; };
+		if (!finite(da) || !finite(db) || da != da || db != db) {   // special operands: as double gives them
+			switch (op) {
+			case '+': r = da + db; break;
+			case '-': r = da - db; break;
+			case '*': r = da * db; break;
+			default:  if (db == 0.0) return false; r = da / db; break;
+			}
+			return true;
+		}
+		if (op == '/' && db == 0.0) return false;
+		// the Dekker split overflows near double's top, and its error terms underflow near its bottom
+		constexpr double hi = 0x1p995, lo = 0x1p-969;
+		if ((op == '*' || op == '/') && (mag(da) > hi || mag(db) > hi)) return false;
+		double err = 0.0;
+		switch (op) {
+		case '+': case '-': {
+			const double bb = (op == '+') ? db : -db;
+			r = da + bb;
+			const double bv = r - da, av = r - bv;
+			err = (da - av) + (bb - bv);   // TwoSum: r + err == da + bb exactly
+			break;
+		}
+		case '*':
+			r = da * db;
+			if (r != 0.0 && mag(r) < lo) return false;
+			err = two_product_error(da, db, r);
+			break;
+		default: {
+			r = da / db;
+			if (r != 0.0 && mag(r) < lo) return false;
+			const double pe = two_product_error(r, db, r * db);
+			const double rem = (da - r * db) - pe;   // da - r * db, exactly
+			err = (db < 0.0) ? -rem : rem;            // the sign of da / db - r
+			break;
+		}
+		}
+		if (!finite(r)) return false;                                                // overflow
+		if (r != 0.0 && mag(r) < std::numeric_limits<double>::min()) return false;   // subnormal
+		if (r == 0.0 && (op == '*' || op == '/') && da != 0.0 && db != 0.0) return false;   // underflow
+		if (err != 0.0) {
+			// round to odd: an even r moves one ulp toward the exact value
+			std::uint64_t u = std::bit_cast<std::uint64_t>(r);
+			if ((u & 1u) == 0u) {
+				const bool away = (r > 0.0) == (err > 0.0);   // the exact value is farther from zero
+				u = away ? u + 1u : u - 1u;
+				r = std::bit_cast<double>(u);
+			}
+		}
+		return true;
+	}
+
 
 	template<typename R, typename T>
 	constexpr R to_promoted(const T& v) noexcept {

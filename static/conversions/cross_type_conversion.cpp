@@ -910,6 +910,38 @@ int VerifyMixedExactness(bool reportTestCases) {
 		const C12 p500(std::ldexp(1.0, 500));
 		const C12 big = p500 * p500 * p500;
 		if ((big - x).isinf() || !(big - x == big)) fail("cfloat<16,12>(2^1500) - cfloat<16,5>(1.0625) is not 2^1500");
+		// a saturating maxpos converts to inf in double, and inf saturates back to it: not exact
+		using S12 = cfloat<16, 12, uint16_t, true, true, true>;
+		S12 s(SpecificValue::maxpos);
+		const S12 half_max = S12(SpecificValue::maxpos) * S12(0.5);
+		s *= C5(0.5);
+		if (!(s == half_max)) fail("saturating cfloat<16,12> maxpos *= cfloat<16,5>(0.5) is not maxpos / 2");
+		if (!(S12(SpecificValue::maxpos) * C5(0.5) == half_max)) fail("saturating cfloat<16,12> maxpos * cfloat<16,5>(0.5) is not maxpos / 2");
+	}
+	// an inexact double result rounds once: 1 + (2^-41 + 2^-64) is just above a midpoint of cfloat<53,12>
+	{
+		using W = cfloat<53, 12, uint16_t, true, false, false>;   // 40 fraction bits
+		using N = cfloat<32, 8, uint32_t, true, false, false>;
+		const N x(std::ldexp(1.0, -41) + std::ldexp(1.0, -64));
+		const W expected(1.0 + std::ldexp(1.0, -40));
+		W w(1.0);
+		w += x;
+		if (!(w == expected)) fail("cfloat<53,12>(1) += cfloat<32,8>(2^-41 + 2^-64) is not 1 + 2^-40");
+		if (!(W(1.0) + x == expected) || !(x + W(1.0) == expected)) fail("cfloat<53,12>(1) + cfloat<32,8>(2^-41 + 2^-64) is not 1 + 2^-40");
+		// and just below one rounds down
+		const N y(std::ldexp(1.0, -41) - std::ldexp(1.0, -64));
+		if (!(W(1.0) + y == W(1.0))) fail("cfloat<53,12>(1) + cfloat<32,8>(2^-41 - 2^-64) is not 1");
+	}
+	// a cfloat target with one fraction bit keeps a value past double's range
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		using C14 = cfloat<14, 12, uint16_t, true, false, false>;
+		const C32 p500(std::ldexp(1.0, 500));
+		const C32 big = p500 * p500 * p500;
+		const C14 c = universal_cast<C14>(big);
+		C14 d;
+		universal_assign(d, big);
+		if (c.isinf() || c.scale() != 1500 || !(c == d)) fail("cfloat<32,12>(2^1500) -> cfloat<14,12> is not 2^1500");
 	}
 	// a NaturalNumber's NaNN is unordered against a floating-point value
 	{

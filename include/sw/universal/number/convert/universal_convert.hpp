@@ -395,6 +395,16 @@ struct is_blocktriple_bridge_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExp
 // source's REP blocktriple rounded at the source's width, and cfloat then masked the extra bits:
 // posit<32,6>(1.5) -> cfloat<32,12> was 1 (CodeRabbit on #2208). 2 * fbits >= fbits + 2 keeps the
 // round and sticky bits apart, which needs a target with at least 2 fraction bits.
+// a cfloat target with one fraction bit has no room for the bridge's round and sticky bits; from
+// another cfloat its converting constructor carries the value past double's range instead, where
+// the double fallback overflowed cfloat<32,12>(2^1500) -> cfloat<14,12> (CodeRabbit on #2208)
+template<typename T> struct is_cfloat_type : std::false_type {};
+template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
+struct is_cfloat_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
+template<typename Target, typename Source>
+inline constexpr bool cfloat_constructible_v = is_cfloat_type<Target>::value && is_cfloat_type<Source>::value &&
+	std::is_constructible_v<Target, const Source&>;
+
 template<typename Target, typename Source>
 concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
 	requires { requires Target::fbits >= 2u; } &&
@@ -523,6 +533,9 @@ constexpr Target universal_cast(const Source& src) noexcept {
 		Target t{};
 		if (detail::cast_via_blocktriple<Target>(src, t)) return t;
 	}
+	else if constexpr (!detail::fits_double_range_v<Source> && detail::cfloat_constructible_v<Target, Source>) {
+		return Target(src);
+	}
 	if constexpr (maxPrec <= 52u || !LONG_DOUBLE_SUPPORT) {
 		// Both types fit within double's 52-bit significand -- exact. Without long double
 		// support the types have no long double conversion to go through.
@@ -574,6 +587,10 @@ constexpr Target& universal_assign(Target& tgt, const Source& src) noexcept {
 			tgt = t;
 			return tgt;
 		}
+	}
+	else if constexpr (!detail::fits_double_range_v<Source> && detail::cfloat_constructible_v<Target, Source>) {
+		tgt = Target(src);
+		return tgt;
 	}
 	if constexpr (maxPrec <= 52u || !LONG_DOUBLE_SUPPORT) {
 		tgt = static_cast<double>(src);
