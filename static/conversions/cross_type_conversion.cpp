@@ -979,9 +979,24 @@ int VerifyMixedExactness(bool reportTestCases) {
 		const P5x mp(SpecificValue::maxpos), mn(SpecificValue::minpos);
 		if (!(universal_cast<P5x>(big) == mp) || !(universal_cast<P5x>(-big) == -mp)) fail("cfloat<32,12>(+-2^1500) -> posit<5,1> is not +-maxpos");
 		if (!(universal_cast<P5x>(tiny) == mn) || !(universal_cast<P5x>(-tiny) == -mn)) fail("cfloat<32,12>(+-2^-1500) -> posit<5,1> is not +-minpos");
-		P5x a;
-		universal_assign(a, big);
-		if (!(a == mp)) fail("universal_assign of cfloat<32,12>(2^1500) to posit<5,1> is not maxpos");
+		const C32x extremes[4] = { big, -big, tiny, -tiny };
+		const P5x expected[4] = { mp, -mp, mn, -mn };
+		for (int i = 0; i < 4; ++i) {
+			P5x a;
+			universal_assign(a, extremes[i]);
+			if (!(a == expected[i])) fail("universal_assign of cfloat<32,12>(+-2^+-1500) to posit<5,1> is not +-maxpos/+-minpos");
+		}
+		// 2^1024 - 2^970 has scale 1023 but rounds to infinity in a double: the bridge saturates it
+		// (CodeRabbit on #2208)
+		using C80 = cfloat<80, 12, uint32_t, true, false, false>;
+		const C80 edge = C80(std::numeric_limits<double>::max()) + C80(std::ldexp(1.0, 970));
+		for (int sgn = 0; sgn < 2; ++sgn) {
+			const C80 v = sgn ? -edge : edge;
+			const P5x want = sgn ? -mp : mp;
+			P5x a;
+			universal_assign(a, v);
+			if (!(universal_cast<P5x>(v) == want) || !(a == want)) fail("cfloat<80,12>(+-(2^1024 - 2^970)) -> posit<5,1> is not +-maxpos");
+		}
 		// posit<13,9> has one fraction bit and maxpos 2^5632: 2^1500 and 2^-1500 lie inside its range,
 		// and round at its own regime, as its multiplication rounds them
 		using P13 = posit<13, 9>;
@@ -1045,6 +1060,11 @@ int VerifyMixedExactness(bool reportTestCases) {
 		struct U { operator unsigned long long() const { return std::numeric_limits<unsigned long long>::max(); } };
 		const integer<64, uint8_t, IntegerNumberType::WholeNumber> wmax(std::numeric_limits<unsigned long long>::max());
 		if (!(wmax == U{})) fail("WholeNumber<64>(ULLONG_MAX) == wrapper of ULLONG_MAX");
+		// a wrapper of a negative value is below every WholeNumber
+		struct S { operator long long() const { return -1; } };
+		if (wmax == S{} || !(wmax > S{}) || !(S{} < wmax)) fail("WholeNumber<64>(ULLONG_MAX) against wrapper of -1");
+		const integer<64, uint8_t, IntegerNumberType::WholeNumber> w0(0u);
+		if (!(w0 > S{}) || w0 == S{} || w0 <= S{}) fail("WholeNumber<64>(0) against wrapper of -1");
 	}
 	// a minimal UniversalNumber: explicit double conversion, iszero, sign; no constructor from double
 	{

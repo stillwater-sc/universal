@@ -2150,6 +2150,14 @@ constexpr int literal_range_side(IntType v) noexcept {
 		// a floating-point operand is compared by compare_with_real; a class type keeps literal_operand's
 		// checked conversion through the constructor it selects (a cast to long long would be undefined
 		// for a wrapper of 1e300, and would read an unsigned ULLONG_MAX as -1, CodeRabbit on #2208)
+		if constexpr (!std::is_floating_point_v<IntType> && NumberType != IntegerNumberType::IntegerNumber) {
+			// a wrapper of a negative value is below every WholeNumber and NaturalNumber: its value in a
+			// signed integer wider than both the type and any native literal, where it keeps its sign
+			// (CodeRabbit on #2208)
+			constexpr unsigned wbits = (nbits > 64u ? nbits : 64u) + 1u;
+			const integer<wbits, std::uint32_t, IntegerNumberType::IntegerNumber> w(v);
+			if (w.isneg()) return -1;
+		}
 		return 0;
 	}
 	else {

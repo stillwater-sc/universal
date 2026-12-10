@@ -288,6 +288,16 @@ int VerifyRoundOnce() {
 			++nrOfFailedTestCases;
 		}
 	}
+	{
+		// the saturating fixpnt<2,1> too (CodeRabbit on #2208)
+		using F = fixpnt<2, 1, Saturate, uint8_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.5));
+		if (accumulator_value(q, std::type_identity<double>{}) != 0.5) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<2,1,Saturate>(0.5)) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
 	return nrOfFailedTestCases;
 }
 
