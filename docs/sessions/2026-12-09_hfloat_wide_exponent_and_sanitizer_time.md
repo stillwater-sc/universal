@@ -1,12 +1,13 @@
-# Development Session: hfloat Wide-Exponent Arithmetic and the cfloat Exact-Reference Sanitizer Time
+# Development Session: hfloat Wide-Exponent Arithmetic, the cfloat Exact-Reference Sanitizer Time, and blockbinary's Right Shift
 
 **Date:** 2026-12-09
-**Status:** Complete -- 2 PRs merged, #2192 and #2185 closed
+**Status:** Complete -- 3 PRs merged, #2192, #2185 and #2198 closed
 **Focus:** Fix hfloat's exponent arithmetic, which overflowed `int` once es >= 29 (#2192, filed
 while testing erf in #2189). Then bring `cfloat_exact_reference` back under the sanitizer job's
-600 s timeout (#2185).
-**Issues closed:** #2192, #2185
-**PRs merged:** #2195 (04df48b9), #2196 (edb521c4)
+600 s timeout (#2185). Last, file and fix blockbinary's bit-by-bit right shift, found while profiling
+hfloat's lgamma on 2026-12-08 (#2198).
+**Issues closed:** #2192, #2185, #2198
+**PRs merged:** #2195 (04df48b9), #2196 (edb521c4), #2199 (ad1b5384)
 
 ## Session Overview
 
@@ -14,6 +15,7 @@ while testing erf in #2189). Then bring `cfloat_exact_reference` back under the 
 |---|---|---|---|
 | hfloat products, quotients and pow formed in 64 bits; es capped at 29 | #2192 | #2195 | 04df48b9 |
 | `cfloat_exact_reference` level 1 trimmed under the sanitizer timeout | #2185 | #2196 | edb521c4 |
+| blockbinary `operator>>=` fills the vacated bits a block at a time | #2198 | #2199 | ad1b5384 |
 
 ## Key Decisions
 
@@ -43,6 +45,12 @@ while testing erf in #2189). Then bring `cfloat_exact_reference` back under the 
 - **The trade-off.** CI runs level 1 only, so those five sweeps no longer run in CI. The
   alternative was a per-test TIMEOUT above the job's 600 s. That would have kept them, at the cost
   of a slower sanitizer shard.
+- **#2198: one pass, then a block fill.** `operator>>=` set every vacated bit with its own `setbit`
+  call, in both of its exits, so a shift by s bits cost s read-modify-writes. Its in-block pass also
+  shifted the upper blocks a block move had already vacated (a `TODO`). The rewrite moves only the
+  blocks that still hold bits of the value, shifts them with the neighbouring block's low bits mixed
+  in, and fills [nbits - shift, nbits) with the sign extension: one masked write to the partial
+  block, whole blocks above it. `operator<<=` already cleared whole blocks.
 
 ## Implementation Details
 
@@ -60,6 +68,11 @@ while testing erf in #2189). Then bring `cfloat_exact_reference` back under the 
   `<8,3,f,t,f>`, `<8,4,t,t,f>`, `<8,3,f,f,t>` and `<8,5,f,f,f>`.
 - `.github/workflows/sanitizers.yml`: the timeout comment named er_math_hyperbolic (~197 s) as the
   slowest test. It now lists the current slowest tests.
+
+#2199:
+- `include/sw/universal/internal/blockbinary/blockbinary.hpp`: `operator>>=` rewritten. Results are
+  bit-identical.
+- `internal/blockbinary/logic/shift_right.cpp`: `VerifyWideRightShift`.
 
 ## Technical Insights
 
@@ -81,15 +94,35 @@ while testing erf in #2189). Then bring `cfloat_exact_reference` back under the 
     saturation and flush at es = 7, 28 and 29. Four of its cases fail on main at es = 29.
   - hfloat<6,29> pow cases in `static/float/hfloat/math/pow_hyperbolic.cpp`. Three fail on main.
   - All hfloat tests pass under gcc and clang. The 38 math functions are UBSan-clean at es = 29.
+- **#2199:** `VerifyWideRightShift` shifts pseudo-random patterns by every stride from 0 to nbits + 1
+  and compares against a bit-by-bit reference. It also checks that the storage bits above nbits stay
+  zero. Coverage: widths of 65 to 544 bits; uint8, uint16, uint32 and uint64 limbs; partial and
+  full MSUs; Signed and Unsigned. It passes on main's header, since this is a performance change,
+  and fails 25 configurations when the fill is broken on purpose. The full CI_LITE suite (749
+  tests) passes under gcc and clang, as do the 17 hfloat tests, which CI_LITE does not build.
 - **#2196:** under UBSan -O0, level 1 took 106 s, down from 176 s. All levels pass under gcc and
   clang: level 1 in 4.2 s (gcc) and 4.3 s (clang); all levels in 14.6 s and 14.9 s.
 
+## Performance Characteristics
+
+| #2199, gcc -O3 | main | after |
+|---|---|---|
+| `blockbinary<544,uint32_t> >>= 100` | 89 ns | 11 ns |
+| `blockbinary<544,uint32_t> >>= 448` | 160 ns | 3.7 ns |
+| hfp128 `lgamma`, per call | 86 us | 49 us |
+| `hfloat<40>` `lgamma`, per call | 154 us | 93 us |
+
+hfloat's math kernels right-shift a wide `blockbinary` on every trim, so the other hfloat kernels
+should gain in proportion to how often they trim. Only lgamma was measured. Two alternating runs
+agreed to within about 1%.
+
 ## Next Steps
 
-- blockbinary's bit-by-bit cleanup in `operator>>=` (from the 2026-12-08 session): still not filed.
+- Nothing is left open from these issues.
 
 ## References
 
 - `include/sw/universal/number/hfloat/hfloat_impl.hpp`
 - `static/float/cfloat/arithmetic/exact_reference.cpp`
+- `include/sw/universal/internal/blockbinary/blockbinary.hpp`
 - Previous session: `docs/sessions/2026-12-08_hfloat_stirling_coefficients.md`

@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **hfloat**: lgamma and tgamma generate their Stirling coefficients for the precision, so their cost grows linearly instead of doubling every 61 bits, and formats past 140 hex digits are supported (500 hex digits: 66-87 ms per call) ([#2193](https://github.com/stillwater-sc/universal/pull/2193))
 - **hfloat**: Wide-exponent products and quotients formed in 64 bits; es capped at 29 ([#2195](https://github.com/stillwater-sc/universal/pull/2195))
 
+### Performance
+
+- **blockbinary**: operator>>= fills the vacated bits a block at a time instead of bit by bit (544-bit shift by 448: 160 to 3.7 ns; hfloat lgamma 1.7x faster) ([#2199](https://github.com/stillwater-sc/universal/pull/2199))
+
 ### Documentation
 
 - Record the logarithmic sweeps and the round-once cast
@@ -64,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record hfloat's native pow, trigonometry, erf and gamma, and the multi-double exp2 and exp10
 - Record hfloat's generated Stirling coefficients and the wide-exponent overflow
 - Record hfloat's wide-exponent fix and the cfloat exact-reference sanitizer time
+- Record blockbinary's block-at-a-time right shift
 
 ### CI/CD
 
