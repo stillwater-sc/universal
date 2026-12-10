@@ -15,8 +15,10 @@
 # and 26.04's cross compilers both default to -mcpu=power9, but only 26.04's emit the
 # instruction: GCC 15 uses it for float classification and 26.04's glibc libm uses it
 # throughout, so float-subnormal tests fail under emulation although the code is right.
-# GCC 13 and glibc 2.39 (Ubuntu 24.04) never emit it. Build and test with Ubuntu 24.04's
-# toolchain and sysroot, as CI does, or run on POWER9 hardware.
+# GCC 13 does not use it for float classification (std::isinf, std::fpclassify) and glibc
+# 2.39's libm (Ubuntu 24.04) contains none; GCC 13 still emits it for an explicit
+# scalar_test_data_class builtin, which Universal does not call. Build and test with Ubuntu
+# 24.04's toolchain and sysroot, as CI does, or run on POWER9 hardware.
 
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR ppc64le)

@@ -38,6 +38,7 @@ namespace sw { namespace universal { namespace lns_math {
 	template<typename Lns>
 	E valueOf(const Lns& x, unsigned W) {
 		E v(0.0);
+		v.set_precision(W);   // zero too: acos(0) rounded pi/2 at set_default_precision()'s bits (#2204)
 		if (x.isnan()) { v.setnan(); return v; }
 		if (x.iszero()) return v;
 		E t = lns_rounding::exponentOf(x);

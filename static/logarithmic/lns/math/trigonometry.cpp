@@ -256,6 +256,19 @@ int VerifyInverseNearOne(bool reportTestCases) {
 			if (reportTestCases) ReportOneInputFunctionError("FAIL", "asin at a 32-bit efloat default", one, got, want);
 		}
 	}
+	// and from zero, which valueOf returned before tagging it: lns<50,42> acos(0) = pi/2 (#2204)
+	{
+		using Wide = lns<50, 42, std::uint32_t>;
+		const Wide zero(0.0);
+		const Wide want = acos(zero);
+		set_default_precision(32);
+		const Wide got = acos(zero);
+		set_default_precision(0);
+		if (got != want) {
+			++nrOfFailedTests;
+			if (reportTestCases) ReportOneInputFunctionError("FAIL", "acos at a 32-bit efloat default", zero, got, want);
+		}
+	}
 	return nrOfFailedTests;
 }
 
