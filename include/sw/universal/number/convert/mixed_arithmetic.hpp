@@ -99,6 +99,10 @@ namespace detail {
 	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
 	template<typename T>
 	constexpr bool exact_double(const T& v, double& d) {
+		// a type without a constructor from double or an ==: no round trip to check, so no shortcut
+		if constexpr (!requires(double x, const T& t) { { T(x) == t } -> std::convertible_to<bool>; }) {
+			return false;
+		}
 		d = static_cast<double>(v);
 		if (d != d) return true;   // NaN, NaR: double propagates it
 		constexpr double inf = std::numeric_limits<double>::infinity();
@@ -236,6 +240,13 @@ namespace detail {
 			// fixpnt<64,16> took cfloat<16,12>(2^47) to -2^47 (CodeRabbit on #2208)
 			if (!x.sign() && pastEnd(top, false)) return std::partial_ordering::greater;
 			if (x.sign() && pastEnd(bottom, true)) return std::partial_ordering::less;
+			// x at an end that is 2^me itself (lns maxpos, a two's complement lowest()): x == ry and
+			// |ry| <= 2^me make x exactly that end, and the conversion back may saturate short of it
+			// (integer<64> clamps -2^63 to -(2^63 - 1), CodeRabbit on #2208): compare y with the end
+			if (x.scale() == me) {
+				if (!x.sign() && endIsPow2(top, false)) return (y == top) ? std::partial_ordering::equivalent : std::partial_ordering::greater;
+				if (x.sign() && endIsPow2(bottom, true)) return (y == bottom) ? std::partial_ordering::equivalent : std::partial_ordering::less;
+			}
 		}
 		const Y xy = universal_cast<Y>(x);
 		if (xy < y) return std::partial_ordering::less;

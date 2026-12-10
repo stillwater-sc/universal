@@ -266,6 +266,18 @@ int VerifyRoundOnce() {
 			}
 		}
 	}
+	{
+		// a saturating fixpnt<64,64> stores 0.5 as 0.5 - 2^-64, which reads as 0.5 in double: it is not
+		// an exact scale, and 0.25 was assigned as 0.25 - 2^-65 (CodeRabbit on #2208)
+		using F = fixpnt<64, 64, Saturate, uint32_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.25));
+		for (int i = 0; i < 4; ++i) accumulator_add_product(q, F(-0.25), F(0.25));
+		if (!q.iszero()) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<64,64,Saturate>(0.25)) is not exact\n";
+			++nrOfFailedTestCases;
+		}
+	}
 	return nrOfFailedTestCases;
 }
 

@@ -53,6 +53,7 @@
 #include <universal/utility/directives.hpp>   // LONG_DOUBLE_SUPPORT
 #include <universal/traits/cross_type_traits.hpp>
 #include <universal/internal/blocktriple/blocktriple_fwd.hpp>
+#include <universal/number/shared/specific_value_encoding.hpp>
 
 namespace sw { namespace universal {
 
@@ -442,6 +443,15 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 		// nearest even here and handed the exact result. A posit is not: its precision tapers, and a
 		// value rounded to one fraction bit can become a tie at a coarser regime (CodeRabbit on #2208).
 		if constexpr (!is_cfloat_type<Target>::value) {
+			// a posit with one fraction bit spans far less than double: past double's range the
+			// value is past its maxpos or below its minpos, and a posit saturates to those
+			// (cfloat<32,12>(2^1500) gave NaR through the double's infinity, CodeRabbit on #2208).
+			// Inside double's range the plain path rounds once at the posit's own regime.
+			if constexpr (requires { Target(SpecificValue::maxpos); out.scale(); }) {
+				const Target mp(SpecificValue::maxpos), mn(SpecificValue::minpos);
+				if (r.scale() > mp.scale() && r.scale() > 1023) { out = r.sign() ? -mp : mp; return true; }
+				if (r.scale() < mn.scale() && r.scale() < -1074) { out = r.sign() ? -mn : mn; return true; }
+			}
 			return false;
 		}
 		else {

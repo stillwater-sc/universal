@@ -2239,7 +2239,7 @@ constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs
 // of mixed_arithmetic.hpp; unconstrained, these templates took it and failed to compile (CodeRabbit on #2208)
 template<typename IntType, unsigned nbits, typename BlockType>
 concept integer_comparable_literal = std::is_floating_point_v<IntType> ||
-	std::is_constructible_v<integer<nbits, BlockType, IntegerNumberType::IntegerNumber>, IntType>;
+	std::is_constructible_v<integer<nbits, BlockType, IntegerNumberType::IntegerNumber>, IntType&>;   // literal_operand builds from an lvalue
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
 	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator==(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {

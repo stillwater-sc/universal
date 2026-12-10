@@ -972,6 +972,18 @@ int VerifyMixedExactness(bool reportTestCases) {
 	}
 	// a posit target with one fraction bit keeps the plain path: cfloat<32,12>(6.125) -> posit<5,1> is 8
 	{
+		using C32x = cfloat<32, 12, uint32_t, true, false, false>;
+		using P5x = posit<5, 1>;
+		const C32x p500(std::ldexp(1.0, 500)), m500(std::ldexp(1.0, -500));
+		const C32x big = p500 * p500 * p500, tiny = m500 * m500 * m500;
+		const P5x mp(SpecificValue::maxpos), mn(SpecificValue::minpos);
+		if (!(universal_cast<P5x>(big) == mp) || !(universal_cast<P5x>(-big) == -mp)) fail("cfloat<32,12>(+-2^1500) -> posit<5,1> is not +-maxpos");
+		if (!(universal_cast<P5x>(tiny) == mn) || !(universal_cast<P5x>(-tiny) == -mn)) fail("cfloat<32,12>(+-2^-1500) -> posit<5,1> is not +-minpos");
+		P5x a;
+		universal_assign(a, big);
+		if (!(a == mp)) fail("universal_assign of cfloat<32,12>(2^1500) to posit<5,1> is not maxpos");
+	}
+	{
 		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
 		using P5 = posit<5, 1>;
 		if (!(universal_cast<P5>(C32(6.125)) == P5(8.0))) fail("cfloat<32,12>(6.125) -> posit<5,1> is not 8");
@@ -992,6 +1004,20 @@ int VerifyMixedExactness(bool reportTestCases) {
 		const C12 p10(std::ldexp(1.0, 10)), p1000(std::ldexp(1.0, 1000));
 		const C12 expected = C12(1.25) * p1000 * p10;
 		if (!(a / b == expected)) fail("cfloat<60,11>(1.1875 * 2^990) / cfloat<16,12>(2^-20) is not 1.25 * 2^1010");
+	}
+	// the signed integer minimum against a cfloat holding it: integer<64> clamps -2^63 to -(2^63 - 1)
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		const integer<64> imin(SpecificValue::maxneg);
+		const C32 cmin(-std::ldexp(1.0, 63));
+		if (!(cmin == imin) || !(imin == cmin) || cmin < imin || cmin > imin) fail("cfloat<32,12>(-2^63) does not equal integer<64> maxneg");
+		const integer<64> inext = imin + integer<64>(1);
+		if (!(cmin < inext) || !(inext > cmin) || cmin == inext) fail("cfloat<32,12>(-2^63) does not order below integer<64> maxneg + 1");
+	}
+	// a literal operand that converts from an lvalue only
+	{
+		struct IntLike { operator int() & { return 7; } };
+		if (!(integer<64>(7) == IntLike{})) fail("integer<64>(7) == IntLike{} (lvalue-qualified conversion)");
 	}
 	// a NaturalNumber's NaNN is unordered against a floating-point value
 	{

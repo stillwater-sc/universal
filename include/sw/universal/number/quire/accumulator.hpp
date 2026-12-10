@@ -60,6 +60,20 @@
 #include <universal/number/quire/quire_fwd.hpp>
 
 namespace sw { namespace universal {
+template<unsigned nbits, unsigned rbits, typename bt, auto... x> class lns;
+template<unsigned nbits, unsigned fbbits, typename bt, auto... x> class dbns;
+namespace detail {
+	// a logarithmic type rounds its exponent, not a binary significand: a double rounded to odd does
+	// not keep its rounding decisions (CodeRabbit on #2208)
+	template<typename T> struct is_logarithmic_number : std::false_type {};
+	template<unsigned nbits, unsigned rbits, typename bt, auto... x>
+	struct is_logarithmic_number<lns<nbits, rbits, bt, x...>> : std::true_type {};
+	template<unsigned nbits, unsigned fbbits, typename bt, auto... x>
+	struct is_logarithmic_number<dbns<nbits, fbbits, bt, x...>> : std::true_type {};
+}
+}}
+
+namespace sw { namespace universal {
 
 // Does NT provide the exact product and the single round-out a quire needs?
 template<typename NumberType, unsigned capacity, typename LimbType>
@@ -90,6 +104,10 @@ void accumulator_assign(quire<NumberType, capacity, LimbType>& q, const Value& v
 			const double p = std::ldexp(1.0, -k);
 			const NumberType scale(p);
 			if (static_cast<double>(scale) != p) continue;
+			// a saturated scale reads as p in double: fixpnt<64,64> stores 0.5 as 0.5 - 2^-64 (CodeRabbit on #2208)
+			if constexpr (std::numeric_limits<NumberType>::is_specialized) {
+				if (scale == std::numeric_limits<NumberType>::max()) continue;
+			}
 			for (int i = 0; i < (1 << k); ++i) q += quire_mul(v, scale);
 			return;
 		}
@@ -174,7 +192,8 @@ Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::ty
 		return quire_round_to<Result>(q);
 	}
 	else if constexpr (std::is_integral_v<Result> ||
-	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result>)) {
+	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result> &&
+	                    !detail::is_logarithmic_number<Result>::value)) {
 		// once: convert_to rounds to odd through double, and Result's rounding of that is correct (a type
 		// with numeric_limits, which says it rounds to its own digits; a wrapper of a double would keep
 		// the odd bit, CodeRabbit on #2208); an
