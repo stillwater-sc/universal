@@ -2142,8 +2142,17 @@ constexpr integer<nbits, BlockType, NumberType> literal_operand(IntType v) noexc
 // WholeNumber and NaturalNumber, and a literal past the largest value is above every value of any kind.
 template<unsigned nbits, IntegerNumberType NumberType, typename IntType>
 constexpr int literal_range_side(IntType v) noexcept {
-	if constexpr (!std::is_integral_v<IntType>) {
-		return 0;   // not reached: a floating-point operand is compared by compare_with_real
+	if constexpr (std::is_enum_v<IntType>) {
+		// an enum by its underlying value: enum { minusOne = -1 } is below every WholeNumber (CodeRabbit on #2208)
+		return literal_range_side<nbits, NumberType>(static_cast<std::underlying_type_t<IntType>>(v));
+	}
+	else if constexpr (!std::is_integral_v<IntType> && requires(IntType& x) { static_cast<long long>(x); }) {
+		// a class type that converts to an integer, by that value, as literal_operand builds it
+		const long long w = static_cast<long long>(v);
+		return literal_range_side<nbits, NumberType>(w);
+	}
+	else if constexpr (!std::is_integral_v<IntType>) {
+		return 0;   // a floating-point operand is compared by compare_with_real
 	}
 	else {
 		constexpr bool signedLiteral = std::is_signed_v<IntType>;

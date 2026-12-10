@@ -982,6 +982,14 @@ int VerifyMixedExactness(bool reportTestCases) {
 		P5x a;
 		universal_assign(a, big);
 		if (!(a == mp)) fail("universal_assign of cfloat<32,12>(2^1500) to posit<5,1> is not maxpos");
+		// posit<13,9> has one fraction bit and maxpos 2^5632: 2^1500 and 2^-1500 lie inside its range,
+		// and round at its own regime, as its multiplication rounds them
+		using P13 = posit<13, 9>;
+		const P13 q500(std::ldexp(1.0, 500)), qm500(std::ldexp(1.0, -500));
+		const P13 q1500 = q500 * q500 * q500, qm1500 = qm500 * qm500 * qm500;
+		if (!(universal_cast<P13>(big) == q1500) || universal_cast<P13>(big).isnar()) fail("cfloat<32,12>(2^1500) -> posit<13,9> is not its 2^1500");
+		if (!(universal_cast<P13>(tiny) == qm1500) || universal_cast<P13>(tiny).iszero()) fail("cfloat<32,12>(2^-1500) -> posit<13,9> is not its 2^-1500");
+		if (!(universal_cast<P13>(-big) == -q1500)) fail("cfloat<32,12>(-2^1500) -> posit<13,9> is not its -2^1500");
 	}
 	{
 		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
@@ -1013,6 +1021,22 @@ int VerifyMixedExactness(bool reportTestCases) {
 		if (!(cmin == imin) || !(imin == cmin) || cmin < imin || cmin > imin) fail("cfloat<32,12>(-2^63) does not equal integer<64> maxneg");
 		const integer<64> inext = imin + integer<64>(1);
 		if (!(cmin < inext) || !(inext > cmin) || cmin == inext) fail("cfloat<32,12>(-2^63) does not order below integer<64> maxneg + 1");
+	}
+	// a negative zero against a fixpnt zero, in the promoted cfloat
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using F8 = fixpnt<8, 8, Modulo, uint8_t>;
+		C12 z;
+		z.setzero();
+		z.setsign(true);
+		const F8 f0(0.0);
+		if (!(z == f0) || z < f0 || z > f0 || !(f0 == z)) fail("cfloat<16,12>(-0) does not equal fixpnt<8,8>(0)");
+	}
+	// an enum literal by its value: below every WholeNumber
+	{
+		enum E { minusOne = -1 };
+		const integer<8, uint8_t, IntegerNumberType::WholeNumber> w(255u);
+		if (w == minusOne || !(w > minusOne) || !(minusOne < w)) fail("WholeNumber<8>(255) against enum -1");
 	}
 	// a literal operand that converts from an lvalue only
 	{

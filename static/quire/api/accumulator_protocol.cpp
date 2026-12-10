@@ -278,6 +278,16 @@ int VerifyRoundOnce() {
 			++nrOfFailedTestCases;
 		}
 	}
+	{
+		// fixpnt<2,1> holds -1, -0.5, 0 and 0.5: its max() 0.5 is an exact scale
+		using F = fixpnt<2, 1, Modulo, uint8_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.5));
+		if (accumulator_value(q, std::type_identity<double>{}) != 0.5) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<2,1>(0.5)) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
 	return nrOfFailedTestCases;
 }
 

@@ -217,7 +217,10 @@ namespace detail {
 		// and cfloat<16,12>(2^47) rounds from it and saturates back to it, with one double. lns<8,0>
 		// holds 2^63 itself, with max_exponent 63; a Y of at most 53 digits says so exactly in double,
 		// and a wider one (fixpnt, integer, posit) ends below 2^max_exponent (CodeRabbit on #2208)
-		if constexpr (std::numeric_limits<Y>::is_specialized && requires { x.scale(); }) {
+		// zero has no scale to test against Y's ends: cfloat's -0 reports scale -1, and compared below
+		// fixpnt<.,.>(0) (CodeRabbit on #2208); x == ry already, so the conversion back decides it
+		if constexpr (std::numeric_limits<Y>::is_specialized && requires { x.scale(); x.iszero(); }) {
+		  if (!x.iszero()) {
 			constexpr int me = std::numeric_limits<Y>::max_exponent;
 			const Y top = std::numeric_limits<Y>::max(), bottom = std::numeric_limits<Y>::lowest();
 			// whether the end is 2^me itself: exactly in double for a Y of at most 53 digits; a wider Y
@@ -247,6 +250,7 @@ namespace detail {
 				if (!x.sign() && endIsPow2(top, false)) return (y == top) ? std::partial_ordering::equivalent : std::partial_ordering::greater;
 				if (x.sign() && endIsPow2(bottom, true)) return (y == bottom) ? std::partial_ordering::equivalent : std::partial_ordering::less;
 			}
+		  }
 		}
 		const Y xy = universal_cast<Y>(x);
 		if (xy < y) return std::partial_ordering::less;

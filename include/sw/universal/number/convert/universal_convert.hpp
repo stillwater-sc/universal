@@ -426,35 +426,26 @@ constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
 	// block type kept only the low bits of each (CodeRabbit on #2208)
 	blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType> r;   // hidden bit at SF
 	src.normalize(r);
-	blocktriple<Target::fbits, BlockTripleOperator::MUL, TB> m;   // hidden bit at the radix, 2 * TF
+	// a posit's encoder takes a blocktriple of any width and rounds at its own regime: a window of
+	// at least 2 fraction bits keeps its round and sticky bits apart, also for a posit with one
+	// fraction bit, which the double fallback turned into NaR past double's range (CodeRabbit on #2208)
+	constexpr int TW = (TF >= 2 || is_cfloat_type<Target>::value) ? TF : 2;
+	blocktriple<static_cast<unsigned>(TW), BlockTripleOperator::MUL, TB> m;   // hidden bit at the radix, 2 * TW
 	m.setnormal();
 	m.setsign(r.sign());
 	m.setscale(r.scale());
 	m.setradix();
-	if constexpr (TF >= 2) {
+	if constexpr (TW >= 2) {
 		for (int j = SF; j >= 0; --j) {
 			if (!r.test(static_cast<unsigned>(j))) continue;
-			const int d = 2 * TF - (SF - j);
+			const int d = 2 * TW - (SF - j);
 			m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));   // below the window: the sticky bit
 		}
 	}
 	else {
-		// one fraction bit: no room for both round and sticky bits, so a cfloat target is rounded to
-		// nearest even here and handed the exact result. A posit is not: its precision tapers, and a
-		// value rounded to one fraction bit can become a tie at a coarser regime (CodeRabbit on #2208).
-		if constexpr (!is_cfloat_type<Target>::value) {
-			// a posit with one fraction bit spans far less than double: past double's range the
-			// value is past its maxpos or below its minpos, and a posit saturates to those
-			// (cfloat<32,12>(2^1500) gave NaR through the double's infinity, CodeRabbit on #2208).
-			// Inside double's range the plain path rounds once at the posit's own regime.
-			if constexpr (requires { Target(SpecificValue::maxpos); out.scale(); }) {
-				const Target mp(SpecificValue::maxpos), mn(SpecificValue::minpos);
-				if (r.scale() > mp.scale() && r.scale() > 1023) { out = r.sign() ? -mp : mp; return true; }
-				if (r.scale() < mn.scale() && r.scale() < -1074) { out = r.sign() ? -mn : mn; return true; }
-			}
-			return false;
-		}
-		else {
+		// a cfloat with one fraction bit: its converter rounds at its own fbits, so it is rounded to
+		// nearest even here and handed the exact result
+		{
 			const bool f = (SF >= 1) && r.test(static_cast<unsigned>(SF - 1));
 			const bool guard = (SF >= 2) && r.test(static_cast<unsigned>(SF - 2));
 			bool sticky = false;

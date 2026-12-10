@@ -104,9 +104,11 @@ void accumulator_assign(quire<NumberType, capacity, LimbType>& q, const Value& v
 			const double p = std::ldexp(1.0, -k);
 			const NumberType scale(p);
 			if (static_cast<double>(scale) != p) continue;
-			// a saturated scale reads as p in double: fixpnt<64,64> stores 0.5 as 0.5 - 2^-64 (CodeRabbit on #2208)
+			// a saturated scale reads as p in double: fixpnt<64,64> stores 0.5 as 0.5 - 2^-64. Every finite
+			// value lies below 2^max_exponent, so 2^-k is held only below it; fixpnt<2,1> holds max() = 0.5
+			// itself (CodeRabbit on #2208)
 			if constexpr (std::numeric_limits<NumberType>::is_specialized) {
-				if (scale == std::numeric_limits<NumberType>::max()) continue;
+				if (-k >= std::numeric_limits<NumberType>::max_exponent) continue;
 			}
 			for (int i = 0; i < (1 << k); ++i) q += quire_mul(v, scale);
 			return;
