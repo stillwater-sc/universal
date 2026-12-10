@@ -60,6 +60,7 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-10**: [Quire, Mixed-Type Conversion and Integer Comparison Exactness (QA sweep #2201)](./2026-12-10_quire_convert_exactness.md)
 - **2026-12-09**: [hfloat Wide-Exponent Arithmetic, the cfloat Exact-Reference Sanitizer Time, and blockbinary's Right Shift](./2026-12-09_hfloat_wide_exponent_and_sanitizer_time.md)
   - Status: Complete -- 3 PRs merged, #2192, #2185 and #2198 closed
   - Focus: Fix hfloat's exponent arithmetic, which overflowed `int` once es >= 29 (#2192, filed while testing erf in #2189). Then bring `cfloat_exact_reference` back under the sanitizer job's 600 s timeout (#2185). Last, file and fix blockbinary's bit-by-bit right shift, found while profiling hfloat's lgamma on 2026-12-08 (#2198).
@@ -338,4 +339,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-09
+**Last Updated:** 2026-12-10
