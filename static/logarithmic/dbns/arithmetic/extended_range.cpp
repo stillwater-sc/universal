@@ -131,6 +131,20 @@ namespace sw { namespace universal {
 	// double, L = b log2(3) - a, whose error grows with b: dbns<24,12> (3169, 2000) was 1254 ulps
 	// off, and (3109, 2000) to uint64 was 321144 off (#2204). The reference forms 3^b exactly in
 	// efloat<112> (3584 bits, past 3^2047's 3245) and rounds once.
+	// a conversion past b = 1450 stays a constant expression: the efloat bracket reads thread-local
+	// state, and constant evaluation keeps the scaling fallback (#2204)
+	constexpr dbns<24, 12, std::uint32_t> PastExactRange(unsigned a, unsigned b) {
+		dbns<24, 12, std::uint32_t> x;
+		x.clear();
+		x.setexponent(0, a);
+		x.setexponent(1, b);
+		return x;
+	}
+#if !defined(_MSC_VER)   // CONSTEXPRESSION: MSVC's double conversion is not constexpr
+	constexpr double PastExactRangeConstant = double(PastExactRange(3169u, 2000u));
+	static_assert(PastExactRangeConstant > 1.89 && PastExactRangeConstant < 1.91, "dbns<24,12> (3169, 2000) as a constant expression");
+#endif
+
 	int VerifyPastExactRange(bool reportTestCases) {
 		using D = dbns<24, 12, std::uint32_t>;
 		using X = efloat<112>;

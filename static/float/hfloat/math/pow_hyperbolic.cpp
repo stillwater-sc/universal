@@ -494,6 +494,10 @@ int VerifyRangeBelowOne(bool reportTestCases) {
 		if (!(r == wmax && errno == ERANGE)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<14,1> cos(0) = " << text_of(r) << " errno " << errno << ", expected maxpos with ERANGE\n"; }
 		errno = 0; r = exp(W(0));
 		if (!(r == wmax && errno == ERANGE)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<14,1> exp(0) = " << text_of(r) << " errno " << errno << ", expected maxpos with ERANGE\n"; }
+		// log2(0.5) = -1 lies past -maxpos: the range test went through double, where maxpos is 1.0
+		const W wmaxneg(SpecificValue::maxneg);
+		errno = 0; r = log2(W(0.5));
+		if (!(r == wmaxneg && errno == ERANGE)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<14,1> log2(0.5) = " << text_of(r) << " errno " << errno << ", expected maxneg with ERANGE\n"; }
 	}
 	// an in-range integer the significand cannot hold is rounded, not a range error: hfloat<1,7>
 	// log2(2^17) = 17 is 16 in one hex digit (#2204)

@@ -424,8 +424,14 @@ inline Hfloat tiny_result(const Hfloat& x) {
 template<typename Hfloat>
 inline Hfloat integer_or_range_error(int q) {
 	const Hfloat r(q);
+	if (q == 0) return r;
+	// a format whose range ends below 1 holds no nonzero integer; decided in the format, as
+	// double(maxpos) rounds hfloat<14,1>'s 1 - 2^-56 to 1.0 (#2204)
+	if (!Hfloat(1).isone()) { errno = ERANGE; return r; }
+	// otherwise maxpos >= 15: a log2 result, |q| <= 4 (emax + ndigits), lies well inside, and the
+	// comparison through double decides only a q far past it
 	const Hfloat top(SpecificValue::maxpos);
-	if (q != 0 && static_cast<double>(q < 0 ? -q : q) > static_cast<double>(top)) errno = ERANGE;
+	if (static_cast<double>(q < 0 ? -q : q) > static_cast<double>(top)) errno = ERANGE;
 	return r;
 }
 

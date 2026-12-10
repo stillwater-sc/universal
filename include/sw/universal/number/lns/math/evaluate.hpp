@@ -43,6 +43,9 @@ namespace sw { namespace universal { namespace lns_math {
 		E t = lns_rounding::exponentOf(x);
 		t.set_precision(W);
 		v = exp2(ldexp(t, -static_cast<int>(Lns::rbits)));
+		// efloat's exp2(0) returns an untagged 1, and f(1) then rounded at set_default_precision()'s
+		// bits: lns<48,40> asin(1) lost its last 18 bits at a default of 32 (#2204)
+		v.set_precision(W);
 		return x.sign() ? -v : v;
 	}
 

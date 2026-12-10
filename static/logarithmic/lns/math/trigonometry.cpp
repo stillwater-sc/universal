@@ -243,6 +243,19 @@ int VerifyInverseNearOne(bool reportTestCases) {
 			}
 		}
 	}
+	// the efloat engine's argument carries the working precision: exp2(0) returned an untagged 1, and
+	// asin(1) then rounded pi/2 at set_default_precision()'s bits (#2204)
+	{
+		const TestType one(1.0);
+		const TestType want = asin(one);
+		set_default_precision(32);
+		const TestType got = asin(one);
+		set_default_precision(0);
+		if (got != want) {
+			++nrOfFailedTests;
+			if (reportTestCases) ReportOneInputFunctionError("FAIL", "asin at a 32-bit efloat default", one, got, want);
+		}
+	}
 	return nrOfFailedTests;
 }
 

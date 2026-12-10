@@ -1067,7 +1067,7 @@ protected:
 	// result was 2^L in double, L = b log2(3) - a, whose error grows with b: dbns<24,12> at b = 2000
 	// was 1254 ulps off (#2204).
 	template<typename F>
-	static constexpr bool bracketPowerOfThree(uint64_t a, uint64_t b, F&& f) noexcept {
+	static bool bracketPowerOfThree(uint64_t a, uint64_t b, F&& f) noexcept {
 		if (b > (uint64_t(1) << 28) || a > (uint64_t(1) << 30)) return false;   // efloat's exponent range
 		// round to nearest, and leave efloat's mode and status flags as they were, as roundToNearest does:
 		// a dbns conversion is not an efloat computation (#2151)
@@ -1130,7 +1130,9 @@ protected:
 				const ExactE hi = floor(f / two32);
 				return (static_cast<uint64_t>(double(hi)) << 32) | static_cast<uint64_t>(double(f - hi * two32));
 			};
-			if (!bracketPowerOfThree(a, b, [&](const ExactE& lo, const ExactE& hi) {
+			// constant evaluation cannot run the bracket (efloat's thread-local mode and flags): it keeps
+			// the scaling fallback it had before (#2204)
+			if (std::is_constant_evaluated() || !bracketPowerOfThree(a, b, [&](const ExactE& lo, const ExactE& hi) {
 				const uint64_t l = floorOf(lo);
 				if (l != floorOf(hi)) return false;
 				magnitude = l;
@@ -1178,6 +1180,7 @@ protected:
 		}
 		// past exactBMax: the bracket of 3^b 2^-a, whose ends round to the same value (#2204)
 		auto bracketed = [&](TargetFloat& t) {
+			if (std::is_constant_evaluated()) return false;   // as in to_integer: the scaling fallback (#2204)
 			return bracketPowerOfThree(a, b, [&](const ExactE& lo, const ExactE& hi) {
 				const TargetFloat l = roundToNearest<TargetFloat>(lo);
 				if (!(l == roundToNearest<TargetFloat>(hi))) return false;
