@@ -820,6 +820,10 @@ int VerifyBridgeEdges(bool reportTestCases) {
 		if (!(-c47 < -f64) || -c47 == -f64) fail("cfloat<16,12>(-2^47) does not order below -fixpnt<64,16> maxpos");
 		// a fixpnt's lowest() is -2^47 itself
 		if (!(-c47 == F64(SpecificValue::maxneg))) fail("cfloat<16,12>(-2^47) does not equal fixpnt<64,16> maxneg");
+		// in Modulo the conversion back wraps 2^47 to -2^47 instead of saturating
+		using M64 = fixpnt<64, 16, Modulo, uint32_t>;
+		const M64 m64(SpecificValue::maxpos);
+		if (c47 == m64 || !(c47 > m64) || !(m64 < c47) || c47 < m64) fail("cfloat<16,12>(2^47) does not order above fixpnt<64,16,Modulo> maxpos");
 		// lns<8,0> holds 2^63 itself, with max_exponent 63
 		using L = lns<8, 0, uint8_t>;
 		const L lmax(SpecificValue::maxpos);
@@ -877,7 +881,10 @@ int VerifyMixedExactness(bool reportTestCases) {
 	// an exact type keeps double only inside double's range, and compares exactly past 53 bits
 	{
 		using C12 = cfloat<32, 12, uint32_t, true, false, false>;
-		const C12 big(std::ldexp(1.0, 1500));
+		// 2^1500, built in C12: std::ldexp(1.0, 1500) overflows double (CodeRabbit on #2208)
+		const C12 p500(std::ldexp(1.0, 500));
+		const C12 big = p500 * p500 * p500;
+		if (big.isinf() || !(big > C12(std::ldexp(1.0, 1000)))) fail("cfloat<32,12>(2^1500) fixture is not finite");
 		const integer<64> one(1);
 		if (!(one + big == big) || !(big + one == big)) fail("integer<64>(1) + cfloat<32,12>(2^1500) is not 2^1500");
 		if (!(one < big) || !(big > one) || one == big) fail("integer<64>(1) against cfloat<32,12>(2^1500)");
@@ -887,6 +894,38 @@ int VerifyMixedExactness(bool reportTestCases) {
 		const C8 c53(std::ldexp(1.0, 53));
 		if (p53plus1 == c53 || !(p53plus1 > c53) || !(c53 < p53plus1)) fail("integer<64>(2^53 + 1) against cfloat<32,8>(2^53)");
 		if (!(p53 == c53) || p53 < c53 || p53 > c53) fail("integer<64>(2^53) does not equal cfloat<32,8>(2^53)");
+	}
+	// two narrow values compute in double: the promoted cfloat<16,12> (3 fraction bits) rounded 1.0625
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using C5 = cfloat<16, 5, uint16_t, true, false, false>;
+		const C12 one(1.0);
+		const C5 x(1.0625);
+		if (!(double(one - x) == -0.0625)) fail("cfloat<16,12>(1) - cfloat<16,5>(1.0625) is not -0.0625");
+		if (!(double(x - one) == 0.0625)) fail("cfloat<16,5>(1.0625) - cfloat<16,12>(1) is not 0.0625");
+		C12 a = one;
+		a -= x;
+		if (!(double(a) == -0.0625)) fail("cfloat<16,12>(1) -= cfloat<16,5>(1.0625) is not -0.0625");
+		// a value past double's range still takes the promoted type
+		const C12 p500(std::ldexp(1.0, 500));
+		const C12 big = p500 * p500 * p500;
+		if ((big - x).isinf() || !(big - x == big)) fail("cfloat<16,12>(2^1500) - cfloat<16,5>(1.0625) is not 2^1500");
+	}
+	// a NaturalNumber's NaNN is unordered against a floating-point value
+	{
+		integer<8, uint8_t, IntegerNumberType::NaturalNumber> nann;
+		nann.clear();
+		if (nann == 0.5 || nann < 0.5 || nann > 0.5 || nann <= 0.5 || nann >= 0.5) fail("NaNN is ordered against 0.5");
+		if (!(nann != 0.5)) fail("NaNN != 0.5 is false");
+	}
+	// fixpnt::normalize into a reused triple, with the block type named explicitly
+	{
+		blocktriple<7, BlockTripleOperator::REP, uint8_t> t;
+		fixpnt<8, 4>(1.5).normalize<uint8_t>(t);
+		fixpnt<8, 4>(0.0625).normalize(t);
+		blocktriple<7, BlockTripleOperator::REP, uint8_t> fresh;
+		fixpnt<8, 4>(0.0625).normalize(fresh);
+		if (!(double(t) == double(fresh)) || t.scale() != fresh.scale()) fail("fixpnt<8,4>(0.0625) normalized into a reused triple differs from a fresh one");
 	}
 	return fails;
 }

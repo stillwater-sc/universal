@@ -2186,6 +2186,7 @@ constexpr int literal_range_side(IntType v) noexcept {
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename Real>
 constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs, Real v) noexcept {
 	if (v != v) return 2;
+	if (lhs.isnan()) return 2;   // a NaturalNumber's NaNN is unordered, as a NaN is (CodeRabbit on #2208)
 	constexpr bool isSigned = (NumberType == IntegerNumberType::IntegerNumber);
 	// an infinity is past every value; then the first integer past the largest stored value:
 	// 2^(nbits-1) signed, 2^nbits for an unsigned kind (a WholeNumber stores all ones from an unsigned

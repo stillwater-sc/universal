@@ -77,18 +77,22 @@ void accumulator_clear(quire<NumberType, capacity, LimbType>& q) {
 }
 
 /// q = v, exactly: v enters the quire as the unrounded product v * 1. A type that cannot hold 1
-/// (fixpnt with rbits == nbits: fixpnt<8,8>(1) saturates to 255/256, and 0.25 was assigned as 0,
-/// #2202) takes the exact products v * 2^-k, 2^k of them, with the largest 2^-k it holds.
+/// (fixpnt with rbits == nbits: fixpnt<8,8> holds at most 127/256, so 1 wraps to 0 in Modulo and
+/// saturates in Saturate, and 0.25 was assigned as 0, #2202) takes the exact products v * 2^-k,
+/// 2^k of them, with the largest 2^-k it holds. A type with no conversion from and to double takes
+/// the product with its 1.
 template<typename NumberType, unsigned capacity, typename LimbType, typename Value>
 	requires quire_accumulable<NumberType, capacity, LimbType> && std::same_as<Value, NumberType>
 void accumulator_assign(quire<NumberType, capacity, LimbType>& q, const Value& v) {
 	q.clear();
-	for (int k = 0; k <= 8; ++k) {
-		const double p = std::ldexp(1.0, -k);
-		const NumberType scale(p);
-		if (double(scale) != p) continue;
-		for (int i = 0; i < (1 << k); ++i) q += quire_mul(v, scale);
-		return;
+	if constexpr (requires(double d, const NumberType& t) { NumberType(d); static_cast<double>(t); }) {
+		for (int k = 0; k <= 8; ++k) {
+			const double p = std::ldexp(1.0, -k);
+			const NumberType scale(p);
+			if (static_cast<double>(scale) != p) continue;
+			for (int i = 0; i < (1 << k); ++i) q += quire_mul(v, scale);
+			return;
+		}
 	}
 	q += quire_mul(v, NumberType(1));   // no power of two down to 2^-8: the product with the type's 1
 }

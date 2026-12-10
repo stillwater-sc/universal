@@ -688,9 +688,13 @@ public:
 	// normalize: decompose the fixpnt value into a blocktriple<tfbits, REP> for quire accumulation.
 	// The leading one goes to the hidden bit and the tfbits bits below it follow; with
 	// tfbits >= nbits - 1 (quire_traits<fixpnt>::fbits) every significant bit is kept (#2202).
-	template<unsigned tfbits, typename TargetBlockType = bt>
+	// TargetBlockType comes first, so normalize<uint32_t>(tgt) still names the block type, with tfbits
+	// deduced from tgt. tgt is cleared first: the loop writes only the bits below the source's msb, and a
+	// reused triple kept its earlier bits above them (CodeRabbit on #2208).
+	template<typename TargetBlockType = bt, unsigned tfbits>
 	void normalize(blocktriple<tfbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
 		if (iszero()) { tgt.setzero(); return; }
+		tgt.clear();
 		tgt.setnormal();
 		tgt.setsign(isneg());
 		// get magnitude
