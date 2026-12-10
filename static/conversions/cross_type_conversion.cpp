@@ -1038,6 +1038,26 @@ int VerifyMixedExactness(bool reportTestCases) {
 		const integer<8, uint8_t, IntegerNumberType::WholeNumber> w(255u);
 		if (w == minusOne || !(w > minusOne) || !(minusOne < w)) fail("WholeNumber<8>(255) against enum -1");
 	}
+	// class-type literals keep literal_operand's checked conversion
+	{
+		struct D { operator double() const { return 1e300; } };
+		if (!(integer<8>(127) == D{})) fail("integer<8>(127) == wrapper of 1e300 (saturating conversion)");
+		struct U { operator unsigned long long() const { return std::numeric_limits<unsigned long long>::max(); } };
+		const integer<64, uint8_t, IntegerNumberType::WholeNumber> wmax(std::numeric_limits<unsigned long long>::max());
+		if (!(wmax == U{})) fail("WholeNumber<64>(ULLONG_MAX) == wrapper of ULLONG_MAX");
+	}
+	// a minimal UniversalNumber: explicit double conversion, iszero, sign; no constructor from double
+	{
+		struct Minimal {
+			explicit operator double() const { return 2.0; }
+			bool iszero() const { return false; }
+			bool sign() const { return false; }
+		};
+		using C5m = cfloat<16, 5, uint16_t, true, false, false>;
+		C5m c(1.0);
+		c += Minimal{};
+		if (!(double(c) == 3.0)) fail("cfloat<16,5>(1) += Minimal(2) is not 3");
+	}
 	// a literal operand that converts from an lvalue only
 	{
 		struct IntLike { operator int() & { return 7; } };

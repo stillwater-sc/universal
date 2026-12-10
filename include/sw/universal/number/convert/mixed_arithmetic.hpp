@@ -100,14 +100,17 @@ namespace detail {
 	template<typename T>
 	constexpr bool exact_double(const T& v, double& d) {
 		// a type without a constructor from double or an ==: no round trip to check, so no shortcut
+		// (the round trip sits in the else branch: statements after an if constexpr are instantiated)
 		if constexpr (!requires(double x, const T& t) { { T(x) == t } -> std::convertible_to<bool>; }) {
 			return false;
 		}
-		d = static_cast<double>(v);
-		if (d != d) return true;   // NaN, NaR: double propagates it
-		constexpr double inf = std::numeric_limits<double>::infinity();
-		if (d == inf || d == -inf) return is_infinite(v);
-		return T(d) == v;
+		else {
+			d = static_cast<double>(v);
+			if (d != d) return true;   // NaN, NaR: double propagates it
+			constexpr double inf = std::numeric_limits<double>::infinity();
+			if (d == inf || d == -inf) return is_infinite(v);
+			return T(d) == v;
+		}
 	}
 
 	// a and b split into high and low halves (Veltkamp), and the exact error of a * b - p (Dekker)
