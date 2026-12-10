@@ -12,9 +12,9 @@
 #
 # Known QEMU bug (#2161): QEMU 7.2 and later emulate the POWER9 instruction xststdcsp
 # wrongly, so a float subnormal tests as NaN, infinity and zero at once. Ubuntu 24.04's
-# and 26.04's cross compilers both default to -mcpu=power9, but only 26.04's emit the
-# instruction: GCC 15 uses it for float classification and 26.04's glibc libm uses it
-# throughout, so float-subnormal tests fail under emulation although the code is right.
+# and 26.04's cross compilers both default to -mcpu=power9; they differ in where the
+# instruction appears. GCC 15 uses it for float classification and 26.04's glibc libm uses
+# it throughout, so float-subnormal tests fail under emulation although the code is right.
 # GCC 13 does not use it for float classification (std::isinf, std::fpclassify) and glibc
 # 2.39's libm (Ubuntu 24.04) contains none; GCC 13 still emits it for an explicit
 # scalar_test_data_class builtin, which Universal does not call. Build and test with Ubuntu
