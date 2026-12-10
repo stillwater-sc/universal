@@ -67,9 +67,18 @@ int VerifyAccumulatorProtocol(double big, bool cancels, const std::string& tag) 
 		std::cerr << "FAIL: " << tag << " assign/value round trip\n";
 		++nrOfFailedTestCases;
 	}
+	// to bool: a nonzero sum is true, also below 1 (CodeRabbit on #2208)
+	if (!accumulator_value(q, std::type_identity<bool>{})) {
+		std::cerr << "FAIL: " << tag << " value<bool> of 0.75 is false\n";
+		++nrOfFailedTestCases;
+	}
 	accumulator_clear(q);
 	if (!q.iszero()) {
 		std::cerr << "FAIL: " << tag << " clear\n";
+		++nrOfFailedTestCases;
+	}
+	if (accumulator_value(q, std::type_identity<bool>{})) {
+		std::cerr << "FAIL: " << tag << " value<bool> of 0 is true\n";
 		++nrOfFailedTestCases;
 	}
 
@@ -155,6 +164,18 @@ int VerifyRoundOut() {
 	constexpr std::type_identity<float>  to_float{};
 	const Scalar one(1), three(3);
 
+	// to bool: nonzero below double's range, where the double rounds to 0 (CodeRabbit on #2208)
+	{
+		quire<double> qd;
+		accumulator_clear(qd);
+		const double dmin = std::numeric_limits<double>::denorm_min();
+		accumulator_add_product(qd, dmin, dmin);
+		if (!accumulator_value(qd, std::type_identity<bool>{})) {
+			std::cerr << "FAIL: quire<double> holding denorm_min^2 converts to false\n";
+			++nrOfFailedTestCases;
+		}
+	}
+
 	// 1 + 3*2^-54: nearest double is 1 + 2^-52; truncation gives 1
 	Quire q = sum({ {one, one}, {three * p2(-27), p2(-27)} });
 	check("1 + 3*2^-54 to double", accumulator_value(q, to_double), 1.0 + std::ldexp(1.0, -52));
@@ -199,6 +220,84 @@ int VerifyRoundOut() {
 	Quire z;
 	accumulator_clear(z);
 	check("0 to double", accumulator_value(z, to_double), 0.0);
+	return nrOfFailedTestCases;
+}
+
+// accumulator_value to a result other than float, double or the element type rounds once, and
+// accumulator_assign is exact for a type that cannot hold 1 (#2202)
+int VerifyRoundOnce() {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	{
+		// 1 + 2^-24 + 2^-60 to cfloat<32,8>: through the rounded double it is the tie 1 + 2^-24, which
+		// goes to 1; rounded once it is 1 + 2^-23
+		using P = posit<32, 2>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		quire<P> q;
+		accumulator_clear(q);
+		accumulator_add_product(q, P(1), P(1));
+		accumulator_add_product(q, P(std::ldexp(1.0, -12)), P(std::ldexp(1.0, -12)));
+		accumulator_add_product(q, P(std::ldexp(1.0, -30)), P(std::ldexp(1.0, -30)));
+		const C got = accumulator_value(q, std::type_identity<C>{});
+		if (double(got) != 1.0 + std::ldexp(1.0, -23)) {
+			std::cerr << "FAIL: 1 + 2^-24 + 2^-60 to cfloat<32,8> gives " << got << '\n';
+			++nrOfFailedTestCases;
+		}
+		// an integral result reads every bit, not a 53-bit double: 2^60 + 1
+		quire<P> w;
+		accumulator_clear(w);
+		accumulator_add_product(w, P(std::ldexp(1.0, 30)), P(std::ldexp(1.0, 30)));
+		accumulator_add_product(w, P(1), P(1));
+		const std::int64_t n = accumulator_value(w, std::type_identity<std::int64_t>{});
+		if (n != (std::int64_t(1) << 60) + 1) {
+			std::cerr << "FAIL: 2^60 + 1 to int64 gives " << n << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
+	{
+		// fixpnt<8,8> holds [-1/2, 1/2): 1 saturates, and v * 1 was not v
+		using F = fixpnt<8, 8, Modulo, uint8_t>;
+		for (double v : { 0.25, -0.5, 0.49609375, -0.00390625 }) {
+			quire<F> q;
+			accumulator_assign(q, F(v));
+			if (accumulator_value(q, std::type_identity<double>{}) != v) {
+				std::cerr << "FAIL: accumulator_assign(fixpnt<8,8>(" << v << ")) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+				++nrOfFailedTestCases;
+			}
+		}
+	}
+	{
+		// a saturating fixpnt<64,64> stores 0.5 as 0.5 - 2^-64, which reads as 0.5 in double: it is not
+		// an exact scale, and 0.25 was assigned as 0.25 - 2^-65 (CodeRabbit on #2208)
+		using F = fixpnt<64, 64, Saturate, uint32_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.25));
+		for (int i = 0; i < 4; ++i) accumulator_add_product(q, F(-0.25), F(0.25));
+		if (!q.iszero()) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<64,64,Saturate>(0.25)) is not exact\n";
+			++nrOfFailedTestCases;
+		}
+	}
+	{
+		// fixpnt<2,1> holds -1, -0.5, 0 and 0.5: its max() 0.5 is an exact scale
+		using F = fixpnt<2, 1, Modulo, uint8_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.5));
+		if (accumulator_value(q, std::type_identity<double>{}) != 0.5) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<2,1>(0.5)) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
+	{
+		// the saturating fixpnt<2,1> too (CodeRabbit on #2208)
+		using F = fixpnt<2, 1, Saturate, uint8_t>;
+		quire<F> q;
+		accumulator_assign(q, F(0.5));
+		if (accumulator_value(q, std::type_identity<double>{}) != 0.5) {
+			std::cerr << "FAIL: accumulator_assign(fixpnt<2,1,Saturate>(0.5)) gives " << accumulator_value(q, std::type_identity<double>{}) << '\n';
+			++nrOfFailedTestCases;
+		}
+	}
 	return nrOfFailedTestCases;
 }
 
@@ -296,6 +395,7 @@ try {
 	using client::VerifyAccumulatorProtocol;
 	nrOfFailedTestCases += ReportTestResult(client::VerifyProtocolConstraints(), "quire", "protocol constraints");
 	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOut(), "quire<cfloat<32,8>>", "round-out to float/double");
+	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOnce(), "quire", "round-out once, exact assign");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<16, 1>>(4096.0, true, "posit<16,1>"), "quire<posit<16,1>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<32, 2>>(1048576.0 * 1024.0 * 1024.0, true, "posit<32,2>"), "quire<posit<32,2>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<bposit<16, 6, 5, std::uint16_t>>(4096.0, true, "bposit<16,6,5>"), "quire<bposit<16,6,5>>", "accumulator protocol");

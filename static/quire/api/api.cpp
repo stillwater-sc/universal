@@ -247,10 +247,9 @@ try {
 	}
 
 	nrOfFailedTestCases += ReportTestResult(0, "quire<posit<16,1>>", "api demonstration");
-#endif
 
-#if REGRESSION_LEVEL_2
-	// Test with posit<32,2>
+	// Test with posit<32,2>: the sum 1500.5 is exact, in the quire and in the posit (#2202: this ran
+	// only at level 2, against a 0.001 tolerance)
 	{
 		using Posit = posit<32, 2>;
 		using Quire = quire<Posit>;
@@ -259,12 +258,15 @@ try {
 		q = 1000;
 		q += Posit(500.5);
 		Posit result = quire_resolve(q);
-		if (std::abs(double(result) - 1500.5) > 0.001) {
+		if (double(result) != 1500.5) {
 			++nrOfFailedTestCases;
-			if (reportTestCases) std::cerr << "FAIL: posit<32,2> quire test\n";
+			if (reportTestCases) std::cerr << "FAIL: posit<32,2> quire 1000 + 500.5 is " << result << ", not 1500.5\n";
 		}
 	}
 	nrOfFailedTestCases += ReportTestResult(0, "quire<posit<32,2>>", "api verification");
+#endif
+
+#if REGRESSION_LEVEL_2
 #endif
 
 #if REGRESSION_LEVEL_3

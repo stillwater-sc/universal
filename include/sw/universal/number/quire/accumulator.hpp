@@ -36,11 +36,11 @@
 // accumulation of those rounded products is still exact, but each term carries
 // one product rounding.
 //
-// accumulator_value rounds to nearest, ties to even, exactly once when the
-// result is the element type (quire_resolve) or float/double (rounded here
-// from the full quire, not through convert_to<>(), which truncates to 53 bits).
-// Any other result type is reached through the correctly rounded double, so it
-// may round twice.
+// accumulator_value rounds exactly once when the result is the element type
+// (quire_resolve), float or double, an integral type (the integer-cast rule), or
+// a type convert_to<>() reaches through double rounded to odd (at most 51
+// significand bits inside double's range). A wider result type is reached
+// through the correctly rounded double, so it may round twice.
 //
 // The functions apply to quire<NT, capacity, LimbType> whenever NT has an
 // ADL-visible quire_mul and quire_resolve, which every Universal number type
@@ -60,6 +60,20 @@
 #include <universal/number/quire/quire_fwd.hpp>
 
 namespace sw { namespace universal {
+template<unsigned nbits, unsigned rbits, typename bt, auto... x> class lns;
+template<unsigned nbits, unsigned fbbits, typename bt, auto... x> class dbns;
+namespace detail {
+	// a logarithmic type rounds its exponent, not a binary significand: a double rounded to odd does
+	// not keep its rounding decisions (CodeRabbit on #2208)
+	template<typename T> struct is_logarithmic_number : std::false_type {};
+	template<unsigned nbits, unsigned rbits, typename bt, auto... x>
+	struct is_logarithmic_number<lns<nbits, rbits, bt, x...>> : std::true_type {};
+	template<unsigned nbits, unsigned fbbits, typename bt, auto... x>
+	struct is_logarithmic_number<dbns<nbits, fbbits, bt, x...>> : std::true_type {};
+}
+}}
+
+namespace sw { namespace universal {
 
 // Does NT provide the exact product and the single round-out a quire needs?
 template<typename NumberType, unsigned capacity, typename LimbType>
@@ -76,12 +90,31 @@ void accumulator_clear(quire<NumberType, capacity, LimbType>& q) {
 	q.clear();
 }
 
-/// q = v, exactly: v enters the quire as the unrounded product v * 1
+/// q = v, exactly: v enters the quire as the unrounded product v * 1. A type that cannot hold 1
+/// (fixpnt with rbits == nbits: fixpnt<8,8> holds at most 127/256, so 1 wraps to 0 in Modulo and
+/// saturates in Saturate, and 0.25 was assigned as 0, #2202) takes the exact products v * 2^-k,
+/// 2^k of them, with the largest 2^-k it holds. A type with no conversion from and to double takes
+/// the product with its 1.
 template<typename NumberType, unsigned capacity, typename LimbType, typename Value>
 	requires quire_accumulable<NumberType, capacity, LimbType> && std::same_as<Value, NumberType>
 void accumulator_assign(quire<NumberType, capacity, LimbType>& q, const Value& v) {
 	q.clear();
-	q += quire_mul(v, NumberType(1));
+	if constexpr (requires(double d, const NumberType& t) { NumberType(d); static_cast<double>(t); }) {
+		for (int k = 0; k <= 8; ++k) {
+			const double p = std::ldexp(1.0, -k);
+			const NumberType scale(p);
+			if (static_cast<double>(scale) != p) continue;
+			// a saturated scale reads as p in double: fixpnt<64,64> stores 0.5 as 0.5 - 2^-64. Every finite
+			// value lies below 2^max_exponent, so 2^-k is held only below it; fixpnt<2,1> holds max() = 0.5
+			// itself (CodeRabbit on #2208)
+			if constexpr (std::numeric_limits<NumberType>::is_specialized) {
+				if (-k >= std::numeric_limits<NumberType>::max_exponent) continue;
+			}
+			for (int i = 0; i < (1 << k); ++i) q += quire_mul(v, scale);
+			return;
+		}
+	}
+	q += quire_mul(v, NumberType(1));   // no power of two down to 2^-8: the product with the type's 1
 }
 
 /// q += a * b. The product is exact for posit, bposit, cfloat and fixpnt;
@@ -103,6 +136,10 @@ Real quire_round_to(const quire<NumberType, capacity, LimbType>& q) {
 	if (q.isinf()) return q.sign() ? -std::numeric_limits<Real>::infinity() : std::numeric_limits<Real>::infinity();  // #2019
 	if (q.isoverflow()) return q.sign() ? -std::numeric_limits<Real>::infinity() : std::numeric_limits<Real>::infinity();  // past the accumulator (#2094)
 	if (q.iszero()) return q.sign() ? -Real(0) : Real(0);
+	if constexpr (sizeof(Real) <= 8) {
+		// float and double: convert_to rounds limb by limb, once, the same way (#2107, #2202)
+		return q.template convert_to<Real>();
+	}
 
 	constexpr int digits = std::numeric_limits<Real>::digits;
 	constexpr int emin   = std::numeric_limits<Real>::min_exponent - 1;  // scale of the smallest normal
@@ -141,18 +178,32 @@ Real quire_round_to(const quire<NumberType, capacity, LimbType>& q) {
 }
 
 /// The round-out. To the element type: quire_resolve, one rounding. To float or
-/// double: quire_round_to, one rounding. Otherwise through the correctly rounded
-/// double, which may round twice.
+/// double: quire_round_to, one rounding. To an integral type or a narrow one:
+/// convert_to, one rounding. To bool: whether the sum is nonzero. Otherwise through the correctly
+/// rounded double, which may round twice.
 template<typename NumberType, unsigned capacity, typename LimbType, typename Result>
 	requires quire_accumulable<NumberType, capacity, LimbType>
 Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::type_identity<Result>) {
 	if constexpr (std::is_same_v<Result, NumberType>) {
 		return quire_resolve(q);
 	}
+	else if constexpr (std::is_same_v<Result, bool>) {
+		return !q.iszero();   // nonzero, also below double's range (CodeRabbit on #2208)
+	}
 	else if constexpr (std::is_same_v<Result, float> || std::is_same_v<Result, double>) {
 		return quire_round_to<Result>(q);
 	}
+	else if constexpr (std::is_integral_v<Result> ||
+	                   (std::numeric_limits<Result>::is_specialized && sizeof(Result) <= 8 && quire_converts_through_double_v<Result> &&
+	                    !detail::is_logarithmic_number<Result>::value)) {
+		// once: convert_to rounds to odd through double, and Result's rounding of that is correct (a type
+		// with numeric_limits, which says it rounds to its own digits; a wrapper of a double would keep
+		// the odd bit, CodeRabbit on #2208); an
+		// integral Result takes the integer-cast rule from every bit, not a 53-bit double (#2202)
+		return q.template convert_to<Result>();
+	}
 	else {
+		// a Result wider than double: through the correctly rounded double, which may round twice
 		return static_cast<Result>(quire_round_to<double>(q));
 	}
 }

@@ -15,6 +15,7 @@
 //   max(src_precision, tgt_precision) <= long double fraction  ->  long double (80-bit on x86/x87)
 //   narrowing between dd/qd/cfloat past the intermediate        ->  round to odd in it, then once
 //   wider, floating-point Target                               ->  a double expansion of the source
+//   posit/cfloat source past double's range                    ->  blocktriple, rounded once (#2202)
 //   otherwise                                                  ->  long double, or double without it
 //
 // Note: on MSVC and ARM, long double == double (both 64-bit), so those platforms
@@ -51,12 +52,15 @@
 #include <cmath>
 #include <universal/utility/directives.hpp>   // LONG_DOUBLE_SUPPORT
 #include <universal/traits/cross_type_traits.hpp>
+#include <universal/internal/blocktriple/blocktriple_fwd.hpp>
+#include <universal/number/shared/specific_value_encoding.hpp>
 
 namespace sw { namespace universal {
 
 class dd;
 class qd;
 template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating> class cfloat;
+template<unsigned nbits, unsigned es, typename bt> class posit;
 
 ////////////////////////////////////////////////////////////////////
 // detail: precision-aware intermediate cast helpers
@@ -354,6 +358,133 @@ bool flushed_below_target_min(const Source& src, double r, Target& out) noexcept
 	return true;
 }
 
+// Whether every finite value of T lies inside double's range, its lowest bit included: the scale of
+// its largest binade is below 1024 and its lowest bit, min_exponent - digits, is at or above double's
+// smallest subnormal, 2^-1074. A type outside it, posit<32,6> (maxpos 2^1920) or cfloat<32,12>
+// (2^2047), lost its value in the double the cast went through: posit<32,6>(2^1920) -> cfloat<32,12>
+// was inf, and cfloat<32,12>(2^-2055) -> posit<32,6> was 0, not minpos (#2202). A type without a
+// numeric_limits specialization is assumed to fit, as before.
+template<typename T>
+constexpr bool fits_double_range() {
+	if constexpr (std::is_object_v<T> && !std::is_array_v<T>) {
+		if constexpr (std::numeric_limits<T>::is_specialized) {
+			return std::numeric_limits<T>::max_exponent <= std::numeric_limits<double>::max_exponent &&
+			       std::numeric_limits<T>::min_exponent - std::numeric_limits<T>::digits >=
+			           std::numeric_limits<double>::min_exponent - std::numeric_limits<double>::digits;
+		}
+		else return true;
+	}
+	else return true;
+}
+template<typename T>
+inline constexpr bool fits_double_range_v = fits_double_range<T>();
+
+// The exact bridge between two binary floating-point types that decompose into a blocktriple and
+// round out of one: the source's normalize() gives its sign, scale and every significand bit, and the
+// target's convert() rounds that once, at any scale. An opt-in, like is_binary_expansion_type: posit
+// and cfloat, whose normalize() is exact at their own fraction width. It carries a value past
+// double's range (#2202), where the double intermediate overflows or flushes it.
+template<typename T> struct is_blocktriple_bridge_type : std::false_type {};
+template<unsigned nbits, unsigned es, typename bt>
+struct is_blocktriple_bridge_type<posit<nbits, es, bt>> : std::true_type {};
+template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
+struct is_blocktriple_bridge_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
+
+// The target rounds a blocktriple to the blocktriple's own fbits (roundingDecision), so the source's
+// bits are handed over in a MUL blocktriple of the target's width: 2 * fbits fraction bits below the
+// hidden bit, the source's bits below those folded into the lowest as a sticky bit. Handing over the
+// source's REP blocktriple rounded at the source's width, and cfloat then masked the extra bits:
+// posit<32,6>(1.5) -> cfloat<32,12> was 1 (CodeRabbit on #2208). 2 * fbits >= fbits + 2 keeps the
+// round and sticky bits apart, which needs a target with at least 2 fraction bits; a target with one
+// is rounded here, to nearest even, and handed over exact (posit<32,6> maxpos -> cfloat<14,12>).
+template<typename T> struct is_cfloat_type : std::false_type {};
+template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
+struct is_cfloat_type<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
+
+template<typename Target, typename Source>
+concept blocktriple_castable = is_blocktriple_bridge_type<Target>::value && is_blocktriple_bridge_type<Source>::value &&
+	requires { requires Target::fbits >= 1u; } &&
+	requires(const Source& s, Target& t,
+	         blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType>& r,
+	         const blocktriple<Target::fbits, BlockTripleOperator::MUL, typename Target::BlockType>& m) {
+		s.normalize(r);
+		convert(m, t);
+	};
+
+// src rounded once to Target through the blocktriple bridge. false for a zero or a non-finite value,
+// which keep the plain path (the double carries a zero's sign, an infinity and a NaN).
+template<typename Target, typename Source>
+constexpr bool cast_via_blocktriple(const Source& src, Target& out) noexcept {
+	if (src.iszero()) return false;
+	if constexpr (requires { src.isnar(); }) { if (src.isnar()) return false; }
+	if constexpr (requires { src.isnan(); }) { if (src.isnan()) return false; }
+	if constexpr (requires { src.isinf(); }) { if (src.isinf()) return false; }
+	constexpr int SF = static_cast<int>(Source::fbits);
+	constexpr int TF = static_cast<int>(Target::fbits);
+	using TB = typename Target::BlockType;
+	// the source's own block type: cfloat's wide normalize copies blocks by index, and a narrower
+	// block type kept only the low bits of each (CodeRabbit on #2208)
+	blocktriple<Source::fbits, BlockTripleOperator::REP, typename Source::BlockType> r;   // hidden bit at SF
+	src.normalize(r);
+	// a posit's encoder takes a blocktriple of any width and rounds at its own regime: a window of
+	// at least 2 fraction bits keeps its round and sticky bits apart, also for a posit with one
+	// fraction bit, which the double fallback turned into NaR past double's range (CodeRabbit on #2208)
+	constexpr int TW = (TF >= 2 || is_cfloat_type<Target>::value) ? TF : 2;
+	blocktriple<static_cast<unsigned>(TW), BlockTripleOperator::MUL, TB> m;   // hidden bit at the radix, 2 * TW
+	m.setnormal();
+	m.setsign(r.sign());
+	m.setscale(r.scale());
+	m.setradix();
+	if constexpr (TW >= 2) {
+		for (int j = SF; j >= 0; --j) {
+			if (!r.test(static_cast<unsigned>(j))) continue;
+			const int d = 2 * TW - (SF - j);
+			m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));   // below the window: the sticky bit
+		}
+	}
+	else {
+		// a cfloat with one fraction bit: its converter rounds at its own fbits, so it is rounded to
+		// nearest even here and handed the exact result
+		{
+			const bool f = (SF >= 1) && r.test(static_cast<unsigned>(SF - 1));
+			const bool guard = (SF >= 2) && r.test(static_cast<unsigned>(SF - 2));
+			bool sticky = false;
+			for (int j = SF - 3; j >= 0; --j) sticky = sticky || r.test(static_cast<unsigned>(j));
+			constexpr int emin = std::numeric_limits<Target>::min_exponent - 1;   // smallest normal scale
+			int scale = r.scale();
+			bool frac = false;
+			if (scale >= emin) {
+				frac = f;
+				if (guard && (sticky || f)) {
+					if (f) { frac = false; ++scale; }   // 1.1 + ulp carries into 10.0
+					else frac = true;
+				}
+			}
+			else if (!Target::hasSubnormals) {
+				return false;   // below the normal range of a cfloat without subnormals: its own rule
+			}
+			else if (scale == emin - 1) {
+				// between the one subnormal, 2^(emin-1), and 2^emin: f is the rounding bit and the
+				// subnormal is odd, so a set f rounds up, a tie included
+				if (f) scale = emin;
+			}
+			else if (scale == emin - 2) {
+				// between 0 and 2^(emin-1): the hidden bit is the rounding bit and 0 is even
+				if (!(f || guard || sticky)) return false;   // a tie: zero, which the plain path signs
+				scale = emin - 1;
+			}
+			else {
+				return false;   // below half the subnormal: zero
+			}
+			m.setscale(scale);
+			m.setbit(static_cast<unsigned>(2 * TF));   // hidden bit
+			if (frac) m.setbit(static_cast<unsigned>(2 * TF - 1));
+		}
+	}
+	convert(m, out);
+	return true;
+}
+
 template<typename Target, typename Source>
 bool cast_round_once(const Source& src, Target& out) noexcept {
 	constexpr unsigned tgtPrec = precision_bits_v<Target>;
@@ -438,6 +569,11 @@ constexpr Target universal_cast(const Source& src) noexcept {
 		Target t{};
 		if (detail::cast_via_double_expansion<Target>(src, t)) return t;
 	}
+	if constexpr (!detail::fits_double_range_v<Source> && detail::blocktriple_castable<Target, Source>) {
+		// past double's range: the double would overflow or flush the value (#2202)
+		Target t{};
+		if (detail::cast_via_blocktriple<Target>(src, t)) return t;
+	}
 	if constexpr (maxPrec <= 52u || !LONG_DOUBLE_SUPPORT) {
 		// Both types fit within double's 52-bit significand -- exact. Without long double
 		// support the types have no long double conversion to go through.
@@ -479,6 +615,13 @@ constexpr Target& universal_assign(Target& tgt, const Source& src) noexcept {
 	if constexpr (maxPrec > detail::intermediate_fraction_bits && detail::double_expansion_castable<Target, Source>) {
 		Target t{};
 		if (detail::cast_via_double_expansion<Target>(src, t)) {
+			tgt = t;
+			return tgt;
+		}
+	}
+	if constexpr (!detail::fits_double_range_v<Source> && detail::blocktriple_castable<Target, Source>) {
+		Target t{};
+		if (detail::cast_via_blocktriple<Target>(src, t)) {
 			tgt = t;
 			return tgt;
 		}

@@ -26,7 +26,13 @@
 
 #include <type_traits>
 #include <concepts>
+#include <bit>
+#include <compare>
+#include <cstdint>
+#include <cmath>
+#include <limits>
 #include <universal/traits/cross_type_traits.hpp>
+#include <universal/number/convert/universal_convert.hpp>
 
 namespace sw { namespace universal {
 
@@ -38,17 +44,299 @@ namespace sw { namespace universal {
 //   2. The operands are different types (same-type ops are handled
 //      by each number system's own operators)
 //
-// The computation is performed in double precision and converted
-// to the promoted result type. This is correct for types with
-// <= 52 bits of precision and provides a reasonable approximation
-// for wider types.
+// Two operand types whose every value a double holds (at most 52 fraction bits, inside its range)
+// compute in double, where + - * / of the two is exact or rounded once, and the result is rounded
+// to the promoted type. Any other pair is converted to the promoted type with universal_cast, which
+// rounds once and keeps a value past double's range, and computes in that type's arithmetic: in
+// double, cfloat<32,12>(2^1500) + posit<16,1>(1) overflowed to inf, and dd(1 + 2^-80) times
+// cfloat<16,5>(1) lost its low limb (#2202). Converting a narrow pair to the promoted type first
+// would round the wider operand before the operation rounds again (posit<32,2> + cfloat<32,8>).
+
+namespace detail {
+	// an exact type (integer, fixpnt, rational): converting the other operand into it would truncate a
+	// fraction before the operation, integer<64>(2) * fixpnt<32,16>(0.5) gave 0 (CodeRabbit on #2208)
+	template<typename T>
+	constexpr bool is_exact_type() {
+		if constexpr (has_limits_v<T>) return std::numeric_limits<T>::is_exact;
+		else return false;
+	}
+
+	// every value of T1 and of T2 is a double: comparisons are exact in double
+	template<typename T1, typename T2>
+	inline constexpr bool exact_in_double_v =
+		fits_double_range_v<T1> && fits_double_range_v<T2> &&
+		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
+
+	// the arithmetic operators compute in double when every value of both is a double, or when one is
+	// an exact type and both lie inside double's range: an exact promoted type would truncate the
+	// other's fraction first. Past double's range the promoted type keeps the value: in double,
+	// integer<64>(1) + cfloat<32,12>(2^1500) overflowed to inf (CodeRabbit on #2208)
+	template<typename T1, typename T2>
+	inline constexpr bool computes_in_double_v =
+		exact_in_double_v<T1, T2> ||
+		((is_exact_type<T1>() || is_exact_type<T2>()) && fits_double_range_v<T1> && fits_double_range_v<T2>);
+
+	// an infinity of T, told apart from a finite value past double's range, which also reads as inf
+	template<typename T>
+	constexpr bool is_infinite(const T& v) noexcept {
+		if constexpr (requires { v.isinf(); }) return v.isinf();
+		else return false;
+	}
+
+	// operands of at most 52 fraction bits and a result of at most 50: double holds every value of either
+	// operand inside its range, so a
+	// pair of such values computes in double, as before #2202, where the promoted type would round the
+	// narrower-range operand first: cfloat<16,12>(1) - cfloat<16,5>(1.0625) gave 0, as cfloat<16,12>
+	// has 3 fraction bits (CodeRabbit on #2208). An inexact double result is rounded to odd from its
+	// exact error, so the result type's rounding of it is the single correct one (that needs 2 bits
+	// more than the result type: 50 + 2 <= 52; the operands only need to be doubles). A value past double's range, a result that overflows
+	// or underflows it, or a zero divisor (the type's own division signals it) takes the promoted type.
+	template<typename T1, typename T2, typename R>
+	inline constexpr bool narrow_values_v =
+		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u && precision_bits_v<R> <= 50u;
+
+	// whether v is exactly the double d; an infinity only from an infinite v: a saturating cfloat's maxpos
+	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
+	template<typename T>
+	constexpr bool exact_double(const T& v, double& d) {
+		// a type without a constructor from double or an ==: no round trip to check, so no shortcut
+		// (the round trip sits in the else branch: statements after an if constexpr are instantiated)
+		if constexpr (!requires(double x, const T& t) { { T(x) == t } -> std::convertible_to<bool>; }) {
+			return false;
+		}
+		else {
+			d = static_cast<double>(v);
+			if (d != d) return true;   // NaN, NaR: double propagates it
+			constexpr double inf = std::numeric_limits<double>::infinity();
+			if (d == inf || d == -inf) return is_infinite(v);
+			return T(d) == v;
+		}
+	}
+
+	// a and b split into high and low halves (Veltkamp), and the exact error of a * b - p (Dekker)
+	constexpr double two_product_error(double a, double b, double p) {
+		constexpr double splitter = 134217729.0;   // 2^27 + 1
+		const double ta = splitter * a, ah = ta - (ta - a), al = a - ah;
+		const double tb = splitter * b, bh = tb - (tb - b), bl = b - bh;
+		return ((ah * bh - p) + ah * bl + al * bh) + al * bl;
+	}
+
+	template<char op, typename T1, typename T2>
+	constexpr bool op_in_double(const T1& a, const T2& b, double& r) {
+		double da{}, db{};
+		if (!exact_double(a, da) || !exact_double(b, db)) return false;
+		constexpr double inf = std::numeric_limits<double>::infinity();
+		auto finite = [](double x) { return x > -inf && x < inf; };
+		auto mag = [](double x) { return x < 0.0 ? -x : x; };
+		// a NaN takes the type's own operator, which signals a signaling NaN (CodeRabbit on #2208)
+		if (da != da || db != db) return false;
+		if (!finite(da) || !finite(db)) {   // infinite operands: as double gives them
+			switch (op) {
+			case '+': r = da + db; break;
+			case '-': r = da - db; break;
+			case '*': r = da * db; break;
+			default:  if (db == 0.0) return false; r = da / db; break;
+			}
+			return true;
+		}
+		if (op == '/' && db == 0.0) return false;
+		// the Dekker split overflows near double's top, and its error terms underflow near its bottom
+		constexpr double hi = 0x1p995, lo = 0x1p-969;
+		if ((op == '*' || op == '/') && (mag(da) > hi || mag(db) > hi)) return false;
+		// a subnormal or tiny operand underflows the residual terms, which then read as exact
+		if ((op == '*' || op == '/') && ((da != 0.0 && mag(da) < lo) || (db != 0.0 && mag(db) < lo))) return false;
+		double err = 0.0;
+		switch (op) {
+		case '+': case '-': {
+			const double bb = (op == '+') ? db : -db;
+			r = da + bb;
+			const double bv = r - da, av = r - bv;
+			err = (da - av) + (bb - bv);   // TwoSum: r + err == da + bb exactly
+			break;
+		}
+		case '*':
+			r = da * db;
+			if (r != 0.0 && mag(r) < lo) return false;
+			err = two_product_error(da, db, r);
+			break;
+		default: {
+			r = da / db;
+			if (r != 0.0 && mag(r) < lo) return false;
+			if (mag(r) > hi) return false;   // the split of r would overflow (CodeRabbit on #2208)
+			const double pe = two_product_error(r, db, r * db);
+			const double rem = (da - r * db) - pe;   // da - r * db, exactly
+			err = (db < 0.0) ? -rem : rem;            // the sign of da / db - r
+			break;
+		}
+		}
+		if (!finite(r)) return false;                                                // overflow
+		if (r != 0.0 && mag(r) < std::numeric_limits<double>::min()) return false;   // subnormal
+		if (r == 0.0 && (op == '*' || op == '/') && da != 0.0 && db != 0.0) return false;   // underflow
+		if (err != 0.0) {
+			// round to odd: an even r moves one ulp toward the exact value
+			std::uint64_t u = std::bit_cast<std::uint64_t>(r);
+			if ((u & 1u) == 0u) {
+				const bool away = (r > 0.0) == (err > 0.0);   // the exact value is farther from zero
+				u = away ? u + 1u : u - 1u;
+				r = std::bit_cast<double>(u);
+			}
+		}
+		return true;
+	}
+
+
+	template<typename R, typename T>
+	constexpr R to_promoted(const T& v) noexcept {
+		if constexpr (std::is_same_v<R, T>) return v;
+		else return universal_cast<R>(v);
+	}
+
+	// x against y, exactly, for x of the promoted type R. y is converted to R; universal_cast rounds
+	// monotonically, so a y that lands off x orders as its rounding does. When it lands on x, y is
+	// compared in its own type with x converted back to it, which is x itself when Y holds x.
+	template<typename R, typename Y>
+	constexpr std::partial_ordering compare_promoted(const R& x, const Y& y) noexcept {
+		const double dx = static_cast<double>(x), dy = static_cast<double>(y);
+		if (dx != dx || dy != dy) return std::partial_ordering::unordered;   // NaN, NaR
+		// an infinity orders before any conversion: posit has none, and cfloat(+inf) became NaR, which
+		// orders below every posit (CodeRabbit on #2208)
+		const bool xi = is_infinite(x), yi = is_infinite(y);
+		if (xi || yi) {
+			const int xs = xi ? (x.sign() ? -1 : 1) : 0, ys = yi ? (y.sign() ? -1 : 1) : 0;
+			return xs <=> ys;
+		}
+		const R ry = universal_cast<R>(y);
+		if (x < ry) return std::partial_ordering::less;
+		if (ry < x) return std::partial_ordering::greater;
+		if (!(x == ry)) return std::partial_ordering::unordered;
+		// y rounded onto x. Where both are finite doubles that differ, their order is the values'
+		// (rounding to double is monotone): the conversion back to Y may saturate, and fixpnt<32,16>
+		// maxpos = 32768 - 2^-16 against cfloat<16,12>(32768) read as equal (CodeRabbit on #2208)
+		const double inf = std::numeric_limits<double>::infinity();
+		if (dx != dy && dx > -inf && dx < inf && dy > -inf && dy < inf) return dx <=> dy;
+		// x converted back onto the end of Y's range may be a saturation, not x. Every finite Y lies at
+		// or below 2^max_exponent in magnitude, so an x whose leading bit is past it lies past Y's end;
+		// at it, x does too when Y's end lies below 2^max_exponent: fixpnt<64,16> maxpos is 2^47 - 2^-16,
+		// and cfloat<16,12>(2^47) rounds from it and saturates back to it, with one double. lns<8,0>
+		// holds 2^63 itself, with max_exponent 63; a Y of at most 53 digits says so exactly in double,
+		// and a wider one (fixpnt, integer, posit) ends below 2^max_exponent (CodeRabbit on #2208)
+		// zero has no scale to test against Y's ends: cfloat's -0 reports scale -1, and compared below
+		// fixpnt<.,.>(0) (CodeRabbit on #2208); x == ry already, so the conversion back decides it
+		if constexpr (std::numeric_limits<Y>::is_specialized && requires { x.scale(); x.iszero(); }) {
+		  if (!x.iszero()) {
+			constexpr int me = std::numeric_limits<Y>::max_exponent;
+			const Y top = std::numeric_limits<Y>::max(), bottom = std::numeric_limits<Y>::lowest();
+			// whether the end is 2^me itself: exactly in double for a Y of at most 53 digits; a wider Y
+			// reaches it only with a two's complement lowest(), a power of two, which double holds
+			auto endIsPow2 = [](const Y& end, bool isBottom) {
+				if constexpr (me < 1024) {
+					const double d = std::fabs(static_cast<double>(end));
+					if (d != std::ldexp(1.0, me)) return false;
+					return std::numeric_limits<Y>::digits <= 53 || isBottom;
+				}
+				else return false;
+			};
+			auto pastEnd = [&](const Y& end, bool isBottom) {
+				const int sx = x.scale();
+				if (sx > me) return true;
+				if (sx < me) return false;
+				return !endIsPow2(end, isBottom) || std::fabs(dx) > std::ldexp(1.0, me);
+			};
+			// whatever the conversion back gave: it saturates to the end, or wraps in Modulo, where
+			// fixpnt<64,16> took cfloat<16,12>(2^47) to -2^47 (CodeRabbit on #2208)
+			if (!x.sign() && pastEnd(top, false)) return std::partial_ordering::greater;
+			if (x.sign() && pastEnd(bottom, true)) return std::partial_ordering::less;
+			// x at an end that is 2^me itself (lns maxpos, a two's complement lowest()): x == ry and
+			// |ry| <= 2^me make x exactly that end, and the conversion back may saturate short of it
+			// (integer<64> clamps -2^63 to -(2^63 - 1), CodeRabbit on #2208): compare y with the end
+			if (x.scale() == me) {
+				if (!x.sign() && endIsPow2(top, false)) return (y == top) ? std::partial_ordering::equivalent : std::partial_ordering::greater;
+				if (x.sign() && endIsPow2(bottom, true)) return (y == bottom) ? std::partial_ordering::equivalent : std::partial_ordering::less;
+			}
+		  }
+		}
+		const Y xy = universal_cast<Y>(x);
+		if (xy < y) return std::partial_ordering::less;
+		if (y < xy) return std::partial_ordering::greater;
+		return std::partial_ordering::equivalent;
+	}
+
+	// two blocktriple-bridge types (posit, cfloat) compare from their normalized forms, with no
+	// conversion that could round, overflow or flush either one: a cfloat with too few fraction bits
+	// for the bridge converted through double, and 2^1600 compared below 2^1500 (CodeRabbit on #2208)
+	template<typename T1, typename T2>
+	concept bridge_comparable = is_blocktriple_bridge_type<T1>::value && is_blocktriple_bridge_type<T2>::value &&
+		requires(const T1& a, const T2& b,
+		         blocktriple<T1::fbits, BlockTripleOperator::REP, typename T1::BlockType>& ra,
+		         blocktriple<T2::fbits, BlockTripleOperator::REP, typename T2::BlockType>& rb) {
+			a.normalize(ra);
+			b.normalize(rb);
+		};
+
+	template<typename T1, typename T2>
+	constexpr std::partial_ordering bridge_compare(const T1& a, const T2& b) noexcept {
+		const double da = static_cast<double>(a), db = static_cast<double>(b);
+		if (da != da || db != db) return std::partial_ordering::unordered;   // NaN, NaR
+		auto signum = [](const auto& v) { return v.iszero() ? 0 : (v.sign() ? -1 : 1); };
+		const int sa = signum(a), sb = signum(b);
+		if (sa != sb) return sa <=> sb;
+		if (sa == 0) return std::partial_ordering::equivalent;
+		const bool ia = is_infinite(a), ib = is_infinite(b);
+		int mag = 0;   // |a| against |b|
+		if (ia || ib) mag = (ia ? 1 : 0) - (ib ? 1 : 0);
+		else {
+			constexpr int F1 = static_cast<int>(T1::fbits), F2 = static_cast<int>(T2::fbits);
+			blocktriple<T1::fbits, BlockTripleOperator::REP, typename T1::BlockType> ra;
+			blocktriple<T2::fbits, BlockTripleOperator::REP, typename T2::BlockType> rb;
+			a.normalize(ra);
+			b.normalize(rb);
+			if (ra.scale() != rb.scale()) mag = (ra.scale() > rb.scale()) ? 1 : -1;
+			else {
+				const int n = (F1 > F2) ? F1 : F2;
+				for (int k = 0; k <= n && mag == 0; ++k) {   // from the hidden bit down
+					const bool x = (k <= F1) && ra.test(static_cast<unsigned>(F1 - k));
+					const bool y = (k <= F2) && rb.test(static_cast<unsigned>(F2 - k));
+					if (x != y) mag = x ? 1 : -1;
+				}
+			}
+		}
+		return (sa > 0) ? (mag <=> 0) : (0 <=> mag);
+	}
+
+	// lhs against rhs. Two types whose values all fit a double compare there, exactly, as do pairs with
+	// an exact type (as before); others compare in the promoted type, which keeps their range: in double, cfloat<32,12>(2^1500) and
+	// posit<32,6>(2^1600) were both inf and compared equal (#2202).
+	template<typename T1, typename T2>
+	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {
+		// double only where it holds both exactly: integer<64>(2^53 + 1) == cfloat<32,8>(2^53) read as
+		// equal through double (CodeRabbit on #2208); the promoted compare tells them apart
+		if constexpr (exact_in_double_v<T1, T2>) {
+			return static_cast<double>(lhs) <=> static_cast<double>(rhs);
+		}
+		else if constexpr (bridge_comparable<T1, T2>) {
+			return bridge_compare(lhs, rhs);
+		}
+		else {
+			using R = promote_t<T1, T2>;
+			if constexpr (std::is_same_v<R, T1>) return compare_promoted(lhs, rhs);
+			else return 0 <=> compare_promoted(rhs, lhs);
+		}
+	}
+}  // namespace detail
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator+(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) + static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) + static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
+			double r{};
+			if (detail::op_in_double<'+'>(lhs, rhs, r)) return Result(r);
+		}
+		return detail::to_promoted<Result>(lhs) + detail::to_promoted<Result>(rhs);
+	}
 }
 
 template<typename T1, typename T2>
@@ -56,7 +344,14 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator-(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) - static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) - static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
+			double r{};
+			if (detail::op_in_double<'-'>(lhs, rhs, r)) return Result(r);
+		}
+		return detail::to_promoted<Result>(lhs) - detail::to_promoted<Result>(rhs);
+	}
 }
 
 template<typename T1, typename T2>
@@ -64,7 +359,14 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator*(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) * static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) * static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
+			double r{};
+			if (detail::op_in_double<'*'>(lhs, rhs, r)) return Result(r);
+		}
+		return detail::to_promoted<Result>(lhs) * detail::to_promoted<Result>(rhs);
+	}
 }
 
 template<typename T1, typename T2>
@@ -72,68 +374,83 @@ template<typename T1, typename T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr promote_t<T1, T2> operator/(const T1& lhs, const T2& rhs) {
 	using Result = promote_t<T1, T2>;
-	return Result(static_cast<double>(lhs) / static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) return Result(static_cast<double>(lhs) / static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, Result>) {
+			double r{};
+			if (detail::op_in_double<'/'>(lhs, rhs, r)) return Result(r);
+		}
+		return detail::to_promoted<Result>(lhs) / detail::to_promoted<Result>(rhs);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////
-// Mixed-type comparison operators
-//
-// Comparisons are performed in double precision. This provides
-// correct ordering for all types with <= 52 bits of precision.
+// Mixed-type comparison operators: exact (detail::mixed_compare)
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator==(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) == static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) == 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator!=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) != static_cast<double>(rhs);
+	return !(detail::mixed_compare(lhs, rhs) == 0);
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator<(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) < static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) < 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator<=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) <= static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) <= 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator>(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) > static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) > 0;
 }
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr bool operator>=(const T1& lhs, const T2& rhs) {
-	return static_cast<double>(lhs) >= static_cast<double>(rhs);
+	return detail::mixed_compare(lhs, rhs) >= 0;
 }
 
 ////////////////////////////////////////////////////////////////////
 // Mixed-type compound assignment operators
 //
-// These convert the RHS to the LHS type, then use the LHS type's
-// native compound assignment.
+// Two narrow values compute in double and round to the left's type, as the binary operators do.
+// Otherwise the right operand is converted to the left's type, through double for two types that fit
+// one, as before, and with universal_cast otherwise, which keeps a value past double's range; then the left
+// type's own operator. Computing in the promoted type would round the left operand first: dd(1 +
+// 2^-80) += cfloat<32,12>(0) lost the low limb, as promote_t ranks cfloat<32,12> above dd by range
+// (CodeRabbit on #2208).
 
 template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator+=(T1& lhs, const T2& rhs) {
-	lhs += T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs += T1(static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
+			double r{};
+			if (detail::op_in_double<'+'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
+		}
+		lhs += detail::to_promoted<T1>(rhs);
+	}
 	return lhs;
 }
 
@@ -141,7 +458,14 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator-=(T1& lhs, const T2& rhs) {
-	lhs -= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs -= T1(static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
+			double r{};
+			if (detail::op_in_double<'-'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
+		}
+		lhs -= detail::to_promoted<T1>(rhs);
+	}
 	return lhs;
 }
 
@@ -149,7 +473,14 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator*=(T1& lhs, const T2& rhs) {
-	lhs *= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs *= T1(static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
+			double r{};
+			if (detail::op_in_double<'*'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
+		}
+		lhs *= detail::to_promoted<T1>(rhs);
+	}
 	return lhs;
 }
 
@@ -157,7 +488,14 @@ template<typename T1, typename T2>
 	requires UniversalNumber<T1> && UniversalNumber<T2>
 	         && (!std::is_same_v<T1, T2>)
 constexpr T1& operator/=(T1& lhs, const T2& rhs) {
-	lhs /= T1(static_cast<double>(rhs));
+	if constexpr (detail::computes_in_double_v<T1, T2>) lhs /= T1(static_cast<double>(rhs));
+	else {
+		if constexpr (detail::narrow_values_v<T1, T2, T1>) {
+			double r{};
+			if (detail::op_in_double<'/'>(lhs, rhs, r)) { lhs = T1(r); return lhs; }
+		}
+		lhs /= detail::to_promoted<T1>(rhs);
+	}
 	return lhs;
 }
 

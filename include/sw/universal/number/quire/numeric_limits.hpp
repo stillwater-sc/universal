@@ -12,7 +12,7 @@ namespace std {
 
 // The quire is a sign-magnitude fixed-point accumulator: qbits magnitude bits, the lowest of
 // them 2^-radix_point, and the non-finite states NaN, +inf and -inf (#2019). It accumulates
-// exactly; a carry past the top bit wraps (is_modulo), and an operand outside it is dropped or,
+// exactly; a carry past the top bit is a sticky overflow (#2094, so not is_modulo), and an operand outside it is dropped or,
 // with QUIRE_THROW_ARITHMETIC_EXCEPTION, throws. These functions build a quire at run time (its
 // bit setters are not constexpr), so unlike the native limits they are not constexpr (#2058).
 template<typename NumberType, unsigned capacity, typename LimbType>
@@ -71,7 +71,7 @@ public:
 
 	static constexpr bool is_iec559  = false;
 	static constexpr bool is_bounded = true;
-	static constexpr bool is_modulo  = true;   // a carry past the top magnitude bit wraps
+	static constexpr bool is_modulo  = false;  // a carry past the top bit overflows, sticky, and does not wrap (#2094, #2202)
 	static constexpr bool traps      = false;
 	static constexpr bool tinyness_before = false;
 	static constexpr float_round_style round_style = round_toward_zero;   // bits below 2^-radix_point are dropped

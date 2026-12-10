@@ -2325,7 +2325,7 @@ public:
 				}
 				else {
 					blockcopy(tgt);
-					tgt <<= shift;
+					tgt.bitShift(shift);   // the bits only: operator<<= also lowered the scale (CodeRabbit on #2208)
 					tgt.setbit(fbits);
 				}
 			}

@@ -206,8 +206,10 @@ struct quire_traits<fixpnt<nbits, rbits, arithmetic, bt>> {
 	static constexpr unsigned half_range  = (radix_point > upper_range) ? radix_point : upper_range;
 	static constexpr unsigned capacity    = 30u;
 
-	// fraction bits: rbits for each operand
-	static constexpr unsigned fbits       = rbits;
+	// fraction bits of the blocktriple an operand is placed through by quire +=, -= and =: every
+	// significant bit of the operand, nbits - 1 below its leading one. rbits kept only rbits + 1
+	// bits, so quire<fixpnt<16,8>> += 100.00390625 added 100 (#2202)
+	static constexpr unsigned fbits       = (nbits > 1u) ? (nbits - 1u) : 1u;
 	// product bits: full width
 	static constexpr unsigned product_fbits = 2u * nbits;
 

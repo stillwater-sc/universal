@@ -190,12 +190,15 @@ void accumulator_add_product(quire<Real, capacity, LimbType>& q, const Value& a,
 	q += quire_mul(a, b);
 }
 
-/// The round-out: once to float or double, otherwise through the correctly
-/// rounded double, which may round twice.
+/// The round-out: once to float or double; to bool, whether the sum is nonzero (also below
+/// double's range); otherwise through the correctly rounded double, which may round twice.
 template<native_quire_element Real, unsigned capacity, typename LimbType, typename Result>
 Result accumulator_value(const quire<Real, capacity, LimbType>& q, std::type_identity<Result>) {
 	if constexpr (std::is_same_v<Result, float> || std::is_same_v<Result, double>) {
 		return quire_round_to<Result>(q);
+	}
+	else if constexpr (std::is_same_v<Result, bool>) {
+		return !q.iszero();
 	}
 	else {
 		return static_cast<Result>(quire_round_to<double>(q));

@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <random>
 // number system includes
 #include <universal/number/posit/posit.hpp>
 #include <universal/number/cfloat/cfloat.hpp>
@@ -691,6 +692,490 @@ int VerifyNarrowingRoundsOnce(bool reportTestCases) {
 	return nrOfFailures;
 }
 
+// Values past double's range (#2202): the cast and the mixed operators went through double, which
+// overflowed or flushed them. posit<32,6> reaches 2^1920 and 2^-1920, cfloat<32,12> 2^2047 and
+// (subnormal) 2^-2065.
+int VerifyBeyondDoubleRange(bool reportTestCases) {
+	using P = posit<32, 6>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	// 2^k in C, built exactly from doubles
+	auto c2 = [](int k) { C v(1.0); const C step(std::ldexp(1.0, k >= 0 ? 512 : -512)); int r = k;
+	                      while (r >= 512 || r <= -512) { v *= step; r += (r > 0 ? -512 : 512); }
+	                      return v * C(std::ldexp(1.0, r)); };
+
+	// casts
+	const P pmax(SpecificValue::maxpos), pmin(SpecificValue::minpos);
+	if (!(universal_cast<C>(pmax) == c2(1920))) fail("universal_cast<cfloat<32,12>>(posit<32,6> maxpos = 2^1920) is not 2^1920");
+	if (!(universal_cast<C>(-pmax) == -c2(1920))) fail("universal_cast<cfloat<32,12>>(-2^1920) is not -2^1920");
+	if (!(universal_cast<C>(pmin) == c2(-1920))) fail("universal_cast<cfloat<32,12>>(posit<32,6> minpos = 2^-1920) is not 2^-1920");
+	const C cmax(SpecificValue::maxpos), cmin(SpecificValue::minpos);
+	if (!(universal_cast<P>(cmax) == pmax)) fail("universal_cast<posit<32,6>>(cfloat<32,12> maxpos) is not maxpos");
+	if (!(universal_cast<P>(-cmax) == -pmax)) fail("universal_cast<posit<32,6>>(-cfloat<32,12> maxpos) is not -maxpos");
+	if (!(universal_cast<P>(cmin) == pmin)) fail("universal_cast<posit<32,6>>(cfloat<32,12> minpos) is not minpos");
+	P assigned;
+	universal_assign(assigned, cmax);
+	if (!(assigned == pmax)) fail("universal_assign(posit<32,6>, cfloat<32,12> maxpos) is not maxpos");
+	// a value past double's range that both types hold exactly, with more than one significant bit
+	const C c1500 = c2(1500) * C(1.5);
+	if (!(universal_cast<P>(c1500) == universal_cast<P>(c2(1500)) * P(1.5))) fail("universal_cast<posit<32,6>>(1.5 * 2^1500) is not 1.5 * 2^1500");
+
+	// comparisons: in double both were inf, or both 0
+	const C a = c2(1500);
+	const P b = universal_cast<P>(c2(1600));
+	if (a == b) fail("cfloat<32,12>(2^1500) == posit<32,6>(2^1600)");
+	if (!(a != b)) fail("cfloat<32,12>(2^1500) != posit<32,6>(2^1600) is false");
+	if (!(a < b) || a > b || !(a <= b) || a >= b) fail("cfloat<32,12>(2^1500) does not order below posit<32,6>(2^1600)");
+	if (!(b > a) || b < a) fail("posit<32,6>(2^1600) does not order above cfloat<32,12>(2^1500)");
+	const P same = universal_cast<P>(a);
+	if (!(a == same) || a < same || same < a) fail("cfloat<32,12>(2^1500) does not equal posit<32,6>(2^1500)");
+	if (c2(-1500) == universal_cast<P>(c2(-1600))) fail("cfloat<32,12>(2^-1500) == posit<32,6>(2^-1600)");
+
+	// arithmetic: 2^1500 + 1 in cfloat<32,12> is 2^1500, not inf
+	const auto sum = a + posit<16, 1>(1);
+	if (!(sum == a)) fail("cfloat<32,12>(2^1500) + posit<16,1>(1) is not 2^1500");
+	const auto product = cfloat<16, 5, uint16_t, true, false, false>(2) * a;
+	if (!(product == c2(1501))) fail("cfloat<16,5>(2) * cfloat<32,12>(2^1500) is not 2^1501");
+	return fails;
+}
+
+// The blocktriple bridge rounds at the target's width: every posit<32,6> and cfloat<32,12> value
+// inside double's range converts as it does through the double, which holds it exactly and rounds it
+// once. Rounding at the source's width gave posit<32,6>(1.5) -> cfloat<32,12> = 1 (CodeRabbit on #2208).
+int VerifyBlocktripleBridgeRounding(bool reportTestCases) {
+	using P = posit<32, 6>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	if (!(double(universal_cast<C>(P(1.5))) == 1.5)) fail("universal_cast<cfloat<32,12>>(posit<32,6>(1.5)) is not 1.5");
+	C assigned;
+	universal_assign(assigned, P(-2.75));
+	if (!(double(assigned) == -2.75)) fail("universal_assign(cfloat<32,12>, posit<32,6>(-2.75)) is not -2.75");
+	std::mt19937_64 rng(2208);
+	for (int i = 0; i < 20000; ++i) {
+		P p;
+		p.setbits(rng() & 0xFFFF'FFFFull);
+		const double dp = double(p);
+		if (p.isnar() || p.iszero() || !(std::fabs(dp) < 1e300 && std::fabs(dp) > 1e-300)) continue;
+		const C viaBridge = universal_cast<C>(p), viaDouble(dp);
+		if (!(viaBridge == viaDouble)) { fail("posit<32,6> " + std::to_string(dp) + " -> cfloat<32,12> differs from the double route"); if (fails > 10) break; }
+		C c;
+		c.setbits(rng() & 0xFFFF'FFFFull);
+		const double dc = double(c);
+		if (c.isnan() || c.isinf() || c.iszero() || !(std::fabs(dc) < 1e300 && std::fabs(dc) > 1e-300)) continue;
+		const P back = universal_cast<P>(c), backDouble(dc);
+		if (!(back == backDouble)) { fail("cfloat<32,12> " + std::to_string(dc) + " -> posit<32,6> differs from the double route"); if (fails > 10) break; }
+	}
+	return fails;
+}
+
+// Second CodeRabbit round on #2208: a wide cfloat through the bridge, its subnormals, comparisons
+// without the bridge, and compound assignments that keep the left operand's precision
+int VerifyBridgeEdges(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	using W32 = cfloat<128, 15, uint32_t, true, false, false>;
+	using W8  = cfloat<128, 15, uint8_t, true, false, false>;
+	// 1.5 * 2^2000 into the same format with byte blocks: the normalize used the target's block type
+	W32 a(1.5);
+	W8 b(1.5);
+	for (int i = 0; i < 4; ++i) { a *= W32(std::ldexp(1.0, 500)); b *= W8(std::ldexp(1.0, 500)); }
+	if (!(universal_cast<W8>(a) == b)) fail("universal_cast<cfloat<128,15,uint8_t>>(1.5 * 2^2000) is not 1.5 * 2^2000");
+	W8 assigned;
+	universal_assign(assigned, a);
+	if (!(assigned == b)) fail("universal_assign(cfloat<128,15,uint8_t>, 1.5 * 2^2000) is not 1.5 * 2^2000");
+	// a wide subnormal: only fraction bit 111 set is 2^-16383; its normalize lowered the scale
+	W32 sub;
+	sub.clear();
+	sub.setbit(111);
+	if (!(universal_cast<W32>(sub) == sub)) fail("universal_cast<cfloat<128,15>> of the subnormal 2^-16383 is not itself");
+	if (!(universal_cast<W32>(universal_cast<W8>(sub)) == sub)) fail("cfloat<128,15> subnormal 2^-16383 through uint8_t blocks is not itself");
+	// a cfloat with one fraction bit has no bridge: the comparison must not go through double
+	using C1 = cfloat<14, 12, uint16_t, true, false, false>;
+	using P  = posit<32, 6>;
+	using C  = cfloat<32, 12, uint32_t, true, false, false>;
+	C1 c1600(1.0);
+	for (int i = 0; i < 1600 / 400; ++i) c1600 *= C1(std::ldexp(1.0, 400));
+	C c1500(1.0);
+	for (int i = 0; i < 1500 / 500; ++i) c1500 *= C(std::ldexp(1.0, 500));
+	const P p1500 = universal_cast<P>(c1500);
+	if (!(c1600 > p1500) || c1600 < p1500 || c1600 == p1500) fail("cfloat<14,12>(2^1600) does not order above posit<32,6>(2^1500)");
+	if (!(p1500 < c1600)) fail("posit<32,6>(2^1500) does not order below cfloat<14,12>(2^1600)");
+	// a saturating conversion back must not prove a tie: fixpnt<32,16> maxpos is 32768 - 2^-16
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using F = fixpnt<32, 16, Saturate, uint32_t>;
+		const C12 c(32768.0);
+		const F f(SpecificValue::maxpos);
+		if (c == f || !(c > f) || !(f < c) || c <= f) fail("cfloat<16,12>(32768) does not order above fixpnt<32,16> maxpos");
+		const F g(32768.0 - std::ldexp(1.0, -16));
+		if (!(g == f) || !(g == F(SpecificValue::maxpos))) fail("fixpnt<32,16> maxpos sanity");
+		if (!(C12(4.0) == F(4.0)) || C12(4.0) < F(4.0)) fail("cfloat<16,12>(4) does not equal fixpnt<32,16>(4)");
+		// the same, where both round to one double: fixpnt<64,16> maxpos is 2^47 - 2^-16
+		using F64 = fixpnt<64, 16, Saturate, uint32_t>;
+		const C12 c47(std::ldexp(1.0, 47));
+		const F64 f64(SpecificValue::maxpos);
+		if (c47 == f64 || !(c47 > f64) || !(f64 < c47)) fail("cfloat<16,12>(2^47) does not order above fixpnt<64,16> maxpos");
+		if (!(-c47 < -f64) || -c47 == -f64) fail("cfloat<16,12>(-2^47) does not order below -fixpnt<64,16> maxpos");
+		// a fixpnt's lowest() is -2^47 itself
+		if (!(-c47 == F64(SpecificValue::maxneg))) fail("cfloat<16,12>(-2^47) does not equal fixpnt<64,16> maxneg");
+		// in Modulo the conversion back wraps 2^47 to -2^47 instead of saturating
+		using M64 = fixpnt<64, 16, Modulo, uint32_t>;
+		const M64 m64(SpecificValue::maxpos);
+		if (c47 == m64 || !(c47 > m64) || !(m64 < c47) || c47 < m64) fail("cfloat<16,12>(2^47) does not order above fixpnt<64,16,Modulo> maxpos");
+		// lns<8,0> holds 2^63 itself, with max_exponent 63
+		using L = lns<8, 0, uint8_t>;
+		const L lmax(SpecificValue::maxpos);
+		const C12 c63(std::ldexp(1.0, 63));
+		if (!(c63 == lmax) || c63 > lmax || c63 < lmax) fail("cfloat<16,12>(2^63) does not equal lns<8,0> maxpos (2^63)");
+		if (!(C12(std::ldexp(1.0, 64)) > lmax)) fail("cfloat<16,12>(2^64) does not order above lns<8,0> maxpos");
+		const F64 f46(std::ldexp(1.0, 46));
+		if (!(C12(std::ldexp(1.0, 46)) == f46)) fail("cfloat<16,12>(2^46) does not equal fixpnt<64,16>(2^46)");
+	}
+	// compound assignment keeps the left operand's precision: promote_t<dd, cfloat<32,12>> is the cfloat
+	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
+	dd y = x;
+	y += C(0.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) += cfloat<32,12>(0) lost the low limb");
+	y *= C(1.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) *= cfloat<32,12>(1) lost the low limb");
+	y /= C(1.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) /= cfloat<32,12>(1) lost the low limb");
+	y -= C(0.0);
+	if (!(y == x)) fail("dd(1 + 2^-80) -= cfloat<32,12>(0) lost the low limb");
+	// an integer against a float is a constant expression, with a range bound past float's range
+	static_assert(integer<256>(1) == 1.0f, "integer<256>(1) == 1.0f is not a constant expression");
+	static_assert(integer<256>(1) < 1.5f, "integer<256>(1) < 1.5f is not a constant expression");
+	return fails;
+}
+
+// The mixed operators compute in the promoted type, and compare exactly (#2202)
+int VerifyMixedExactness(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	using H = cfloat<16, 5, uint16_t, true, false, false>;
+	// dd(1 + 2^-80) * cfloat<16,5>(1): the double product lost the low limb
+	const dd x = dd(1.0) + dd(std::ldexp(1.0, -80));
+	if (!(x * H(1) == x)) fail("dd(1 + 2^-80) * cfloat<16,5>(1) is not 1 + 2^-80");
+	if (!(H(1) * x == x)) fail("cfloat<16,5>(1) * dd(1 + 2^-80) is not 1 + 2^-80");
+	if (!(x - H(1) == dd(std::ldexp(1.0, -80)))) fail("dd(1 + 2^-80) - cfloat<16,5>(1) is not 2^-80");
+	dd y = x;
+	y += H(1);
+	if (!(y == dd(2.0) + dd(std::ldexp(1.0, -80)))) fail("dd(1 + 2^-80) += cfloat<16,5>(1) is not 2 + 2^-80");
+	// comparisons beyond double's precision: in double, 1 + 2^-80 and 1 were equal
+	if (x == H(1)) fail("dd(1 + 2^-80) == cfloat<16,5>(1)");
+	if (!(x > H(1)) || !(H(1) < x) || x <= H(1)) fail("dd(1 + 2^-80) does not order above cfloat<16,5>(1)");
+	// infinities order before the conversion to the promoted type: posit has none (CodeRabbit on #2208)
+	const posit<32, 6> one(1);
+	const H pinf(SpecificValue::infpos), ninf(SpecificValue::infneg);
+	if (!(one < pinf) || one > pinf || !(pinf > one)) fail("posit<32,6>(1) does not order below cfloat<16,5>(+inf)");
+	if (!(one > ninf) || one < ninf || !(ninf < one)) fail("posit<32,6>(1) does not order above cfloat<16,5>(-inf)");
+	// an exact type keeps the double route: converting 0.5 to integer<64> truncated it (CodeRabbit on #2208)
+	const integer<64> two(2), four(4);
+	const fixpnt<32, 16> half(0.5);
+	if (!(double(two * half) == 1.0)) fail("integer<64>(2) * fixpnt<32,16>(0.5) is not 1");
+	if (!(double(four / half) == 8.0)) fail("integer<64>(4) / fixpnt<32,16>(0.5) is not 8");
+	if (!(two > half) || !(half < two) || two == half) fail("integer<64>(2) against fixpnt<32,16>(0.5)");
+	if (!(integer<64>(1) > half) || !(integer<64>(0) < half)) fail("integer<64>(1), (0) against fixpnt<32,16>(0.5)");
+	// an exact type keeps double only inside double's range, and compares exactly past 53 bits
+	{
+		using C12 = cfloat<32, 12, uint32_t, true, false, false>;
+		// 2^1500, built in C12: std::ldexp(1.0, 1500) overflows double (CodeRabbit on #2208)
+		const C12 p500(std::ldexp(1.0, 500));
+		const C12 big = p500 * p500 * p500;
+		if (big.isinf() || !(big > C12(std::ldexp(1.0, 1000)))) fail("cfloat<32,12>(2^1500) fixture is not finite");
+		const integer<64> one(1);
+		if (!(one + big == big) || !(big + one == big)) fail("integer<64>(1) + cfloat<32,12>(2^1500) is not 2^1500");
+		if (!(one < big) || !(big > one) || one == big) fail("integer<64>(1) against cfloat<32,12>(2^1500)");
+		using C8 = cfloat<32, 8, uint32_t, true, false, false>;
+		integer<64> p53 = (integer<64>(1) << 53);
+		const integer<64> p53plus1 = p53 + integer<64>(1);
+		const C8 c53(std::ldexp(1.0, 53));
+		if (p53plus1 == c53 || !(p53plus1 > c53) || !(c53 < p53plus1)) fail("integer<64>(2^53 + 1) against cfloat<32,8>(2^53)");
+		if (!(p53 == c53) || p53 < c53 || p53 > c53) fail("integer<64>(2^53) does not equal cfloat<32,8>(2^53)");
+	}
+	// two narrow values compute in double: the promoted cfloat<16,12> (3 fraction bits) rounded 1.0625
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using C5 = cfloat<16, 5, uint16_t, true, false, false>;
+		const C12 one(1.0);
+		const C5 x(1.0625);
+		if (!(double(one - x) == -0.0625)) fail("cfloat<16,12>(1) - cfloat<16,5>(1.0625) is not -0.0625");
+		if (!(double(x - one) == 0.0625)) fail("cfloat<16,5>(1.0625) - cfloat<16,12>(1) is not 0.0625");
+		C12 a = one;
+		a -= x;
+		if (!(double(a) == -0.0625)) fail("cfloat<16,12>(1) -= cfloat<16,5>(1.0625) is not -0.0625");
+		// a value past double's range still takes the promoted type
+		const C12 p500(std::ldexp(1.0, 500));
+		const C12 big = p500 * p500 * p500;
+		if ((big - x).isinf() || !(big - x == big)) fail("cfloat<16,12>(2^1500) - cfloat<16,5>(1.0625) is not 2^1500");
+		// a saturating maxpos converts to inf in double, and inf saturates back to it: not exact
+		using S12 = cfloat<16, 12, uint16_t, true, true, true>;
+		S12 s(SpecificValue::maxpos);
+		const S12 half_max = S12(SpecificValue::maxpos) * S12(0.5);
+		s *= C5(0.5);
+		if (!(s == half_max)) fail("saturating cfloat<16,12> maxpos *= cfloat<16,5>(0.5) is not maxpos / 2");
+		if (!(S12(SpecificValue::maxpos) * C5(0.5) == half_max)) fail("saturating cfloat<16,12> maxpos * cfloat<16,5>(0.5) is not maxpos / 2");
+	}
+	// an inexact double result rounds once: 1 + (2^-41 + 2^-64) is just above a midpoint of cfloat<53,12>
+	{
+		using W = cfloat<53, 12, uint16_t, true, false, false>;   // 40 fraction bits
+		using N = cfloat<32, 8, uint32_t, true, false, false>;
+		const N x(std::ldexp(1.0, -41) + std::ldexp(1.0, -64));
+		const W expected(1.0 + std::ldexp(1.0, -40));
+		W w(1.0);
+		w += x;
+		if (!(w == expected)) fail("cfloat<53,12>(1) += cfloat<32,8>(2^-41 + 2^-64) is not 1 + 2^-40");
+		if (!(W(1.0) + x == expected) || !(x + W(1.0) == expected)) fail("cfloat<53,12>(1) + cfloat<32,8>(2^-41 + 2^-64) is not 1 + 2^-40");
+		// and just below one rounds down
+		const N y(std::ldexp(1.0, -41) - std::ldexp(1.0, -64));
+		if (!(W(1.0) + y == W(1.0))) fail("cfloat<53,12>(1) + cfloat<32,8>(2^-41 - 2^-64) is not 1");
+	}
+	// a cfloat target with one fraction bit keeps a value past double's range
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		using C14 = cfloat<14, 12, uint16_t, true, false, false>;
+		const C32 p500(std::ldexp(1.0, 500));
+		const C32 big = p500 * p500 * p500;
+		const C14 c = universal_cast<C14>(big);
+		C14 d;
+		universal_assign(d, big);
+		if (c.isinf() || c.scale() != 1500 || !(c == d)) fail("cfloat<32,12>(2^1500) -> cfloat<14,12> is not 2^1500");
+		// from a posit, rounded to nearest even at the one fraction bit
+		using P = posit<32, 6>;
+		const P pmax(SpecificValue::maxpos);   // 2^1920
+		const C14 cm = universal_cast<C14>(pmax);
+		C14 dm;
+		universal_assign(dm, pmax);
+		if (cm.isinf() || cm.scale() != 1920 || !(cm == dm)) fail("posit<32,6> maxpos -> cfloat<14,12> is not 2^1920");
+		const P p100(std::ldexp(1.0, 100));
+		const P p1000 = p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100 * p100;   // 2^1000
+		auto one_bit = [&](double m) { return universal_cast<C14>(P(m) * p1000 * p100); };   // m * 2^1100
+		const C14 c1100 = one_bit(1.0), c1101 = one_bit(2.0), c1100h = one_bit(1.5);
+		if (c1100.scale() != 1100 || c1101.scale() != 1101 || c1100h.scale() != 1100 || c1100 == c1100h) fail("posit -> cfloat<14,12> one-bit fixtures");
+		if (!(one_bit(1.75) == c1101)) fail("posit 1.75 * 2^1100 -> cfloat<14,12> does not round up to 2^1101");
+		if (!(one_bit(1.25) == c1100)) fail("posit 1.25 * 2^1100 -> cfloat<14,12> does not tie to even 2^1100");
+		if (!(one_bit(1.375) == c1100h)) fail("posit 1.375 * 2^1100 -> cfloat<14,12> does not round to 1.5 * 2^1100");
+		if (!(one_bit(1.125) == c1100)) fail("posit 1.125 * 2^1100 -> cfloat<14,12> does not round to 2^1100");
+		// the subnormal range of cfloat<14,12>: emin = -2046, its one subnormal 2^-2047
+		const C32 m500(std::ldexp(1.0, -500)), m47(std::ldexp(1.0, -47));
+		const C32 tiny = m500 * m500 * m500 * m500 * m47;   // 2^-2047
+		const C14 sub = universal_cast<C14>(tiny);
+		if (sub.iszero() || sub.scale() != -2047) fail("cfloat<32,12>(2^-2047) -> cfloat<14,12> is not its subnormal 2^-2047");
+		const C14 up = universal_cast<C14>(tiny * C32(1.5));   // a tie at the odd subnormal: up to 2^-2046
+		if (up.scale() != -2046) fail("cfloat<32,12>(1.5 * 2^-2047) -> cfloat<14,12> does not round to 2^-2046");
+		const C14 down = universal_cast<C14>(tiny * C32(0.5));   // a tie between 0 and the subnormal: 0
+		if (!down.iszero()) fail("cfloat<32,12>(2^-2048) -> cfloat<14,12> does not round to 0");
+		const C14 above = universal_cast<C14>(tiny * C32(0.75));
+		if (!(above == sub)) fail("cfloat<32,12>(0.75 * 2^-2047) -> cfloat<14,12> does not round to 2^-2047");
+	}
+	// a posit target with one fraction bit keeps the plain path: cfloat<32,12>(6.125) -> posit<5,1> is 8
+	{
+		using C32x = cfloat<32, 12, uint32_t, true, false, false>;
+		using P5x = posit<5, 1>;
+		const C32x p500(std::ldexp(1.0, 500)), m500(std::ldexp(1.0, -500));
+		const C32x big = p500 * p500 * p500, tiny = m500 * m500 * m500;
+		const P5x mp(SpecificValue::maxpos), mn(SpecificValue::minpos);
+		if (!(universal_cast<P5x>(big) == mp) || !(universal_cast<P5x>(-big) == -mp)) fail("cfloat<32,12>(+-2^1500) -> posit<5,1> is not +-maxpos");
+		if (!(universal_cast<P5x>(tiny) == mn) || !(universal_cast<P5x>(-tiny) == -mn)) fail("cfloat<32,12>(+-2^-1500) -> posit<5,1> is not +-minpos");
+		const C32x extremes[4] = { big, -big, tiny, -tiny };
+		const P5x expected[4] = { mp, -mp, mn, -mn };
+		for (int i = 0; i < 4; ++i) {
+			P5x a;
+			universal_assign(a, extremes[i]);
+			if (!(a == expected[i])) fail("universal_assign of cfloat<32,12>(+-2^+-1500) to posit<5,1> is not +-maxpos/+-minpos");
+		}
+		// 2^1024 - 2^970 has scale 1023 but rounds to infinity in a double: the bridge saturates it
+		// (CodeRabbit on #2208)
+		using C80 = cfloat<80, 12, uint32_t, true, false, false>;
+		const C80 edge = C80(std::numeric_limits<double>::max()) + C80(std::ldexp(1.0, 970));
+		for (int sgn = 0; sgn < 2; ++sgn) {
+			const C80 v = sgn ? -edge : edge;
+			const P5x want = sgn ? -mp : mp;
+			P5x a;
+			universal_assign(a, v);
+			if (!(universal_cast<P5x>(v) == want) || !(a == want)) fail("cfloat<80,12>(+-(2^1024 - 2^970)) -> posit<5,1> is not +-maxpos");
+		}
+		// posit<13,9> has one fraction bit and maxpos 2^5632: 2^1500 and 2^-1500 lie inside its range,
+		// and round at its own regime, as its multiplication rounds them
+		using P13 = posit<13, 9>;
+		const P13 q500(std::ldexp(1.0, 500)), qm500(std::ldexp(1.0, -500));
+		const P13 q1500 = q500 * q500 * q500, qm1500 = qm500 * qm500 * qm500;
+		if (!(universal_cast<P13>(big) == q1500) || universal_cast<P13>(big).isnar()) fail("cfloat<32,12>(2^1500) -> posit<13,9> is not its 2^1500");
+		if (!(universal_cast<P13>(tiny) == qm1500) || universal_cast<P13>(tiny).iszero()) fail("cfloat<32,12>(2^-1500) -> posit<13,9> is not its 2^-1500");
+		if (!(universal_cast<P13>(-big) == -q1500)) fail("cfloat<32,12>(-2^1500) -> posit<13,9> is not its -2^1500");
+	}
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		using P5 = posit<5, 1>;
+		if (!(universal_cast<P5>(C32(6.125)) == P5(8.0))) fail("cfloat<32,12>(6.125) -> posit<5,1> is not 8");
+		if (!(universal_cast<P5>(C32(6.0)) == P5(4.0))) fail("cfloat<32,12>(6) -> posit<5,1> does not tie to 4");
+	}
+	// a 52-bit operand with a narrow result computes in double: cfloat<16,12>(1) - cfloat<64,11>(1.0625)
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using D = cfloat<64, 11, uint32_t, true, false, false>;
+		if (!(double(C12(1.0) - D(1.0625)) == -0.0625)) fail("cfloat<16,12>(1) - cfloat<64,11>(1.0625) is not -0.0625");
+	}
+	// a quotient near double's top is not split: 1.1875 * 2^1010 ties to 1.25 * 2^1010 in cfloat<16,12>
+	{
+		using W = cfloat<60, 11, uint32_t, true, false, false>;   // 48 fraction bits, double's range
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		const W a(1.1875 * std::ldexp(1.0, 990));
+		const C12 b(std::ldexp(1.0, -20));
+		const C12 p10(std::ldexp(1.0, 10)), p1000(std::ldexp(1.0, 1000));
+		const C12 expected = C12(1.25) * p1000 * p10;
+		if (!(a / b == expected)) fail("cfloat<60,11>(1.1875 * 2^990) / cfloat<16,12>(2^-20) is not 1.25 * 2^1010");
+	}
+	// the signed integer minimum against a cfloat holding it: integer<64> clamps -2^63 to -(2^63 - 1)
+	{
+		using C32 = cfloat<32, 12, uint32_t, true, false, false>;
+		const integer<64> imin(SpecificValue::maxneg);
+		const C32 cmin(-std::ldexp(1.0, 63));
+		if (!(cmin == imin) || !(imin == cmin) || cmin < imin || cmin > imin) fail("cfloat<32,12>(-2^63) does not equal integer<64> maxneg");
+		const integer<64> inext = imin + integer<64>(1);
+		if (!(cmin < inext) || !(inext > cmin) || cmin == inext) fail("cfloat<32,12>(-2^63) does not order below integer<64> maxneg + 1");
+	}
+	// a negative zero against a fixpnt zero, in the promoted cfloat
+	{
+		using C12 = cfloat<16, 12, uint16_t, true, false, false>;
+		using F8 = fixpnt<8, 8, Modulo, uint8_t>;
+		C12 z;
+		z.setzero();
+		z.setsign(true);
+		const F8 f0(0.0);
+		if (!(z == f0) || z < f0 || z > f0 || !(f0 == z)) fail("cfloat<16,12>(-0) does not equal fixpnt<8,8>(0)");
+	}
+	// an enum literal by its value: below every WholeNumber
+	{
+		enum E { minusOne = -1 };
+		const integer<8, uint8_t, IntegerNumberType::WholeNumber> w(255u);
+		if (w == minusOne || !(w > minusOne) || !(minusOne < w)) fail("WholeNumber<8>(255) against enum -1");
+	}
+	// class-type literals keep literal_operand's checked conversion
+	{
+		struct D { operator double() const { return 1e300; } };
+		if (!(integer<8>(127) == D{})) fail("integer<8>(127) == wrapper of 1e300 (saturating conversion)");
+		struct U { operator unsigned long long() const { return std::numeric_limits<unsigned long long>::max(); } };
+		const integer<64, uint8_t, IntegerNumberType::WholeNumber> wmax(std::numeric_limits<unsigned long long>::max());
+		if (!(wmax == U{})) fail("WholeNumber<64>(ULLONG_MAX) == wrapper of ULLONG_MAX");
+		// a wrapper of a negative value is below every WholeNumber
+		struct S { operator long long() const { return -1; } };
+		if (wmax == S{} || !(wmax > S{}) || !(S{} < wmax)) fail("WholeNumber<64>(ULLONG_MAX) against wrapper of -1");
+		const integer<64, uint8_t, IntegerNumberType::WholeNumber> w0(0u);
+		if (!(w0 > S{}) || w0 == S{} || w0 <= S{}) fail("WholeNumber<64>(0) against wrapper of -1");
+	}
+	// a minimal UniversalNumber: explicit double conversion, iszero, sign; no constructor from double
+	{
+		struct Minimal {
+			explicit operator double() const { return 2.0; }
+			bool iszero() const { return false; }
+			bool sign() const { return false; }
+		};
+		// 12 exponent bits: past double's range, so op_in_double checks Minimal itself
+		using C12m = cfloat<16, 12, uint16_t, true, false, false>;
+		C12m c(1.0);
+		c += Minimal{};
+		if (!(double(c) == 3.0)) fail("cfloat<16,12>(1) += Minimal(2) is not 3");
+	}
+	// a literal operand that converts from an lvalue only
+	{
+		struct IntLike { operator int() & { return 7; } };
+		if (!(integer<64>(7) == IntLike{})) fail("integer<64>(7) == IntLike{} (lvalue-qualified conversion)");
+	}
+	// a NaturalNumber's NaNN is unordered against a floating-point value
+	{
+		integer<8, uint8_t, IntegerNumberType::NaturalNumber> nann;
+		nann.clear();
+		if (nann == 0.5 || nann < 0.5 || nann > 0.5 || nann <= 0.5 || nann >= 0.5) fail("NaNN is ordered against 0.5");
+		if (!(nann != 0.5)) fail("NaNN != 0.5 is false");
+	}
+	// fixpnt::normalize into a reused triple, with the block type named explicitly
+	{
+		blocktriple<7, BlockTripleOperator::REP, uint8_t> t;
+		fixpnt<8, 4>(1.5).normalize<uint8_t>(t);
+		fixpnt<8, 4>(0.0625).normalize(t);
+		blocktriple<7, BlockTripleOperator::REP, uint8_t> fresh;
+		fixpnt<8, 4>(0.0625).normalize(fresh);
+		if (!(double(t) == double(fresh)) || t.scale() != fresh.scale()) fail("fixpnt<8,4>(0.0625) normalized into a reused triple differs from a fresh one");
+	}
+	return fails;
+}
+
+// An integer compared with a floating-point value, exactly: the value was converted to the integer
+// type, which saturated and truncated it (#2202)
+int VerifyIntegerRealComparison(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	const integer<8> i127(127), i100(100), im100(-100), im128(-128);
+	if (i127 == 1e300) fail("integer<8>(127) == 1e300");
+	if (!(i127 < 1e300) || i127 > 1e300) fail("integer<8>(127) is not below 1e300");
+	if (!(i127 < 200.0) || i127 >= 200.0) fail("integer<8>(127) is not below 200.0");
+	if (!(i127 < 127.5)) fail("integer<8>(127) is not below 127.5");
+	if (!(im128 > -128.5) || !(im128 > -1e300)) fail("integer<8>(-128) is not above -128.5 and -1e300");
+	if (i100 == 100.5) fail("integer<8>(100) == 100.5");
+	if (!(i100 < 100.5) || !(i100 > 99.5) || !(i100 == 100.0) || !(i100 <= 100.0) || !(i100 >= 100.0)) fail("integer<8>(100) against 100.5, 99.5, 100.0");
+	if (!(im100 > -100.5) || !(im100 < -99.5)) fail("integer<8>(-100) against -100.5, -99.5");
+	if (!(100.5 > i100) || !(99.5 < i100) || !(100.0 <= i100) || !(100.0 >= i100)) fail("100.5, 99.5, 100.0 against integer<8>(100)");
+	if (!(i100 == 100.0f) || !(i100 < 100.25f)) fail("integer<8>(100) against float");
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	if (i100 == nan || i100 < nan || i100 > nan || i100 <= nan || i100 >= nan || !(i100 != nan)) fail("integer<8>(100) against NaN is ordered");
+	if (nan <= i100 || nan >= i100) fail("NaN against integer<8>(100) is ordered");
+	// unsigned kinds: a WholeNumber stores all ones from an unsigned value
+	using W = integer<8, uint8_t, IntegerNumberType::WholeNumber>;
+	const W w254(254), w255(255u);
+	if (!(w254 == 254.0) || !(w254 < 254.5) || !(w254 < 255.0) || !(w254 > -0.5)) fail("WholeNumber<8>(254) against 254, 254.5, 255, -0.5");
+	if (!(w255 == 255.0) || w255 < 255.0 || !(w255 < 255.5) || !(w255 < 256.0)) fail("WholeNumber<8>(255) against 255, 255.5, 256");
+	// infinities, where the range bound itself overflows to infinity (2^2047 > DBL_MAX)
+	const double inf = std::numeric_limits<double>::infinity();
+	const integer<2048> zero2048(0);
+	if (!(zero2048 > -inf) || zero2048 < -inf || !(zero2048 < inf) || zero2048 > inf) fail("integer<2048>(0) against +-inf");
+	if (!(i127 < inf) || !(i127 > -inf)) fail("integer<8>(127) against +-inf");
+	// a wide integer against a double past 2^63
+	const integer<128> wide = integer<128>(1) << 100;
+	if (!(wide == std::ldexp(1.0, 100)) || !(wide < std::ldexp(1.0, 101)) || !(wide > std::ldexp(1.0, 99))) fail("integer<128>(2^100) against 2^100, 2^101, 2^99");
+#if LONG_DOUBLE_SUPPORT && defined(__LDBL_MANT_DIG__) && (__LDBL_MANT_DIG__ > 64)
+	// and as a constant expression
+	static_assert(!((integer<128>(1) << 63) == (9223372036854775808.0L + 0.5L)), "integer<128>(2^63) == 2^63 + 0.5L");
+	static_assert((integer<128>(1) << 63) < (9223372036854775808.0L + 0.5L), "integer<128>(2^63) < 2^63 + 0.5L");
+#endif
+#if LONG_DOUBLE_SUPPORT
+	// integer<16385> reaches the power search with LDBL_MAX; a run-time check, since building the
+	// integer from it at compile time exceeds clang's constexpr step limit
+	if (!(integer<16385>(0) < std::numeric_limits<long double>::max())) fail("integer<16385>(0) < LDBL_MAX");
+#endif
+#if LONG_DOUBLE_SUPPORT
+	// a long double wider than 64 bits holds a fraction past 2^63 (binary128, double-double)
+	if constexpr (std::numeric_limits<long double>::digits > 64) {
+		const integer<128> p63 = integer<128>(1) << 63;
+		const long double v = std::ldexp(1.0L, 63) + 0.5L;
+		if (p63 == v || !(p63 < v)) fail("integer<128>(2^63) against long double 2^63 + 0.5");
+	}
+#endif
+	return fails;
+}
+
+// A narrowing cast rounds once at the target's overflow and subnormal ties; these hold today, and
+// pin the round-once path (#2149) where the target's range ends
+int VerifyNarrowingRangeTies(bool reportTestCases) {
+	using H  = cfloat<16, 5, uint16_t, true, false, false>;
+	using HS = cfloat<16, 5, uint16_t, true, false, true>;   // saturating
+	int fails = 0;
+	auto check = [&](const char* what, double got, double expected) {
+		if (!(got == expected)) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << " gives " << got << ", expected " << expected << '\n'; }
+	};
+	const dd tiny(std::ldexp(1.0, -100));
+	check("dd(65520 - 2^-100) -> cfloat<16,5>", double(universal_cast<H>(dd(65520.0) - tiny)), 65504.0);
+	check("dd(65520 + 2^-100) -> cfloat<16,5>", double(universal_cast<H>(dd(65520.0) + tiny)), std::numeric_limits<double>::infinity());
+	check("dd(65520 + 2^-100) -> saturating cfloat<16,5>", double(universal_cast<HS>(dd(65520.0) + tiny)), 65504.0);
+	const dd t2(std::ldexp(1.0, -130));
+	check("dd(2^-25 + 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(std::ldexp(1.0, -25)) + t2)), std::ldexp(1.0, -24));
+	check("dd(2^-25 - 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(std::ldexp(1.0, -25)) - t2)), 0.0);
+	check("dd(1.5 * 2^-24 - 2^-130) -> cfloat<16,5>", double(universal_cast<H>(dd(1.5 * std::ldexp(1.0, -24)) - t2)), std::ldexp(1.0, -24));
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -981,6 +1466,12 @@ try {
 	// Section 7b: casts wider than the long double / double intermediate (#2133)
 	nrOfFailedTestCases += ReportTestResult(VerifyWidePrecisionCast(reportTestCases), "dd/qd/cfloat<128,15>", "wide precision cast");
 	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRoundsOnce(reportTestCases), "dd/qd/cfloat<128,15>", "narrowing cast rounds once");
+	nrOfFailedTestCases += ReportTestResult(VerifyNarrowingRangeTies(reportTestCases), "dd -> cfloat<16,5>", "round once at overflow and subnormal ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyBeyondDoubleRange(reportTestCases), "posit<32,6>/cfloat<32,12>", "past double's range");
+	nrOfFailedTestCases += ReportTestResult(VerifyBlocktripleBridgeRounding(reportTestCases), "posit<32,6>/cfloat<32,12>", "bridge rounds at the target's width");
+	nrOfFailedTestCases += ReportTestResult(VerifyBridgeEdges(reportTestCases), "cfloat<128,15>/cfloat<14,12>/dd", "bridge edges, compound assignment");
+	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

@@ -58,6 +58,15 @@ int VerifySaturates(const std::string& tag, bool reportTestCases) {
 			if (reportTestCases) std::cerr << "FAIL: " << tag << (negative ? " -" : " +") << copies << " squares: overflow " << q.isoverflow() << ", resolved " << got << '\n';
 			++fails;
 		}
+		// convert_to resolves an overflowed sum as quire_resolve does: a posit got NaR from the
+		// infinity it built (#2202)
+		if constexpr (quire_converts_through_double_v<Scalar>) {
+			const Scalar converted = q.template convert_to<Scalar>();
+			if (!(converted == expected)) {
+				if (reportTestCases) std::cerr << "FAIL: " << tag << (negative ? " -" : " +") << "overflow: convert_to gives " << converted << ", quire_resolve " << got << '\n';
+				++fails;
+			}
+		}
 	}
 	return fails;
 }

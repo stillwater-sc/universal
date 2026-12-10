@@ -2142,11 +2142,23 @@ constexpr integer<nbits, BlockType, NumberType> literal_operand(IntType v) noexc
 // WholeNumber and NaturalNumber, and a literal past the largest value is above every value of any kind.
 template<unsigned nbits, IntegerNumberType NumberType, typename IntType>
 constexpr int literal_range_side(IntType v) noexcept {
-	if constexpr (!std::is_integral_v<IntType>) {
-		// a floating-point operand keeps literal_operand's saturating conversion; only its sign is
-		// classified here, as before (a negative value is below every WholeNumber and NaturalNumber)
-		if constexpr (NumberType != IntegerNumberType::IntegerNumber) return (v < IntType(0)) ? -1 : 0;
-		else return 0;
+	if constexpr (std::is_enum_v<IntType>) {
+		// an enum by its underlying value: enum { minusOne = -1 } is below every WholeNumber (CodeRabbit on #2208)
+		return literal_range_side<nbits, NumberType>(static_cast<std::underlying_type_t<IntType>>(v));
+	}
+	else if constexpr (!std::is_integral_v<IntType>) {
+		// a floating-point operand is compared by compare_with_real; a class type keeps literal_operand's
+		// checked conversion through the constructor it selects (a cast to long long would be undefined
+		// for a wrapper of 1e300, and would read an unsigned ULLONG_MAX as -1, CodeRabbit on #2208)
+		if constexpr (!std::is_floating_point_v<IntType> && NumberType != IntegerNumberType::IntegerNumber) {
+			// a wrapper of a negative value is below every WholeNumber and NaturalNumber: its value in a
+			// signed integer wider than both the type and any native literal, where it keeps its sign
+			// (CodeRabbit on #2208)
+			constexpr unsigned wbits = (nbits > 64u ? nbits : 64u) + 1u;
+			const integer<wbits, std::uint32_t, IntegerNumberType::IntegerNumber> w(v);
+			if (w.isneg()) return -1;
+		}
+		return 0;
 	}
 	else {
 		constexpr bool signedLiteral = std::is_signed_v<IntType>;
@@ -2181,37 +2193,111 @@ constexpr int literal_range_side(IntType v) noexcept {
 	}
 }
 
+// lhs against a floating-point value, exactly: -1 when lhs < v, 0 when equal, +1 when lhs > v, 2 when
+// v is a NaN. The value used to be converted to the integer type, which saturates and truncates it:
+// integer<8>(127) == 1e300 was true, 127 < 200.0 false, and integer<8>(100) == 100.5 true (#2202).
+// A value past the type's range is above or below every value; inside it, v is split into its
+// integer part, truncated toward zero, which the type holds, and a fraction, which breaks a tie.
+template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename Real>
+constexpr int compare_with_real(const integer<nbits, BlockType, NumberType>& lhs, Real v) noexcept {
+	if (v != v) return 2;
+	if (lhs.isnan()) return 2;   // a NaturalNumber's NaNN is unordered, as a NaN is (CodeRabbit on #2208)
+	constexpr bool isSigned = (NumberType == IntegerNumberType::IntegerNumber);
+	// an infinity is past every value; then the first integer past the largest stored value:
+	// 2^(nbits-1) signed, 2^nbits for an unsigned kind (a WholeNumber stores all ones from an unsigned
+	// value, though a cast from a floating-point value reserves it), in Real, where it may round
+	if (v == std::numeric_limits<Real>::infinity()) return -1;
+	if (v == -std::numeric_limits<Real>::infinity()) return 1;
+	constexpr unsigned topBits = isSigned ? nbits - 1u : nbits;
+	// a bound past Real's finite range is not built: no finite v reaches it, and the overflow to
+	// infinity made integer<256>(1) == 1.0f not a constant expression (CodeRabbit on #2208)
+	if constexpr (topBits < static_cast<unsigned>(std::numeric_limits<Real>::max_exponent)) {
+		Real top(1);
+		for (unsigned i = 0; i < topBits; ++i) top *= Real(2);
+		if (v >= top) return -1;
+		if constexpr (isSigned) { if (v < -top) return 1; }
+	}
+	if constexpr (!isSigned) { if (v < Real(0)) return 1; }
+	// the integer part, truncated toward zero: in a signed integer one bit wider, so the top of an
+	// unsigned kind's range fits, then copied in as literal_operand does
+	const integer<nbits + 1u, BlockType, IntegerNumberType::IntegerNumber> wide(v);
+	integer<nbits, BlockType, NumberType> t;
+	t.clear();
+	for (unsigned i = 0; i < integer<nbits, BlockType, NumberType>::nrBlocks; ++i) t.setblock(i, wide.block(i));
+	// the fraction: below 2^63 the native truncation is exact; at and past it, a Real of at most 64
+	// significand bits is an integer, and a wider one (binary128, double-double long double) is its
+	// truncated part, which it holds, plus a fraction (CodeRabbit on #2208)
+	const Real bound = Real(9223372036854775808.0);   // 2^63
+	Real whole = v;
+	if (v < bound && v > -bound) whole = static_cast<Real>(static_cast<long long>(v));
+	else if constexpr (std::numeric_limits<Real>::digits > 64) {
+		// strip the powers of two from the magnitude, largest first: each subtraction is exact (the
+		// rest is in the power's binade), what is left is the fraction, and it all stays a constant
+		// expression, which integer's operator long double is not (CodeRabbit on #2208)
+		Real r = (v < Real(0)) ? -v : v;
+		Real p(1);
+		while (p <= r / Real(2)) p *= Real(2);   // r / 2, not p * 2: that overflows near max() (CodeRabbit on #2208)
+		for (; p >= Real(1); p /= Real(2)) { if (r >= p) r -= p; }
+		whole = v - ((v < Real(0)) ? -r : r);
+	}
+	const Real frac = v - whole;
+	if (lhs < t) return -1;
+	if (t < lhs) return 1;
+	return (frac > Real(0)) ? -1 : ((frac < Real(0)) ? 1 : 0);
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // integer - literal binary logic operators
 // equal: precondition is that the byte-storage is properly nulled in all arithmetic paths
+// an operand the literal comparisons accept: a native floating-point value, or anything an integer is
+// built from. Another number system (cfloat, fixpnt, posit) is left to the exact mixed-type comparisons
+// of mixed_arithmetic.hpp; unconstrained, these templates took it and failed to compile (CodeRabbit on #2208)
+template<typename IntType, unsigned nbits, typename BlockType>
+concept integer_comparable_literal = std::is_floating_point_v<IntType> ||
+	std::is_constructible_v<integer<nbits, BlockType, IntegerNumberType::IntegerNumber>, IntType&>;   // literal_operand builds from an lvalue
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator==(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	if (literal_range_side<nbits, NumberType>(rhs) != 0) return false;
-	return operator==(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
+	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == 0;
+	else {
+		if (literal_range_side<nbits, NumberType>(rhs) != 0) return false;
+		return operator==(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
+	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator!=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	return !operator==(lhs, rhs);
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator< (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	const int side = literal_range_side<nbits, NumberType>(rhs);
-	if (side != 0) return side > 0;
-	return operator<(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
+	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == -1;
+	else {
+		const int side = literal_range_side<nbits, NumberType>(rhs);
+		if (side != 0) return side > 0;
+		return operator<(lhs, literal_operand<nbits, BlockType, NumberType>(rhs));
+	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator> (const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	const int side = literal_range_side<nbits, NumberType>(rhs);
-	if (side != 0) return side < 0;
-	return operator< (literal_operand<nbits, BlockType, NumberType>(rhs), lhs);
+	if constexpr (std::is_floating_point_v<IntType>) return compare_with_real(lhs, rhs) == 1;
+	else {
+		const int side = literal_range_side<nbits, NumberType>(rhs);
+		if (side != 0) return side < 0;
+		return operator< (literal_operand<nbits, BlockType, NumberType>(rhs), lhs);
+	}
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator<=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
 	return operator< (lhs, rhs) || operator==(lhs, rhs);
 }
 template<unsigned nbits, typename BlockType, IntegerNumberType NumberType, typename IntType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator>=(const integer<nbits, BlockType, NumberType>& lhs, IntType rhs) {
-	return !operator< (lhs, rhs);
+	return operator> (lhs, rhs) || operator==(lhs, rhs);   // not !(lhs < rhs): a NaN is unordered
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2219,28 +2305,34 @@ constexpr inline bool operator>=(const integer<nbits, BlockType, NumberType>& lh
 // precondition is that the byte-storage is properly nulled in all arithmetic paths
 
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator==(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator==(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator!=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return !operator==(lhs, rhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator< (IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator>(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator> (IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
 	return operator< (rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator<=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
-	return operator< (lhs, rhs) || operator==(lhs, rhs);
+	return operator>=(rhs, lhs);
 }
 template<typename IntType, unsigned nbits, typename BlockType, IntegerNumberType NumberType>
+	requires integer_comparable_literal<IntType, nbits, BlockType>
 constexpr inline bool operator>=(IntType lhs, const integer<nbits, BlockType, NumberType>& rhs) {
-	return !operator< (lhs, rhs);
+	return operator<=(rhs, lhs);   // not !(lhs < rhs): a NaN is unordered
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
