@@ -29,14 +29,15 @@ hfloat<ndigits, es, bt> hypot(hfloat<ndigits, es, bt> x, hfloat<ndigits, es, bt>
 	constexpr unsigned fbits = Hfloat::fbits;
 	const Hfloat ax = x.isneg() ? -x : x;
 	const Hfloat ay = y.isneg() ? -y : y;
-	if (ay.iszero()) return ax.iszero() ? Hfloat(0) : ax;               // no negative zero
-	if (ax.iszero()) return ay;
+	if (ay.iszero()) return ax.iszero() ? Hfloat(0) : hfloat_kernel::tiny_result(ax);   // no negative zero
+	if (ax.iszero()) return hfloat_kernel::tiny_result(ay);
 	// the smaller square is below a unit of the larger value's last digit when the leading bits are
 	// more than fbits + 8 apart: the root lies in (big, big + unit) and truncates to big
-	const int tx = hfloat_kernel::top_bit(ax);
-	const int ty = hfloat_kernel::top_bit(ay);
-	if (tx - ty > static_cast<int>(fbits) + 8) return ax;
-	if (ty - tx > static_cast<int>(fbits) + 8) return ay;
+	// the difference in long long: at es = 29 the top bits span 2^31, and int overflowed (#2204)
+	const long long tx = hfloat_kernel::top_bit(ax);
+	const long long ty = hfloat_kernel::top_bit(ay);
+	if (tx - ty > static_cast<long long>(fbits) + 8) return ax;
+	if (ty - tx > static_cast<long long>(fbits) + 8) return ay;
 	using Eng = hfloat_kernel::engine<0, fbits>;
 	using Int = blockbinary<(4u * fbits + 128u + 31u) / 32u * 32u, std::uint32_t, BinaryNumberType::Signed>;
 	bool s{ false };

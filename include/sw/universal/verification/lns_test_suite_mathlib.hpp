@@ -22,6 +22,26 @@ namespace sw { namespace universal {
 
 ////////////////////////////////////  MATHEMATICAL FUNCTIONS  //////////////////////////////////////////
 
+// The reference of a unary function: f evaluated in efloat and rounded once by the lns rule
+// (lns_math::evaluate, the engine of the layouts past double). The reference lns(std::f(double(a)))
+// computed what the libm path of a layout that fits a double computes, so it could not catch that
+// path's errors: log near 1, or misrounding near the cap (#2204). The special values follow the
+// function's own definition; the periodic functions widen the precision with the argument.
+template<typename TestType, typename Wide>
+TestType lnsMathReference(const TestType& a, Wide&& wf, bool periodic = false) {
+	if (a.isnan()) return a;
+	unsigned start = 2u * TestType::rbits + 96u;
+	if (periodic && !a.iszero()) {
+		const int64_t sc = lns_math::argumentScale(a);
+		if (sc > 0) {
+			const int64_t need = sc + int64_t(start);
+			if (need + 64 > int64_t(lns_rounding::zivCap)) { TestType r; r.setnan(); return r; }
+			start = static_cast<unsigned>(need);
+		}
+	}
+	return lns_math::evaluate<TestType>([&](unsigned W) { return wf(lns_math::valueOf(a, W)); }, start);
+}
+
 // enumerate all NATURAL LOGARITHM cases for an lns configuration
 template<typename TestType>
 int VerifyLog(bool reportTestCases) {
@@ -34,8 +54,7 @@ int VerifyLog(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::log(a);
 		// generate reference
-		double da = double(a);
-		ref = std::log(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return log(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log", a, result, ref);
@@ -59,8 +78,7 @@ int VerifyLog2(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::log2(a);
 		// generate reference
-		double da = double(a);
-		ref = std::log2(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return log2(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log2", a, result, ref);
@@ -85,8 +103,7 @@ int VerifyLog10(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::log10(a);
 		// generate reference
-		double da = double(a);
-		ref = std::log10(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return log10(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log10", a, result, ref);
@@ -249,8 +266,7 @@ int VerifySine(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::sin(a);
 		// generate reference
-		double da = double(a);
-		ref = std::sin(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return sin(v); }, true);
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -275,8 +291,7 @@ int VerifyCosine(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::cos(a);
 		// generate reference
-		double da = double(a);
-		ref = std::cos(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return cos(v); }, true);
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -301,8 +316,7 @@ int VerifyTangent(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::tan(a);
 		// generate reference
-		double da = double(a);
-		ref = std::tan(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return tan(v); }, true);
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -327,8 +341,7 @@ int VerifyAtan(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::atan(a);
 		// generate reference
-		double da = double(a);
-		ref = std::atan(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return atan(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -353,8 +366,7 @@ int VerifyAsin(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::asin(a);
 		// generate reference
-		double da = double(a);
-		ref = std::asin(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return asin(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -379,8 +391,7 @@ int VerifyAcos(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::acos(a);
 		// generate reference
-		double da = double(a);
-		ref = std::acos(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return acos(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -405,8 +416,7 @@ int VerifySinh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::sinh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::sinh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return sinh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -431,8 +441,7 @@ int VerifyCosh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::cosh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::cosh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return cosh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -457,8 +466,7 @@ int VerifyTanh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::tanh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::tanh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return tanh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -483,8 +491,7 @@ int VerifyAtanh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::atanh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::atanh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return atanh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -509,8 +516,7 @@ int VerifyAsinh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::asinh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::asinh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return asinh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;
@@ -535,8 +541,7 @@ int VerifyAcosh(bool reportTestCases) {
 		a.setbits(i);
 		result = sw::universal::acosh(a);
 		// generate reference
-		double da = double(a);
-		ref = std::acosh(da);
+		ref = lnsMathReference(a, [](const lns_math::E& v) { return acosh(v); });
 		if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 			if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 			nrOfFailedTests++;

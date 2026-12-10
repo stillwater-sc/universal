@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <iostream>
 #include <iomanip>
+#include <cstdint>
 #include <limits>
 
 #include <universal/internal/blockbinary/blockbinary.hpp>
@@ -91,6 +92,40 @@ int VerifyWideRightShift(bool reportTestCases) {
 	}
 	return nrOfFailedTests;
 }
+
+// A negative shift amount shifts left: x >>= -k is x <<= k (#2204, pins #2199)
+template<unsigned nbits, typename BlockType>
+int VerifyNegativeRightShift(bool reportTestCases) {
+	using namespace sw::universal;
+	using BlockBinary = blockbinary<nbits, BlockType>;
+	int nrOfFailedTests = 0;
+	BlockBinary a;
+	a.clear();
+	for (unsigned i = 0; i < nbits; i += 3) a.setbit(i, true);
+	for (int k = 1; k <= static_cast<int>(nbits) + 1; ++k) {
+		BlockBinary r(a), l(a);
+		r >>= -k;
+		l <<= k;
+		if (!(r == l)) {
+			++nrOfFailedTests;
+			if (reportTestCases) std::cerr << "FAIL: " << to_binary(a) << " >> " << -k << " = " << to_binary(r) << ", expected " << to_binary(l) << '\n';
+		}
+	}
+	return nrOfFailedTests;
+}
+
+// operator>>= across blocks is a constant expression (#2204, pins #2199): -2^99 >> 70 is -2^29
+constexpr bool ConstexprMultiBlockRightShift() {
+	sw::universal::blockbinary<100, std::uint16_t> a;
+	a.clear();
+	a.setbit(99, true);   // -2^99
+	a >>= 70;
+	for (unsigned i = 0; i < 100; ++i) {
+		if (a.test(i) != (i >= 29)) return false;
+	}
+	return true;
+}
+static_assert(ConstexprMultiBlockRightShift(), "blockbinary<100,uint16_t> >>= 70 is not -2^29 at compile time");
 
 void ShiftExamples() {
 	using namespace sw::universal;
@@ -243,6 +278,10 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<65, uint8_t>(reportTestCases), "blockbinary<65,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<100, uint8_t>(reportTestCases), "blockbinary<100,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<128, uint16_t>(reportTestCases), "blockbinary<128,uint16_t>", test_tag);
+	// a multi-block uint16 layout with a partial most significant unit (100 = 6 * 16 + 4) (#2204)
+	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<100, uint16_t>(reportTestCases), "blockbinary<100,uint16_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyNegativeRightShift<100, uint16_t>(reportTestCases), "blockbinary<100,uint16_t>", "negative shift");
+	nrOfFailedTestCases += ReportTestResult(VerifyNegativeRightShift<130, uint64_t>(reportTestCases), "blockbinary<130,uint64_t>", "negative shift");
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<100, uint32_t>(reportTestCases), "blockbinary<100,uint32_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<544, uint32_t>(reportTestCases), "blockbinary<544,uint32_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideRightShift<130, uint64_t>(reportTestCases), "blockbinary<130,uint64_t>", test_tag);

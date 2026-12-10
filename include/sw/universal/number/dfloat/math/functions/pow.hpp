@@ -66,12 +66,23 @@ inline bool pow_integer(const Dfloat& x, bool nneg, unsigned long long n, bool r
 	constexpr long long hi = static_cast<long long>(Dfloat::emax) + 4 * nd + 50;
 	constexpr long long lo = static_cast<long long>(Dfloat::emin) - 4 * nd - 50;
 	auto clamp = [](long long e) { return static_cast<int>(e > hi ? hi : (e < lo ? lo : e)); };
+	// square and multiply, with a length bound: n products, each with a digits_of division loop,
+	// took 765 us for decimal128 pow(2, 229) (#2204). Every partial power divides base^n, so one
+	// longer than cap digits means base^n is too; two of at most cap digits fit Int
 	auto power = [&](const Int& base, Int& V) {
 		V = Int(1);
 		if (base == Int(1)) return true;
-		for (unsigned long long i = 0; i < n; ++i) {
-			V *= base;
-			if (digits_of(V) > cap) return false;
+		if (n > 4ull * cap) return false;                              // base >= 2: past cap digits
+		Int B(base);
+		for (unsigned long long e = n; e > 0; e >>= 1) {
+			if (e & 1) {
+				V *= B;
+				if (digits_of(V) > cap) return false;
+			}
+			if (e > 1) {
+				B *= B;
+				if (digits_of(B) > cap) return false;
+			}
 		}
 		return true;
 	};

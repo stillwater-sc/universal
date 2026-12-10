@@ -391,6 +391,44 @@ inline Hfloat step(const Hfloat& x, bool away) {
 	return r;
 }
 
+// A result within a unit of 1: 1 itself, or a value just below it (below), truncated. In a format
+// whose range ends below 1 (es = 1: hfloat<2,1> maxpos is 0.99609375), 1 lies past maxpos and
+// saturates to it with ERANGE, as chop() does for a result of 1 or more and as error_and_gamma.cpp
+// pins for hfloat<1,1>; a value just below 1 truncates to maxpos, in range. Hfloat(1) saturated
+// without ERANGE, and step() then landed a unit below maxpos: cos was 0.9921875 (#2204).
+template<typename Hfloat>
+inline Hfloat one_or_range_error(bool below = false) {
+	const Hfloat one(1);
+	// decided in the format: hfloat<14,1> saturates 1 to maxpos = 1 - 2^-56, which double rounds to 1.0
+	if (!one.isone()) {
+		if (!below) errno = ERANGE;
+		return Hfloat(SpecificValue::maxpos);
+	}
+	return below ? step(one, false) : one;
+}
+
+// A result that is the argument itself, for a tiny x: x, or zero with ERANGE when x lies below the
+// smallest normal (an unnormalized encoding: HFP has no subnormals). Arithmetic flushes such a value
+// (x * 1 is 0), and so do the shortcuts that step toward zero; the ones that returned x passed it
+// through unchanged (#2204).
+template<typename Hfloat>
+inline Hfloat tiny_result(const Hfloat& x) {
+	if (x.iszero()) return x;
+	if (top_bit(x) < top_bit(Hfloat(SpecificValue::minpos))) { errno = ERANGE; return Hfloat(0); }
+	return x;
+}
+
+// an integer result q, rounded to the format, or its saturation with ERANGE when |q| lies past
+// maxpos. An in-range q the significand cannot hold exactly (hfloat<1,7> log2(2^17) = 17) is an
+// ordinary rounding, not a range error
+template<typename Hfloat>
+inline Hfloat integer_or_range_error(int q) {
+	const Hfloat r(q);
+	const Hfloat top(SpecificValue::maxpos);
+	if (q != 0 && static_cast<double>(q < 0 ? -q : q) > static_cast<double>(top)) errno = ERANGE;
+	return r;
+}
+
 // Ziv's test: the exact result lies strictly inside (V - err, V + err), times 2^scale2
 template<typename Hfloat, typename Int>
 inline bool decide(Hfloat& r, bool neg, int scale2, const Int& V, const Int& err, bool last) {

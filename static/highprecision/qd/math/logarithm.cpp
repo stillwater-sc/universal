@@ -285,6 +285,21 @@ try {
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogRange<qd>("qd", reportTestCases), "qd log range", "log");
 	// log near 1 keeps its relative accuracy: the Newton step cancelled there (#2168)
 	nrOfFailedTestCases += ReportTestResult(sw::universal::multidouble_verification::VerifyLogNearOne<qd>("qd", reportTestCases), "qd log near 1", "log");
+	// a qd that is 1 in its two leading limbs but not in its third is not one: log and exp took their
+	// shortcuts on it (#2204)
+	{
+		const double t = std::ldexp(1.0, -110);
+		const qd a(1.0, 0.0, t, 0.0);
+		int fails = 0;
+		if (a.isone()) ++fails;
+		const double l = double(log(a));
+		if (!(std::fabs(l - t) < t * 1.0e-30)) ++fails;
+		const double d = double(exp(a) - qd_e);
+		const double want = double(qd_e) * t;
+		if (!(std::fabs(d - want) < want * 1.0e-15)) ++fails;
+		if (fails && reportTestCases) std::cerr << "FAIL: qd(1, 0, 2^-110, 0): log " << l << ", exp - e " << d << '\n';
+		nrOfFailedTestCases += ReportTestResult(fails, "qd(1, 0, 2^-110, 0)", "isone, log, exp");
+	}
 	// References are computed at full qd precision using mathematical identities
 	// (log(exp(x))==x, log2(2^i)==i, log10(10^i)==i) -- no double-precision oracle needed.
 	// Threshold is near qd epsilon (~1.5e-63 = 2^-209).

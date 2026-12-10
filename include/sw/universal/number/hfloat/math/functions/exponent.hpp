@@ -50,8 +50,7 @@ inline bool past_limit(const typename Eng::Int& N, int q, long long limit) {
 template<typename Hfloat>
 inline bool exp_near_zero(const Hfloat& x, Hfloat& r) {
 	if (top_bit(x) >= -static_cast<int>(Hfloat::fbits) - 8) return false;
-	r = Hfloat(1);
-	if (x.isneg()) r = step(r, false);
+	r = one_or_range_error<Hfloat>(x.isneg());   // just below 1 for a negative x (#2204)
 	return true;
 }
 
@@ -61,7 +60,7 @@ inline bool exp_near_zero(const Hfloat& x, Hfloat& r) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> exp(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (x.iszero()) return Hfloat(1);
+	if (x.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
 	Hfloat tiny;
 	if (hfloat_kernel::exp_near_zero(x, tiny)) return tiny;
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
@@ -85,7 +84,7 @@ hfloat<ndigits, es, bt> exp(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> exp2(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (x.iszero()) return Hfloat(1);
+	if (x.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
 	Hfloat tiny;
 	if (hfloat_kernel::exp_near_zero(x, tiny)) return tiny;
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(4, 1);
@@ -121,7 +120,7 @@ hfloat<ndigits, es, bt> exp2(hfloat<ndigits, es, bt> x) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> exp10(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (x.iszero()) return Hfloat(1);
+	if (x.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
 	Hfloat tiny;
 	if (hfloat_kernel::exp_near_zero(x, tiny)) return tiny;
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(121, 100);
@@ -168,7 +167,7 @@ hfloat<ndigits, es, bt> expm1(hfloat<ndigits, es, bt> x) {
 	// |x| < 2^-(fbits + 8): 0 < expm1(x) - x < x^2, within a unit of x, so the result is x for x > 0
 	// and the hfloat next to x toward zero for x < 0 (zero, with ERANGE, from the smallest normal)
 	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) {
-		if (!x.isneg()) return x;
+		if (!x.isneg()) return hfloat_kernel::tiny_result(x);
 		const Hfloat r = hfloat_kernel::step(x, false);
 		if (r.iszero()) errno = ERANGE;
 		return r;

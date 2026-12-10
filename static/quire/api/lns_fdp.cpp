@@ -43,6 +43,7 @@
 #include <universal/number/lns/fdp.hpp>
 #include <universal/verification/test_suite.hpp>
 #include <vector>
+#include <cfenv>
 #include <cmath>
 
 namespace sw { namespace universal {
@@ -739,6 +740,56 @@ int TestAccuracy() {
 
 }} // namespace sw::universal
 
+// quire += x rounds an lns value to its rbits + 1 significant bits, to nearest; the cast truncated
+// them. lns<8,4>: 2^(1/16) = 1.0443 lies nearer 1.0625 than 1.0, and 2^(15/16) = 1.9152 nearer
+// 1.9375 than 1.875 (#2204)
+int TestOperandRounding() {
+	using namespace sw::universal;
+	int fails = 0;
+	using Scalar = lns<8, 4, uint8_t>;
+	struct { unsigned bits; double want; } cases[] = { { 1u, 1.0625 }, { 15u, 1.9375 }, { 16u, 2.0 } };
+	for (const auto& c : cases) {
+		Scalar x;
+		x.setbits(c.bits);
+		quire<Scalar> q;
+		q += x;
+		if (q.convert_to<double>() != c.want) {
+			++fails;
+			std::cerr << "FAIL: quire<lns<8,4>> += " << double(x) << " holds " << q.convert_to<double>() << ", expected " << c.want << '\n';
+		}
+	}
+	// the rounding is exact double arithmetic, so the current mode does not enter: nearbyint() rounded
+	// lns<8,3> raw 3 (10.3747 scaled) to 11 under FE_UPWARD (#2204)
+	{
+		using L3 = lns<8, 3, uint8_t>;
+		L3 x;
+		x.setbits(3u);
+		quire<L3> ref;
+		ref += x;
+		const int mode = std::fegetround();
+		std::fesetround(FE_UPWARD);
+		quire<L3> up;
+		up += x;
+		std::fesetround(mode);
+		if (up.convert_to<double>() != ref.convert_to<double>()) {
+			++fails;
+			std::cerr << "FAIL: quire<lns<8,3>> += x under FE_UPWARD holds " << up.convert_to<double>() << ", expected " << ref.convert_to<double>() << '\n';
+		}
+	}
+	// rbits = 63: the carry test shifted a uint64_t by 64 (#2204)
+	{
+		using L63 = lns<66, 63, uint32_t>;
+		const L63 one(1.0);
+		blocktriple<63, BlockTripleOperator::REP, uint32_t> v;
+		one.normalize(v);
+		if (double(v) != 1.0) {
+			++fails;
+			std::cerr << "FAIL: lns<66,63> 1 normalizes to " << double(v) << '\n';
+		}
+	}
+	return fails;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -749,6 +800,7 @@ try {
 	std::cout << test_suite << '\n';
 	std::cout << std::string(60, '=') << '\n';
 
+	nrOfFailedTestCases += ReportTestResult(TestOperandRounding(), "lns quire", "operand rounded to nearest");
 	nrOfFailedTestCases += ReportTestResult(TestQuireMul(), "lns quire_mul", "unrounded product");
 	nrOfFailedTestCases += ReportTestResult(TestBasicFdp(), "lns fdp", "basic dot product");
 	nrOfFailedTestCases += ReportTestResult(TestFdp1024(), "lns fdp", "1024-element vectors");

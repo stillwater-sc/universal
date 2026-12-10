@@ -652,7 +652,7 @@ public:
 
 	// selectors
 	constexpr bool iszero()        const noexcept { return x[0] == 0.0; }
-	constexpr bool isone()         const noexcept { return x[0] == 1.0 && x[1] == 0.0; }
+	constexpr bool isone()         const noexcept { return x[0] == 1.0 && x[1] == 0.0 && x[2] == 0.0 && x[3] == 0.0; }   // every limb: log and exp shortcut on it (#2204)
 	constexpr bool ispos()         const noexcept { return x[0] > 0.0; }
 	constexpr bool isneg()         const noexcept { return x[0] < 0.0; }
 	BIT_CAST_CONSTEXPR bool isnan(int NaNType = NAN_TYPE_EITHER)  const noexcept {
@@ -1116,6 +1116,8 @@ protected:
 		else {
 			x[0] = static_cast<double>(v);
 			x[1] = static_cast<double>(v - static_cast<int64_t>(x[0]));
+			x[2] = 0.0;   // isone() reads every limb (#2204)
+			x[3] = 0.0;
 		}
 		return *this;
 	}
@@ -1127,6 +1129,8 @@ protected:
 		else {
 			x[0] = static_cast<double>(v);
 			x[1] = static_cast<double>(v - static_cast<uint64_t>(x[0]));  // difference is always positive
+			x[2] = 0.0;   // isone() reads every limb (#2204)
+			x[3] = 0.0;
 		}
 		return *this;
 	}

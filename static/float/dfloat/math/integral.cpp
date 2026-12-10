@@ -10,6 +10,7 @@
 // double, and fpclassify of decimal128 1e400 said infinite.  They now work on the decimal
 // significand and exponent.  The expected values are written out by hand.
 #include <universal/utility/directives.hpp>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -89,6 +90,19 @@ int VerifyIntegralWide(bool reportTestCases) {
 	check(nextafter(decimal128(SpecificValue::infneg), decimal128(0)), "-9.999999999999999999999999999999999e6144", "nextafter(-inf, 0)");
 	check(nextafter(decimal128(SpecificValue::infpos), decimal128(SpecificValue::infneg)), "9.999999999999999999999999999999999e6144", "nextafter(inf, -inf)");
 	if (!nextafter(a, nan).isnan()) { ++fails; if (reportTestCases) std::cerr << "FAIL: decimal128 nextafter(a, NaN) is not NaN\n"; }
+	// stepping past maxpos overflows: inf with ERANGE (C99 7.12.11.3, #2204); a finite step sets none
+	{
+		const decimal128 maxpos(SpecificValue::maxpos), inf(SpecificValue::infpos);
+		errno = 0;
+		const decimal128 r = nextafter(maxpos, inf);
+		if (!r.isinf() || errno != ERANGE) { ++fails; if (reportTestCases) std::cerr << "FAIL: decimal128 nextafter(maxpos, inf) is not inf with ERANGE\n"; }
+		errno = 0;
+		const decimal128 n = nextafter(-maxpos, -inf);
+		if (!n.isinf() || !n.isneg() || errno != ERANGE) { ++fails; if (reportTestCases) std::cerr << "FAIL: decimal128 nextafter(maxneg, -inf) is not -inf with ERANGE\n"; }
+		errno = 0;
+		(void)nextafter(a, b);
+		if (errno != 0) { ++fails; if (reportTestCases) std::cerr << "FAIL: decimal128 nextafter(a, b) set errno\n"; }
+	}
 	return fails;
 }
 

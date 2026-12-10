@@ -18,6 +18,7 @@
 #include <universal/utility/directives.hpp>
 #include <cerrno>
 #include <cstdint>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -230,6 +231,16 @@ int VerifyTruncation(bool reportTestCases, const Case (&cases)[N]) {
 	return fails;
 }
 
+// the golden values through the engine's second evaluation alone, which otherwise runs only for a
+// result the first cannot decide: its wider fixed-point products must fit the engine integer (#2204)
+template<typename Hfloat, std::size_t N>
+int VerifySecondPass(bool reportTestCases, const Case (&cases)[N]) {
+	hfloat_kernel::ziv_last_pass_only = true;
+	const int fails = VerifyTruncation<Hfloat>(reportTestCases, cases);
+	hfloat_kernel::ziv_last_pass_only = false;
+	return fails;
+}
+
 // Exact results are produced exactly.  A Ziv test on an approximation could never decide a value
 // on a hex-digit boundary, so pow forms every dyadic power in integers, and fmod, remainder and
 // hypot are exact or one integer square root.
@@ -423,6 +434,105 @@ int VerifyReviewEdges(bool reportTestCases) {
 	errno = 0; check(pow(minpos29, 2) == H29(0) && errno == ERANGE, "hfloat<6,29> pow(minpos, int 2) is not 0 with ERANGE");
 	errno = 0; check(pow(minpos29, H29(-2)) == maxpos29 && errno == ERANGE, "hfloat<6,29> pow(minpos, -2) is not maxpos with ERANGE");
 	errno = 0; check(pow(minpos29, H29(0.5)) * pow(minpos29, H29(0.5)) == minpos29 && errno == 0, "hfloat<6,29> pow(minpos, 0.5)^2 is not minpos");
+	// the top bits of maxpos and minpos are 2^32 apart: their difference overflowed int (UBSan, #2204)
+	errno = 0; check(hypot(maxpos29, minpos29) == maxpos29 && errno == 0, "hfloat<6,29> hypot(maxpos, minpos) is not maxpos");
+	errno = 0; check(hypot(minpos29, maxpos29) == maxpos29 && errno == 0, "hfloat<6,29> hypot(minpos, maxpos) is not maxpos");
+	return fails;
+}
+
+// A format whose range ends below 1 (es = 1: hfloat<2,1> maxpos is 0.99609375): a result of 1 or
+// more lies past maxpos, so it saturates to maxpos with ERANGE, the convention hfloat<1,1> follows in
+// error_and_gamma.cpp; a result in (maxpos, 1) truncates to maxpos, in range. The shortcuts returned
+// Hfloat(1), which saturated without ERANGE, and cos stepped one unit below it, to 0.9921875 (#2204).
+// Every canonical encoding: zero and the normalized values.
+int VerifyRangeBelowOne(bool reportTestCases) {
+	using H = hfloat<2, 1, std::uint32_t>;
+	const H maxpos(SpecificValue::maxpos), maxneg(SpecificValue::maxneg);
+	int fails = 0, canonical = 0;
+	auto check = [&](bool ok, const char* fn, const H& x, const H& r, int err) {
+		if (ok) return;
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: hfloat<2,1> " << fn << '(' << text_of(x) << ") = " << text_of(r) << " errno " << err << '\n';
+	};
+	for (std::uint64_t bits = 0; bits < (1ull << H::nbits); ++bits) {
+		H x;
+		x.setbits(bits);
+		const std::string t = text_of(x);
+		const bool zero = (bits == 0);
+		if (!zero && (x.iszero() || t[t.rfind(':') + 1] == '0')) continue;   // not canonical
+		++canonical;
+		const double v = double(x);
+		H r;
+		// a result in [1/16, 1) truncated to two hex digits: at most a unit of 2^-8 below the exact value
+		auto truncated = [](double exact, const H& res) { return double(res) <= exact && exact - double(res) < 1.0 / 256.0; };
+		errno = 0; r = cos(x);
+		if (v == 0.0) check(r == maxpos && errno == ERANGE, "cos", x, r, errno);
+		else check(errno == 0 && truncated(std::cos(v), r), "cos", x, r, errno);
+		errno = 0; r = exp(x);
+		if (v >= 0.0) check(r == maxpos && errno == ERANGE, "exp", x, r, errno);
+		else check(errno == 0 && truncated(std::exp(v), r), "exp", x, r, errno);
+		errno = 0; r = cosh(x); check(r == maxpos && errno == ERANGE, "cosh", x, r, errno);
+		errno = 0; r = pow(x, H(0)); check(r == maxpos && errno == ERANGE, "pow(x, 0)", x, r, errno);
+		errno = 0; r = pow(x, 0); check(r == maxpos && errno == ERANGE, "pow(x, int 0)", x, r, errno);
+		errno = 0; r = pow(x, 0.0); check(r == maxpos && errno == ERANGE, "pow(x, 0.0)", x, r, errno);
+		int k{ 0 };
+		if (v > 0.0 && std::frexp(v, &k) == 0.5) {   // 2^(k-1), k - 1 <= -1: past -maxpos
+			errno = 0; r = log2(x); check(r == maxneg && errno == ERANGE, "log2", x, r, errno);
+		}
+	}
+	if (canonical != 961) {   // 2 signs * 2 exponents * 240 normalized fractions, and zero
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: hfloat<2,1> has " << canonical << " canonical encodings, expected 961\n";
+	}
+	// hfloat<14,1>: maxpos = 1 - 2^-56 rounds to 1.0 in double, and the test that went through double
+	// took the saturated 1 for a representable one: cos(0) and exp(0) were maxpos without ERANGE (#2204)
+	{
+		using W = hfloat<14, 1, std::uint32_t>;
+		const W wmax(SpecificValue::maxpos);
+		W r;
+		errno = 0; r = cos(W(0));
+		if (!(r == wmax && errno == ERANGE)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<14,1> cos(0) = " << text_of(r) << " errno " << errno << ", expected maxpos with ERANGE\n"; }
+		errno = 0; r = exp(W(0));
+		if (!(r == wmax && errno == ERANGE)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<14,1> exp(0) = " << text_of(r) << " errno " << errno << ", expected maxpos with ERANGE\n"; }
+	}
+	// an in-range integer the significand cannot hold is rounded, not a range error: hfloat<1,7>
+	// log2(2^17) = 17 is 16 in one hex digit (#2204)
+	{
+		using N = hfloat<1, 7, std::uint32_t>;
+		errno = 0;
+		const N r = log2(N(131072));
+		if (!(r == N(17) && errno == 0)) { ++fails; if (reportTestCases) std::cerr << "FAIL: hfloat<1,7> log2(2^17) = " << text_of(r) << " errno " << errno << ", expected " << text_of(N(17)) << " in range\n"; }
+	}
+	return fails;
+}
+
+// An argument below the smallest normal (an unnormalized encoding: HFP has no subnormals) is flushed
+// to zero with ERANGE, as arithmetic flushes it. sinh, tan, asin, atanh, expm1, log1p and hypot passed
+// it through unchanged, while sin, tanh, atan and asinh flushed it (#2204).
+int VerifyBelowMinpos(bool reportTestCases) {
+	using H = hfloat<6, 7, std::uint32_t>;
+	H tiny, ntiny;
+	tiny.setbits(1);                                    // 16^-70, below minpos 16^-65
+	ntiny.setbits((1ull << (H::nbits - 1)) | 1ull);
+	int fails = 0;
+	auto check = [&](const H& r, const char* fn) {
+		const int err = errno;
+		if (r.iszero() && err == ERANGE) return;
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: hfloat<6,7> " << fn << "(below minpos) = " << text_of(r) << " errno " << err << ", expected 0 with ERANGE\n";
+	};
+	errno = 0; check(sin(tiny), "sin");
+	errno = 0; check(tan(tiny), "tan");
+	errno = 0; check(asin(tiny), "asin");
+	errno = 0; check(atan(tiny), "atan");
+	errno = 0; check(sinh(tiny), "sinh");
+	errno = 0; check(tanh(tiny), "tanh");
+	errno = 0; check(asinh(tiny), "asinh");
+	errno = 0; check(atanh(tiny), "atanh");
+	errno = 0; check(expm1(tiny), "expm1");
+	errno = 0; check(log1p(ntiny), "log1p");
+	errno = 0; check(hypot(H(0), tiny), "hypot(0, y)");
+	errno = 0; check(hypot(tiny, H(0)), "hypot(x, 0)");
 	return fails;
 }
 
@@ -467,6 +577,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp32>(reportTestCases, hfp32_cases), "hfp32", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp64>(reportTestCases, hfp64_cases), "hfp64", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp128>(reportTestCases, hfp128_cases), "hfp128", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp32>(reportTestCases, hfp32_cases), "hfp32 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp64>(reportTestCases, hfp64_cases), "hfp64 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp128>(reportTestCases, hfp128_cases), "hfp128 second pass", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp32>(reportTestCases), "hfp32 exact cases", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp64>(reportTestCases), "hfp64 exact cases", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp128>(reportTestCases), "hfp128 exact cases", test_tag);
@@ -475,6 +588,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialValues<hfp128>(reportTestCases), "hfp128 special values", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyWideFormats(reportTestCases), "hfloat<40,7> and hfloat<6,12>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyReviewEdges(reportTestCases), "review edges", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyRangeBelowOne(reportTestCases), "hfloat<2,1> results past maxpos", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyBelowMinpos(reportTestCases), "hfloat<6,7> arguments below minpos", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <random>
 // use default library configuration
 #include <universal/number/lns/lns.hpp>
 #include <universal/verification/lns_test_suite_mathlib.hpp>
@@ -218,6 +219,54 @@ int VerifyTrigPastDouble(bool reportTestCases) {
 	return nrOfFailedTestCases;
 }
 
+// asin, acos, acosh and atanh near |x| = 1 amplify the rounding of double(x), by up to 1 / (1 - |x|):
+// lns<48,40> acos(2^(-2^-40)) was off in its last 15 bits, and 195 of 624 cases here misrounded (#2204)
+template<typename TestType>
+int VerifyInverseNearOne(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTests = 0;
+	for (int j = 0; j <= 38; ++j) {
+		for (int s : { -1, 1 }) {
+			for (long long d : { 0LL, 1LL }) {
+				const long long k = s * ((1LL << j) + d);
+				const TestType x(std::exp2(std::ldexp(double(k), -static_cast<int>(TestType::rbits))));
+				auto check = [&](const char* name, const TestType& r, const TestType& ref) {
+					if (r != ref && !(r.isnan() && ref.isnan())) {
+						++nrOfFailedTests;
+						if (reportTestCases) ReportOneInputFunctionError("FAIL", name, x, r, ref);
+					}
+				};
+				check("asin",  asin(x),  lnsMathReference(x, [](const lns_math::E& v) { return asin(v); }));
+				check("acos",  acos(x),  lnsMathReference(x, [](const lns_math::E& v) { return acos(v); }));
+				check("acosh", acosh(x), lnsMathReference(x, [](const lns_math::E& v) { return acosh(v); }));
+				check("atanh", atanh(x), lnsMathReference(x, [](const lns_math::E& v) { return atanh(v); }));
+			}
+		}
+	}
+	return nrOfFailedTests;
+}
+
+// A layout past the fits_double cap (rbits <= 40): lns<61,50> went through libm with 2 bits to spare,
+// and sin rounded 48 of 300 random arguments in [0.1, 3] wrong, by up to 5 units (#2204). It now
+// takes the efloat engine; lns<48,40>, inside the cap, keeps libm and its 12 spare bits.
+template<typename Lns>
+int VerifySineNearTheCap(bool reportTestCases, unsigned samples) {
+	using namespace sw::universal;
+	int fails = 0;
+	std::mt19937_64 rng(2204);
+	std::uniform_real_distribution<double> dist(0.1, 3.0);
+	for (unsigned i = 0; i < samples; ++i) {
+		const Lns x(dist(rng));
+		const Lns r = sin(x);
+		const Lns ref = lnsMathReference(x, [](const lns_math::E& v) { return sin(v); }, true);
+		if (r != ref) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: " << type_tag(x) << " sin(" << double(x) << ") = " << to_binary(r) << ", expected " << to_binary(ref) << '\n';
+		}
+	}
+	return fails;
+}
+
 #define MANUAL_TESTING 0
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -271,6 +320,8 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyTrigPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "lns<32,8>", "trig past double");
+	nrOfFailedTestCases += ReportTestResult(VerifySineNearTheCap< lns<61, 50, uint32_t> >(reportTestCases, 300), "lns<61,50>", "sin past the cap");
+	nrOfFailedTestCases += ReportTestResult(VerifyInverseNearOne< lns<48, 40, uint32_t> >(reportTestCases), "lns<48,40>", "asin/acos/acosh/atanh near 1");
 	nrOfFailedTestCases += ReportTestResult(VerifySine   < lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "sin");
 	nrOfFailedTestCases += ReportTestResult(VerifyCosine < lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "cos");
 	nrOfFailedTestCases += ReportTestResult(VerifyTangent< lns<8, 2, uint8_t> >(reportTestCases), "lns< 8,2>", "tan");
