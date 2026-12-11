@@ -17,7 +17,11 @@
 #include <universal/utility/directives.hpp>
 #include <cmath>
 #include <cstdint>
+#include <cfloat>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <universal/utility/decimal_to_binary.hpp>
 #include <universal/verification/test_reporters.hpp>
@@ -201,6 +205,70 @@ try {
 			}
 		}
 		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: stod oracle agreement\n";
+	}
+
+	// ----- subnormal leading components round once (#2203) -----
+	// A component in double's subnormal range has fewer than 53 bits. distill cut it at 53 bits
+	// and std::ldexp rounded it again, without the sticky bits, so a value just above half a
+	// unit read as 0 and 2.5 units plus a little as 2. The reference is strtod, which rounds the
+	// decimal once; out[1] must then be zero, since nothing below 2^-1074 fits in a double.
+	{
+		int start = nrOfFailedTestCases;
+		auto check = [&](const std::string& txt) {
+			auto r = d2b::convert(txt, 256);
+			double out[2] = { 0.0, 0.0 };
+			d2b::distill(r, out);
+			const double ref = std::strtod(txt.c_str(), nullptr);
+			const bool lowOk = (std::fabs(ref) >= std::ldexp(1.0, -1022 + 53)) || out[1] == 0.0;
+			if (out[0] != ref || !lowOk) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) {
+					char buf[160];
+					std::snprintf(buf, sizeof(buf), "  subnormal \"%s\": got %a + %a, strtod %a\n", txt.c_str(), out[0], out[1], ref);
+					std::cout << buf;
+				}
+			}
+		};
+		const char* cases[] = {
+			"2.4703282292062328e-324",   // just above half of denorm_min: denorm_min
+			"2.4703282292062327e-324",   // just below half: 0
+			"-2.4703282292062328e-324",
+			"1.2351641146031164e-323",   // 2.5 units plus a little: 3 units
+			"7.4109846876186982e-324",   // 1.5 units: 2 (tie to even)
+			"2.2250738585072011e-308",   // just below DBL_MIN: the largest subnormal, not DBL_MIN
+			"2.2250738585072012e-308",
+			"1e-320", "3.4e-322", "4.9406564584124654e-324",
+		};
+		for (const char* c : cases) check(c);
+		// every subnormal unit m and its neighbourhood: the decimal of (m + 1/2) * 2^-1074 nudged
+		// up and down by a hair, printed with enough digits to carry the nudge
+		std::uint64_t state = 0x2203u;
+		for (int i = 0; i < 2000; ++i) {
+			state = state * 6364136223846793005ull + 1442695040888963407ull;
+			const std::uint64_t m = (state >> 12) & ((std::uint64_t(1) << 52) - 1u);
+			const double v = std::ldexp(static_cast<double>(m), -1074);
+			char buf[64];
+			std::snprintf(buf, sizeof(buf), "%.17g", v);
+			check(buf);
+#if LDBL_MANT_DIG >= 64 && LDBL_MAX_EXP > 1024
+			// the midpoints need a format that reaches below 2^-1075 with bits to spare
+			// The neighbours of the midpoint in long double, one on each side: a fixed offset of
+			// 2^-1114 was below a 64-bit significand's ulp there and vanished (CodeRabbit, #2215).
+			const long double mid = std::ldexp(static_cast<long double>(m) + 0.5l, -1074);
+			const long double below = std::nextafter(mid, 0.0l);
+			const long double above = std::nextafter(mid, std::numeric_limits<long double>::infinity());
+			char lo[64], hi[64];
+			std::snprintf(lo, sizeof(lo), "%.40Lg", below);
+			std::snprintf(hi, sizeof(hi), "%.40Lg", above);
+			if (std::string(lo) == std::string(hi)) {
+				++nrOfFailedTestCases;
+				std::cout << "  midpoint neighbours print alike: " << lo << '\n';
+			}
+			check(lo);
+			check(hi);
+#endif
+		}
+		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: subnormal distillation\n";
 	}
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

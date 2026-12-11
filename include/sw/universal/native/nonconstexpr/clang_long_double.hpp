@@ -19,11 +19,7 @@ namespace sw { namespace universal {
 // __arm__ which is defined for 32bit arm, and 32bit arm only.
 // __aarch64__ which is defined for 64bit arm, and 64bit arm only.
 
-#if defined(UNIVERSAL_ARCH_POWER)
-	//////////////////////////////////////////////////////////////////////////////////////////
-	///        POWER architecture
-
-#elif defined(UNIVERSAL_ARCH_X86_64)
+#if defined(UNIVERSAL_ARCH_X86_64)
 	//////////////////////////////////////////////////////////////////////////////////////////
 	///        X86 architecture
 
@@ -91,7 +87,8 @@ namespace sw { namespace universal {
 
 		s << '.';
 
-		// print fraction bits
+		// print the explicit integer bit, then the 63 fraction bits, as gcc's to_binary does (#2203)
+		s << (decoder.parts.bit63 ? '1' : '0');
 		uint64_t mask = (uint64_t(1) << 62);
 		for (int i = 62; i >= 0; --i) {
 			s << ((decoder.parts.fraction & mask) ? '1' : '0');
@@ -102,54 +99,7 @@ namespace sw { namespace universal {
 		return s.str();
 	}
 
-	// return in triple form (+, scale, fraction)
-	inline std::string to_triple(long double number) {
-		std::stringstream s;
-		long_double_decoder decoder;
-		decoder.ld = number;
 
-		// print sign bit
-		s << '(' << (decoder.parts.sign ? '-' : '+') << ',';
-
-		// exponent 
-		// the exponent value used in the arithmetic is the exponent shifted by a bias 
-		// for the extended-precision long double case, an exponent value of 16383 represents the actual zero 
-		// (i.e. for 2^(e - 16383) to be one, e must be 16383). 
-		// Exponents range from -16382 to +16383 because exponents of -16383 (all 0s) and +16384 (all 1s) are reserved for special numbers.
-		if (decoder.parts.exponent == 0) {
-			s << "exp=0,";
-		}
-		else if (decoder.parts.exponent == 0xFF) {
-			s << "exp=1, ";
-		}
-		int scale = int(decoder.parts.exponent) - 16383;
-		s << scale << ',';
-
-		// print fraction bits
-		uint64_t mask = (uint64_t(1) << 62);
-		for (int i = 62; i >= 0; --i) {
-			s << ((decoder.parts.fraction & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-
-		s << ')';
-		return s.str();
-	}
-
-	// specialization for IEEE long double precision floats
-	inline std::string to_base2_scientific(long double number) {
-		std::stringstream s;
-		long_double_decoder decoder;
-		decoder.ld = number;
-		s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
-		uint64_t mask = (uint64_t(1) << 63);
-		for (int i = 63; i >= 0; --i) {
-			s << ((decoder.parts.fraction & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-		s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 16383);
-		return s.str();
-	}
 
 	inline std::string color_print(long double number) {
 		std::stringstream s;
@@ -172,8 +122,8 @@ namespace sw { namespace universal {
 
 		// print exponent bits
 		{
-			uint64_t mask = 0x8000;
-			for (int i = 15; i >= 0; --i) {
+			uint64_t mask = 0x4000;   // the exponent field is 15 bits
+			for (int i = 14; i >= 0; --i) {
 				s << cyan << ((decoder.parts.exponent & mask) ? '1' : '0');
 				if (i > 0 && i % 4 == 0) s << cyan << '\'';
 				mask >>= 1;
@@ -182,9 +132,11 @@ namespace sw { namespace universal {
 
 		s << '.';
 
-		// print fraction bits
-		uint64_t mask = (uint64_t(1) << 61);
-		for (int i = 61; i >= 0; --i) {
+		// print the explicit integer bit, then the 63 fraction bits 62..0 (both bit 63 and bit 62
+		// were dropped, #2203)
+		s << magenta << (decoder.parts.bit63 ? '1' : '0');
+		uint64_t mask = (uint64_t(1) << 62);
+		for (int i = 62; i >= 0; --i) {
 			s << magenta << ((decoder.parts.fraction & mask) ? '1' : '0');
 			if (i > 0 && i % 4 == 0) s << magenta << '\'';
 			mask >>= 1;
@@ -199,7 +151,10 @@ namespace sw { namespace universal {
 	///        not POWER, and not X86
 	///        could be ARM or RISC-V
 
-#if __LDBL_MANT_DIG__ == 113
+// POWER takes the 128-bit raw-bit branch, as gcc does: its long_double_decoder has the same
+// fraction/upper/exponent/sign fields. The POWER section used to be empty, so clang on POWER had
+// no to_hex, to_binary or color_print for long double (#2203).
+#if (__LDBL_MANT_DIG__ == 113) || defined(UNIVERSAL_ARCH_POWER)
 	//////////////////////////////////////////////////////////////////////////////////////////
 	///        128-bit IEEE binary128 long double (e.g. Clang targeting Android aarch64)
 
@@ -284,68 +239,7 @@ namespace sw { namespace universal {
 		return s.str();
 	}
 
-	// return in triple form (+, scale, fraction)
-	inline std::string to_triple(long double number) {
-		std::stringstream s;
-		long_double_decoder decoder;
-		decoder.ld = number;
 
-		// print sign bit
-		s << '(' << (decoder.parts.sign ? '-' : '+') << ',';
-
-		// exponent
-		if (decoder.parts.exponent == 0) {
-			s << "exp=0,";
-		}
-		else if (decoder.parts.exponent == 0x7FFF) {
-			s << "exp=1, ";
-		}
-		int scale = int(decoder.parts.exponent) - 16383;
-		s << scale << ',';
-
-		// print fraction bits: 112 bits = 48 upper + 64 lower
-		{
-			uint64_t mask = (uint64_t(1) << 47);
-			for (int i = 47; i >= 0; --i) {
-				s << ((decoder.parts.upper & mask) ? '1' : '0');
-				mask >>= 1;
-			}
-		}
-		{
-			uint64_t mask = (uint64_t(1) << 63);
-			for (int i = 63; i >= 0; --i) {
-				s << ((decoder.parts.fraction & mask) ? '1' : '0');
-				mask >>= 1;
-			}
-		}
-
-		s << ')';
-		return s.str();
-	}
-
-	// specialization for IEEE long double precision floats
-	inline std::string to_base2_scientific(long double number) {
-		std::stringstream s;
-		long_double_decoder decoder;
-		decoder.ld = number;
-		s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
-		{
-			uint64_t mask = (uint64_t(1) << 47);
-			for (int i = 47; i >= 0; --i) {
-				s << ((decoder.parts.upper & mask) ? '1' : '0');
-				mask >>= 1;
-			}
-		}
-		{
-			uint64_t mask = (uint64_t(1) << 63);
-			for (int i = 63; i >= 0; --i) {
-				s << ((decoder.parts.fraction & mask) ? '1' : '0');
-				mask >>= 1;
-			}
-		}
-		s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 16383);
-		return s.str();
-	}
 
 	// generate a color coded binary string for a native long double precision IEEE floating point
 	inline std::string color_print(long double number) {
@@ -476,50 +370,7 @@ namespace sw { namespace universal {
 		return s.str();
 	}
 
-	// return in triple form (+, scale, fraction)
-	inline std::string to_triple(long double number) {
-		std::stringstream s;
-		double_decoder decoder;
-		decoder.d = number;
 
-		// print sign bit
-		s << '(' << (decoder.parts.sign ? '-' : '+') << ',';
-
-		// exponent
-		if (decoder.parts.exponent == 0) {
-			s << "exp=0,";
-		}
-		else if (decoder.parts.exponent == 0xFF) {
-			s << "exp=1, ";
-		}
-		int scale = int(decoder.parts.exponent) - 1023;
-		s << scale << ',';
-
-		// print fraction bits
-		uint64_t mask = (uint64_t(1) << 51);
-		for (int i = 51; i >= 0; --i) {
-			s << ((decoder.parts.fraction & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-
-		s << ')';
-		return s.str();
-	}
-
-	// specialization for IEEE long double precision floats
-	inline std::string to_base2_scientific(long double number) {
-		std::stringstream s;
-		double_decoder decoder;
-		decoder.d = number;
-		s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
-		uint64_t mask = (uint64_t(1) << 51);
-		for (int i = 51; i >= 0; --i) {
-			s << ((decoder.parts.fraction & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-		s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 1023);
-		return s.str();
-	}
 
 	// generate a color coded binary string for a native long double precision IEEE floating point
 	inline std::string color_print(long double number) {

@@ -335,18 +335,20 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyParseAgainstExact<dd, 2>(reportTestCases, DD_TOLERANCE, "dd"), test_tag, "dd");
 	nrOfFailedTestCases += ReportTestResult(VerifyParseAgainstExact<dd_cascade, 2>(reportTestCases, DD_TOLERANCE, "dd_cascade"), test_tag, "dd_cascade");
 	nrOfFailedTestCases += ReportTestResult(VerifyWidthDispatch(reportTestCases, 13), test_tag, "width dispatch");
-#endif
-
-#if REGRESSION_LEVEL_2
+	// td_cascade, qd and qd_cascade ran at levels 2 and 3 only, so the default build never
+	// checked them; all of it together takes milliseconds (#2203)
 	constexpr int TD_TOLERANCE = 158;   // 159-bit significand
 	nrOfFailedTestCases += ReportTestResult(VerifyParseAgainstExact<td_cascade, 3>(reportTestCases, TD_TOLERANCE, "td_cascade"), test_tag, "td_cascade");
 	nrOfFailedTestCases += ReportTestResult(VerifyWidthDispatch(reportTestCases, 1), test_tag, "width dispatch, every exponent");
-#endif
-
-#if REGRESSION_LEVEL_3
 	constexpr int QD_TOLERANCE = 211;   // 212-bit significand
 	nrOfFailedTestCases += ReportTestResult(VerifyParseAgainstExact<qd, 4>(reportTestCases, QD_TOLERANCE, "qd"), test_tag, "qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyParseAgainstExact<qd_cascade, 4>(reportTestCases, QD_TOLERANCE, "qd_cascade"), test_tag, "qd_cascade");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
 #endif
 
 #if REGRESSION_LEVEL_4
