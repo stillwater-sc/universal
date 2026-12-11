@@ -139,17 +139,20 @@ int VerifyWiderThanDouble(const std::string& tag, int digits, bool report) {
 		}
 	}
 	if (!sawOne) { ++fails; if (report) std::cerr << "FAIL " << tag << " profile (" << p.points.size() << " points) has no point at 1\n"; }
-	// at double's smallest normal, 2^-1022, the type still has digits - 1 fraction bits: the
-	// spacing there (2^-1085 for an x87 long double) is below double's range, and narrowing it
-	// to double first gave 0 and dropped every sample below 2^-1011
+	// at double's smallest normal, 2^-1022, a type whose normal range reaches below it still has
+	// digits - 1 fraction bits: the spacing there (2^-1085 for an x87 long double) is below
+	// double's range, and narrowing it to double first gave 0 and dropped every sample below
+	// 2^-1011. IBM double-double is not such a type: its normals end at 2^-969 (min_exponent
+	// -968), and at 2^-1022 it has a double's 52 fraction bits.
 	const double dmin = std::numeric_limits<double>::min();
+	const int wantAtMin = (std::numeric_limits<T>::min_exponent <= -1021) ? digits - 1 : 52;
 	bool sawMin = false;
 	for (const precision_point& q : p.points) {
 		if (q.magnitude == dmin) {
 			sawMin = true;
-			if (q.fraction_bits != double(digits - 1)) {
+			if (q.fraction_bits != double(wantAtMin)) {
 				++fails;
-				if (report) std::cerr << "FAIL " << tag << " has " << q.fraction_bits << " fraction bits at 2^-1022, expected " << digits - 1 << '\n';
+				if (report) std::cerr << "FAIL " << tag << " has " << q.fraction_bits << " fraction bits at 2^-1022, expected " << wantAtMin << '\n';
 			}
 		}
 	}
