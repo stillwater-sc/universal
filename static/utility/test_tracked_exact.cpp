@@ -545,6 +545,15 @@ namespace {
 			fails += expect_true(std::abs(r.error() - actual) <= actual * 1e-3, "7/3 error matches dd", reportTestCases);
 		}
 		{
+			// float operands with a double error below float's range: 2^-156 narrowed to 0
+			using F = TrackedExact<float>;
+			F x = (F(1.0f) + F(0x1p-30f)) * F(0x1p-126f);
+			F q = x / F(0x1p-126f);
+			const double want = std::ldexp(1.0, -30);
+			fails += expect_true(q.value() == 1.0f && std::abs(q.error() - want) <= want * 1e-9,
+				"(1 + 2^-30) * 2^-126 / 2^-126 keeps the error 2^-30", reportTestCases);
+		}
+		{
 			using E = TrackedExact<double>;
 			const double inf = std::numeric_limits<double>::infinity();
 			// an infinite divisor: 1/inf = 0 exactly (0 * inf in the residual gave NaN)
@@ -555,6 +564,15 @@ namespace {
 			fails += expect_true(z.is_exact() && z.error() == 0.0, "0/DBL_MAX is exact", reportTestCases);
 			E h = E(1.0) / E(std::numeric_limits<double>::max());
 			fails += expect_true(std::isfinite(h.error()), "1/DBL_MAX has a finite error", reportTestCases);
+			// small operands: the residual 2^-1075 of 3*min / 5*min underflowed in fma to 0
+			{
+				const double m = std::numeric_limits<double>::min();
+				E s = E(3.0 * m) / E(5.0 * m);
+				const double q = 3.0 / 5.0;
+				const double r = std::fma(-q, 5.0, 3.0) / 5.0;   // exact at normal scale
+				fails += expect_true(!s.is_exact() && std::abs(s.error() - std::abs(r)) <= std::abs(r) * 1e-12,
+					"3*min / 5*min carries the error of 3/5", reportTestCases);
+			}
 			// a divisor carrying an error, whose square overflows: 1 / (2^600 +/- 2^540)
 			E b(std::ldexp(1.0, 600), std::ldexp(1.0, 540), 1);
 			E r = E(1.0) / b;

@@ -394,10 +394,22 @@ public:
 		const T quot = value_ / rhs.value_;
 		const bool finiteOperands = std::isfinite(value_) && std::isfinite(rhs.value_);
 		double round_error = 0.0;
-		if (finiteOperands) {
+		if (finiteOperands && value_ != T(0)) {   // 0 / b is exact
 			if (std::isfinite(quot)) {
-				const T residual = std::fma(-quot, rhs.value_, value_);
-				round_error = std::abs(static_cast<double>(residual / rhs.value_));
+				// the residual is exact only if nothing underflows: 3*min / 5*min has a residual of
+				// 2^-1075, which fma rounded to 0. Both operands are scaled, exactly, into [1, 2);
+				// the scaled quotient qs is normal and its residual rs exact. quot = qs * 2^d,
+				// rounded once more when it is subnormal; scalbn(quot, -d) is exact and close to
+				// qs, so their difference (Sterbenz) is exact too.
+				const int ea = std::ilogb(value_);
+				const int eb = std::ilogb(rhs.value_);
+				const int d = ea - eb;
+				const T as = std::scalbn(value_, -ea);
+				const T bs = std::scalbn(rhs.value_, -eb);
+				const T qs = as / bs;
+				const T rs = std::fma(-qs, bs, as);
+				const T err_s = (qs - std::scalbn(quot, -d)) + rs / bs;   // quot's error * 2^-d
+				round_error = std::abs(std::ldexp(static_cast<double>(err_s), d));
 			}
 			else {
 				round_error = std::numeric_limits<double>::infinity();   // overflow
@@ -405,13 +417,15 @@ public:
 		}
 		// an infinite operand: 1/inf = 0 and inf/2 = inf are exact; only propagation remains
 
-		// propagation: d(a/b) = da / b - q db / b, taken as ea/|b| + |q| (eb/|b|) in T, so b is
-		// never squared (b*b overflowed for b = 2^600, dropping the error, and underflowed to 0/0
+		// propagation: d(a/b) = da / b - q db / b, taken as ea/|b| + |q| (eb/|b|) in at least
+		// double, so b is never squared (b*b overflowed for b = 2^600, dropping the error, and underflowed to 0/0
 		// for b = 2^-600) and nothing narrows to double before the ratio is formed
-		const T ab = std::abs(rhs.value_);
-		T prop = T(0);
-		if (cumulative_error_ != 0.0) prop += static_cast<T>(cumulative_error_) / ab;
-		if (rhs.cumulative_error_ != 0.0) prop += std::abs(quot) * (static_cast<T>(rhs.cumulative_error_) / ab);
+		// at least double: a float error of 2^-156 narrowed to float 0 before the division (#2203)
+		using P = std::common_type_t<T, double>;
+		const P ab = std::abs(static_cast<P>(rhs.value_));
+		P prop = P(0);
+		if (cumulative_error_ != 0.0) prop += static_cast<P>(cumulative_error_) / ab;
+		if (rhs.cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(quot)) * (static_cast<P>(rhs.cumulative_error_) / ab);
 		const double total_error = static_cast<double>(prop) + round_error;
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
