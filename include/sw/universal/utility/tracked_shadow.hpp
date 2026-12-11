@@ -37,6 +37,7 @@
 
 #include <cmath>
 #include <limits>
+#include <cstdint>
 #include <type_traits>
 #include <ostream>
 #include <iomanip>
@@ -65,14 +66,27 @@ namespace detail {
 	///    off v in T, where the remainder is exact. dd(long double) went through double, and dd
 	///    has no constructor from cfloat, posit or areal at all;
 	///  - a cfloat shadow: cfloat's own converting constructor, exact from cfloat and long double.
+	///  - an integer into a multi-double shadow: its two 32-bit halves, each exact in a double.
+	///    Peeling a rounded double off an unsigned value wrapped when the double rounded up.
+	/// constexpr, so a native shadow still constructs in a constant expression.
 	template<typename S, typename T>
-	S to_shadow(const T& v) {
+	constexpr S to_shadow(const T& v) {
 		if constexpr (std::is_arithmetic_v<S>) {
 			return static_cast<S>(v);
 		}
 		else if constexpr (is_multi_double_shadow<S>::value) {
 			if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
 				return S(static_cast<double>(v));
+			}
+			else if constexpr (std::is_integral_v<T>) {
+				static_assert(sizeof(T) <= 8, "to_shadow: integers up to 64 bits");
+				using U = std::make_unsigned_t<T>;
+				const bool negative = (v < T(0));
+				const std::uint64_t mag = negative ? (std::uint64_t(0) - static_cast<std::uint64_t>(static_cast<U>(v)))
+				                                   : static_cast<std::uint64_t>(static_cast<U>(v));
+				S acc = S(static_cast<double>(mag >> 32)) * S(4294967296.0);
+				acc += S(static_cast<double>(mag & 0xFFFFFFFFull));
+				return negative ? -acc : acc;
 			}
 			else {
 				S acc(0.0);
@@ -247,10 +261,11 @@ public:
 	double ulps_error() const noexcept {
 		const ShadowType v = detail::shadow_abs(detail::to_shadow<ShadowType>(value_));
 		if (v == ShadowType(0)) return 0.0;
-		const double eps = std::numeric_limits<T>::is_specialized
-			? static_cast<double>(std::numeric_limits<T>::epsilon())
-			: std::numeric_limits<double>::epsilon();
-		return static_cast<double>(ShadowType(error_in_shadow() / (v * ShadowType(eps))));
+		// epsilon in the shadow type: through double, a cfloat epsilon below 2^-1074 became 0
+		ShadowType eps;
+		if constexpr (std::numeric_limits<T>::is_specialized) eps = detail::to_shadow<ShadowType>(std::numeric_limits<T>::epsilon());
+		else eps = ShadowType(std::numeric_limits<double>::epsilon());
+		return static_cast<double>(ShadowType(error_in_shadow() / (v * eps)));
 	}
 
 	// ========================================================================

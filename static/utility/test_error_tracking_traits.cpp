@@ -73,10 +73,38 @@ int verify_shadow_conversions() {
 		if (!x.is_exact()) fails += fail("TrackedShadow<cfloat<64,11>> from cfloat keeps every bit");
 	}
 	{
+		// is_exact() converts value_ the same way the constructor did, so it cannot see a lost
+		// bit: compare the shadow to an independently built dd. 1 + 2^-55 is exact in posit<64,3>
 		using P = posit<64, 3>;   // dd shadow
-		P third = P(1.0) / P(3.0);
-		TrackedShadow<P> x(third); x = third;
-		if (!x.is_exact()) fails += fail("TrackedShadow<posit<64,3>> from posit keeps every bit");
+		const double tiny = std::ldexp(1.0, -55);
+		P v = P(1.0) + P(tiny);
+		const dd want = dd(1.0) + dd(tiny);
+		TrackedShadow<P> x(v);
+		if (!(x.shadow() == want)) fails += fail("TrackedShadow<posit<64,3>> construction keeps 1 + 2^-55");
+		x = P(2.0); x = v;
+		if (!(x.shadow() == want)) fails += fail("TrackedShadow<posit<64,3>> assignment keeps 1 + 2^-55");
+	}
+	{
+		// an unsigned integer whose leading double rounds up: 2^53 + 3 -> 2^53 + 4. Peeling it
+		// off in the unsigned type wrapped the remainder
+		const unsigned long long n = 9007199254740995ull;
+		TrackedShadow<double> x(n);
+		if (!(x.shadow() == dd(9007199254740992.0) + dd(3.0))) fails += fail("TrackedShadow<double>(2^53 + 3ull) shadow is exact");
+		TrackedShadow<double> y(-9007199254740995ll);
+		if (!(y.shadow() == -(dd(9007199254740992.0) + dd(3.0)))) fails += fail("TrackedShadow<double>(-(2^53 + 3)) shadow is exact");
+	}
+	{
+		// a native shadow still constructs at compile time
+		constexpr TrackedShadow<float> c(1.5f);
+		static_assert(c.value() == 1.5f && c.shadow() == 1.5, "constexpr TrackedShadow<float>");
+	}
+	{
+		// ulps in T's epsilon even when that epsilon is below double's range: cfloat<1200,11>'s is
+		// 2^-1188; through double it became 0 and an exact value gave 0/0
+		using W = cfloat<1200, 11, std::uint32_t, true, false, false>;
+		TrackedShadow<W> w(W(1.5));
+		const double u = w.ulps_error();
+		if (!(u == 0.0)) fails += fail("TrackedShadow<cfloat<1200,11>> exact value has 0 ulps");
 	}
 	{
 		using C = cfloat<128, 15, std::uint32_t, true, false, false>;   // cfloat shadow
