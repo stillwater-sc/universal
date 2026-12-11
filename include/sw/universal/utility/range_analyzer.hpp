@@ -261,7 +261,11 @@ public:
             if (scale_span <= 0) return true;
             const long long emax = (1ll << (f.ebits - 1)) - 1;
             const long long emin = 2 - (1ll << (f.ebits - 1));
-            return max_scale_ <= emax && min_scale_ >= emin - f.fbits;
+            if (!(max_scale_ <= emax && min_scale_ >= emin - f.fbits)) return false;
+            // the top binade is not all finite: half's ends at 65504, so 65535 needs float.
+            // maxpos = (2 - 2^-fbits) * 2^emax (infinite in double for quad, which holds anything)
+            const double maxpos = std::ldexp(2.0 - std::ldexp(1.0, -f.fbits), static_cast<int>(emax));
+            return std::abs(static_cast<double>(max_abs_value_)) <= maxpos;
         };
         for (const Format& f : formats) {
             if (holds(f) && f.fbits >= rec.min_fraction_bits) {
