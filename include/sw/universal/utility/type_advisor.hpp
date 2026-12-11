@@ -38,7 +38,13 @@
 #include <limits>
 #include <algorithm>
 
+#include <cstdint>
 #include "range_analyzer.hpp"
+// the types in the advisor's table: their numeric_limits give its ranges and epsilons (#2203)
+#include <universal/number/cfloat/cfloat.hpp>
+#include <universal/number/posit/posit.hpp>
+#include <universal/number/fixpnt/fixpnt.hpp>
+#include <universal/number/lns/lns.hpp>
 
 namespace sw { namespace universal {
 
@@ -266,43 +272,44 @@ public:
 private:
     std::vector<TypeCharacteristics> types_;
 
+    // One row of the table: max, min positive and epsilon come from T's numeric_limits, the
+    // rest describes the encoding. The values used to be typed in by hand, and five rows
+    // disagreed with the types (posit<32,2> max 7.2e34 for 1.33e36, posit<64,3> 1e72 for 2.0e149,
+    // posit<8,0> epsilon 0.125 for 0.03125, lns<16,8> 3.4e38 for 1.84e19, #2203). A range past
+    // double's (lns<32,16>) is clamped to double's: the advisor compares in double.
+    template<typename T>
+    static TypeCharacteristics characterize(const std::string& name, const std::string& family, int total_bits,
+                                            int exponent_bits, int fraction_bits, double energy_per_fma,
+                                            bool has_subnormals, bool has_inf, bool has_nan) {
+        using L = std::numeric_limits<T>;
+        double maxv = static_cast<double>(L::max());
+        double minv = static_cast<double>(L::min());
+        if (!(maxv <= std::numeric_limits<double>::max())) maxv = std::numeric_limits<double>::max();
+        if (!(minv > 0.0)) minv = std::numeric_limits<double>::min();
+        return { name, family, total_bits, exponent_bits, fraction_bits, maxv, minv, static_cast<double>(L::epsilon()),
+                 energy_per_fma, has_subnormals, has_inf, has_nan };
+    }
+
     void initializeTypeDatabase() {
-        // IEEE-754 types
-        types_.push_back({"half (cfloat<16,5>)", "cfloat", 16, 5, 10,
-                          65504.0, 6.1e-5, 9.77e-4, 0.47, true, true, true});
-        types_.push_back({"bfloat16 (cfloat<16,8>)", "cfloat", 16, 8, 7,
-                          3.4e38, 1.2e-38, 7.81e-3, 0.47, true, true, true});
-        types_.push_back({"float (cfloat<32,8>)", "cfloat", 32, 8, 23,
-                          3.4e38, 1.2e-38, 1.19e-7, 1.5, true, true, true});
-        types_.push_back({"double (cfloat<64,11>)", "cfloat", 64, 11, 52,
-                          std::numeric_limits<double>::max(),
-                          std::numeric_limits<double>::min(),
-                          std::numeric_limits<double>::epsilon(), 5.3, true, true, true});
+        // IEEE-754 types (cfloat<n,e,bt,subnormals,supernormals,saturating>)
+        types_.push_back(characterize<cfloat<16, 5, std::uint16_t, true, false, false>>("half (cfloat<16,5>)", "cfloat", 16, 5, 10, 0.47, true, true, true));
+        types_.push_back(characterize<cfloat<16, 8, std::uint16_t, true, false, false>>("bfloat16 (cfloat<16,8>)", "cfloat", 16, 8, 7, 0.47, true, true, true));
+        types_.push_back(characterize<float>("float (cfloat<32,8>)", "cfloat", 32, 8, 23, 1.5, true, true, true));
+        types_.push_back(characterize<double>("double (cfloat<64,11>)", "cfloat", 64, 11, 52, 5.3, true, true, true));
 
         // Posit types (no inf/nan, but excellent dynamic range)
-        types_.push_back({"posit<8,0>", "posit", 8, 2, 5,
-                          64.0, 0.015625, 0.125, 0.1, false, false, false});
-        types_.push_back({"posit<16,1>", "posit", 16, 3, 12,
-                          2.68e8, 3.7e-9, 2.44e-4, 0.22, false, false, false});
-        types_.push_back({"posit<32,2>", "posit", 32, 4, 27,
-                          7.2e34, 1.4e-35, 7.45e-9, 0.75, false, false, false});
-        types_.push_back({"posit<64,3>", "posit", 64, 5, 58,
-                          1e72, 1e-73, 3.47e-18, 2.6, false, false, false});
+        types_.push_back(characterize<posit<8, 0>>("posit<8,0>", "posit", 8, 2, 5, 0.1, false, false, false));
+        types_.push_back(characterize<posit<16, 1>>("posit<16,1>", "posit", 16, 3, 12, 0.22, false, false, false));
+        types_.push_back(characterize<posit<32, 2>>("posit<32,2>", "posit", 32, 4, 27, 0.75, false, false, false));
+        types_.push_back(characterize<posit<64, 3>>("posit<64,3>", "posit", 64, 5, 58, 2.6, false, false, false));
 
         // Fixed-point (very narrow range, high precision within range)
-        types_.push_back({"fixpnt<16,8>", "fixpnt", 16, 0, 8,
-                          127.99, 0.00390625, 0.00390625, 0.15, false, false, false});
-        types_.push_back({"fixpnt<32,16>", "fixpnt", 32, 0, 16,
-                          32767.99, 1.53e-5, 1.53e-5, 0.5, false, false, false});
+        types_.push_back(characterize<fixpnt<16, 8>>("fixpnt<16,8>", "fixpnt", 16, 0, 8, 0.15, false, false, false));
+        types_.push_back(characterize<fixpnt<32, 16>>("fixpnt<32,16>", "fixpnt", 32, 0, 16, 0.5, false, false, false));
 
         // LNS (logarithmic - excellent for multiply-heavy workloads)
-        types_.push_back({"lns<16,8>", "lns", 16, 8, 7,
-                          3.4e38, 1.2e-38, 7.81e-3, 0.3, false, true, false});
-        // lns<32,16> has range beyond double, use double max as proxy
-        types_.push_back({"lns<32,16>", "lns", 32, 16, 15,
-                          std::numeric_limits<double>::max(),
-                          std::numeric_limits<double>::min(),
-                          3.05e-5, 1.0, false, true, false});
+        types_.push_back(characterize<lns<16, 8>>("lns<16,8>", "lns", 16, 8, 7, 0.3, false, true, false));
+        types_.push_back(characterize<lns<32, 16>>("lns<32,16>", "lns", 32, 16, 15, 1.0, false, true, false));
     }
 
     bool evaluateRange(const TypeCharacteristics& type,
