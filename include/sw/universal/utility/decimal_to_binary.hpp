@@ -670,7 +670,20 @@ inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 
 		// Extract top up-to-53 bits of abs_rem at positions [extract_lo, msb].
 		int extract_lo = (msb >= 52) ? (msb - 52) : 0;
-		const int chunk_bits = msb - extract_lo + 1;  // in [1, 53]
+		// A component in double's subnormal range has fewer than 53 bits: its last one weighs
+		// 2^-1074. Cut there, so the one rounding below is the only one. The cut used to stay at
+		// 53 bits and std::ldexp rounded the subnormal a second time, without the sticky bits:
+		// 2.4703282292062328e-324 (just above half of denorm_min) read as 0, and
+		// 1.2351641146031164e-323 (2.5 units plus a little) as 2 units (#2203). With the cut
+		// here, the component is exact in double, so the residual below subtracts exactly the
+		// value stored. The cut is capped at msb + 2, where nothing is left to extract or round.
+		{
+			const std::int64_t subnormal_lo = std::int64_t(-1074) - lsb_weight;
+			if (subnormal_lo > extract_lo) {
+				extract_lo = static_cast<int>((subnormal_lo < msb + 2) ? subnormal_lo : std::int64_t(msb) + 2);
+			}
+		}
+		const int chunk_bits = (msb >= extract_lo) ? (msb - extract_lo + 1) : 0;  // in [0, 53]
 		std::uint64_t chunk = 0;
 		for (int k = 0; k < chunk_bits; ++k) {
 			if (abs_rem.at(static_cast<unsigned>(extract_lo + k))) {
@@ -680,7 +693,7 @@ inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 
 		// Round-to-nearest-even: round_bit is the bit just below the cut;
 		// sticky is the OR of all bits further below (in the bigint).
-		bool round_bit = (extract_lo > 0)
+		bool round_bit = (extract_lo > 0 && extract_lo - 1 <= msb)
 			? abs_rem.at(static_cast<unsigned>(extract_lo - 1))
 			: false;
 		bool sticky = detail::any_bit_below<BigBits>(abs_rem, extract_lo - 1);
