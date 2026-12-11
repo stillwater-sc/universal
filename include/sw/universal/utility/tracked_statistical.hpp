@@ -86,7 +86,9 @@ inline T ulp_spacing(T x) {
 	// For normalized numbers: ulp(x) = epsilon * 2^floor(log2(x))
 	int exp;
 	std::frexp(x, &exp);
-	return std::ldexp(std::numeric_limits<T>::epsilon(), exp - 1);
+	// subnormals all share the spacing denorm_min: epsilon * 2^(exp - 1) underflowed to 0 there,
+	// and an ulp of 0 made every error estimate on a subnormal 0 or inf (#2203)
+	return std::max(std::ldexp(std::numeric_limits<T>::epsilon(), exp - 1), std::numeric_limits<T>::denorm_min());
 }
 
 } // namespace detail
@@ -264,23 +266,18 @@ public:
 	// Arithmetic operators
 	// ------------------------------------------------------------------------
 
-	TrackedStatistical operator+(const TrackedStatistical& rhs) const {
-		T result = value_ + rhs.value_;
-		double new_error = combine_errors(ulp_error_, rhs.ulp_error_, ADD_COST);
-		return TrackedStatistical(result, new_error, ops_ + rhs.ops_ + 1);
-	}
-
-	TrackedStatistical operator-(const TrackedStatistical& rhs) const {
-		T result = value_ - rhs.value_;
-
-		// Check for potential cancellation
+	/// The cost of an addition or subtraction whose operands a and b (as added, after any
+	/// negation) gave result: near-cancellation magnifies the error. Addition and subtraction
+	/// share it -- only operator- charged it, so 1 - 1 cost 500 ulps and 1 + (-1) cost 0.5
+	/// (#2203). The test needs no sign: |result| far below both magnitudes is cancellation.
+	static double cancellation_cost(T a, T b, T result) noexcept {
 		constexpr double MAX_MAGNIFICATION = 1000.0;
 		double op_cost = ADD_COST;
-		if (std::abs(result) < std::abs(value_) * T(0.01) &&
-		    std::abs(result) < std::abs(rhs.value_) * T(0.01)) {
+		if (std::abs(result) < std::abs(a) * T(0.01) &&
+		    std::abs(result) < std::abs(b) * T(0.01)) {
 			// Near-cancellation: error is magnified
 			// The relative error of the result can be much larger
-			T larger = std::max(std::abs(value_), std::abs(rhs.value_));
+			T larger = std::max(std::abs(a), std::abs(b));
 			if (result == T(0)) {
 				// Everything cancelled. This is the WORST case, not a case to skip: the
 				// guard used to be "result != 0", which charged total cancellation the
@@ -292,8 +289,18 @@ public:
 				op_cost = ADD_COST * std::min(magnification, MAX_MAGNIFICATION);  // Cap magnification
 			}
 		}
+		return op_cost;
+	}
 
-		double new_error = combine_errors(ulp_error_, rhs.ulp_error_, op_cost);
+	TrackedStatistical operator+(const TrackedStatistical& rhs) const {
+		T result = value_ + rhs.value_;
+		double new_error = combine_errors(ulp_error_, rhs.ulp_error_, cancellation_cost(value_, rhs.value_, result));
+		return TrackedStatistical(result, new_error, ops_ + rhs.ops_ + 1);
+	}
+
+	TrackedStatistical operator-(const TrackedStatistical& rhs) const {
+		T result = value_ - rhs.value_;
+		double new_error = combine_errors(ulp_error_, rhs.ulp_error_, cancellation_cost(value_, rhs.value_, result));
 		return TrackedStatistical(result, new_error, ops_ + rhs.ops_ + 1);
 	}
 
@@ -467,20 +474,19 @@ TrackedStatistical<T, M> pow(const TrackedStatistical<T, M>& base, int exp) {
 	if (exp == 0) return TS(T(1));
 	if (exp == 1) return base;
 
-	if (exp < 0) {
-		return TS(T(1)) / pow(base, -exp);
-	}
+	// the magnitude in unsigned: -INT_MIN wrapped back to INT_MIN, and the negative branch
+	// recursed until the stack overflowed (#2203)
+	unsigned e = (exp < 0) ? (0u - static_cast<unsigned>(exp)) : static_cast<unsigned>(exp);
 
 	// Binary exponentiation
 	TS result(T(1));
 	TS b = base;
-	int e = exp;
 	while (e > 0) {
-		if (e & 1) result = result * b;
-		b = b * b;
+		if (e & 1u) result = result * b;
 		e >>= 1;
+		if (e > 0) b = b * b;
 	}
-	return result;
+	return (exp < 0) ? TS(T(1)) / result : result;
 }
 
 template<typename T, ErrorModel M>

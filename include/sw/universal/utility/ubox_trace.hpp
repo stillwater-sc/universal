@@ -32,6 +32,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <ostream>
 #include <sstream>
@@ -123,7 +124,16 @@ ubox_box make_ubox(const I& x, int precision = 10) {
 	b.exact = x.isexact();
 	if constexpr (requires { x.lo_key(); x.hi_key(); }) {
 		using K = std::decay_t<decltype(x.lo_key())>;
-		if constexpr (std::is_integral_v<K>) b.tiles = static_cast<long long>(x.hi_key() - x.lo_key()) + 1;
+		if constexpr (std::is_integral_v<K>) {
+			// the span in unsigned, where the difference is defined, saturated at the largest
+			// long long: hi - lo + 1 overflowed for tile_interval<areal<64,11>>::entire() (tiles
+			// came out -5, UBSan) (#2203)
+			using U = std::make_unsigned_t<K>;
+			const U span = static_cast<U>(static_cast<U>(x.hi_key()) - static_cast<U>(x.lo_key()));
+			constexpr unsigned long long cap = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
+			b.tiles = (static_cast<unsigned long long>(span) >= cap) ? std::numeric_limits<long long>::max()
+			                                                          : static_cast<long long>(span) + 1;
+		}
 	}
 	return b;
 }
@@ -153,7 +163,9 @@ public:
 	void step(const std::string& label, long double reference = std::numeric_limits<long double>::quiet_NaN()) {
 		_steps.push_back({ label, reference });
 	}
-	// the series of this name, created on first use; pass precision for its interval text
+	// the series of this name, created on first use; pass precision for its interval text. The
+	// series live in a deque, so the reference stays valid when later series are added: a
+	// vector reallocated on push_back and left earlier references dangling (#2203).
 	ubox_series& series(const std::string& name, int precision = 10) {
 		for (auto& s : _series) if (s.name == name) return s;
 		_series.push_back({ name, {}, precision });
@@ -164,7 +176,7 @@ public:
 	const std::string& formula() const noexcept { return _formula; }
 	const std::string& note() const noexcept { return _note; }
 	const std::vector<step_info>& steps() const noexcept { return _steps; }
-	const std::vector<ubox_series>& all_series() const noexcept { return _series; }
+	const std::deque<ubox_series>& all_series() const noexcept { return _series; }
 
 	// every series recorded exactly one box per step
 	bool complete() const noexcept {
@@ -175,7 +187,7 @@ public:
 private:
 	std::string _title, _formula, _note;
 	std::vector<step_info> _steps;
-	std::vector<ubox_series> _series;
+	std::deque<ubox_series> _series;
 };
 
 namespace detail {

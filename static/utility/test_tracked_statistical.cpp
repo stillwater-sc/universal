@@ -31,6 +31,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <universal/native/ieee754.hpp>
@@ -341,6 +342,15 @@ namespace {
 				"a moderate cancellation is charged in between", reportTestCases);
 		}
 
+		// adding the negation cancels the same way: a + (-b) was charged the flat ADD_COST (#2203)
+		{
+			Walk a = 1.0, b = 1.0 - 1e-13;
+			fails += expect_exact((a + (-b)).ulp_error(), (a - b).ulp_error(), "a + (-b) costs what a - b costs",
+				reportTestCases);
+			fails += expect_exact((a + (-b)).ulp_error(), 500.0, "a + (-b) cancellation saturates the cap",
+				reportTestCases);
+		}
+
 		return fails;
 	}
 
@@ -517,6 +527,35 @@ namespace {
 	}
 #endif  // MANUAL_TESTING
 
+	// ---- subnormal ulps and pow at INT_MIN (#2203) ------------------------------------
+
+	int VerifyEdges2203(bool reportTestCases) {
+		int fails = 0;
+		const double tiny = std::numeric_limits<double>::denorm_min();
+		// every subnormal is denorm_min from its neighbours; epsilon * 2^(exp - 1) underflowed to 0
+		fails += expect_exact(detail::ulp_spacing(tiny), tiny, "ulp at denorm_min", reportTestCases);
+		fails += expect_exact(detail::ulp_spacing(std::numeric_limits<double>::min() / 4.0), tiny,
+			"ulp at DBL_MIN / 4", reportTestCases);
+		fails += expect_exact(detail::ulp_spacing(std::numeric_limits<double>::min()),
+			std::ldexp(1.0, -1074), "ulp at DBL_MIN", reportTestCases);
+		{
+			// three products charge 1.5 ulps under the linear model; half an ulp of denorm_min
+			// would round to 0 in double
+			Linear x = std::numeric_limits<double>::min() / 4.0;
+			auto y = x * Linear(1.0) * Linear(1.0) * Linear(1.0);
+			fails += expect_true(y.error() > 0.0 && std::isfinite(y.error()), "a subnormal result has a finite, nonzero error",
+				reportTestCases);
+		}
+		{
+			// -INT_MIN wraps to INT_MIN: the negative branch recursed until the stack overflowed
+			auto p = pow(Walk(1.0), std::numeric_limits<int>::min());
+			fails += expect_exact(p.value(), 1.0, "pow(1, INT_MIN) = 1", reportTestCases);
+			fails += expect_exact(pow(Walk(2.0), -3).value(), 0.125, "pow(2, -3) = 1/8", reportTestCases);
+			fails += expect_exact(pow(Walk(3.0), 5).value(), 243.0, "pow(3, 5) = 243", reportTestCases);
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -558,6 +597,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulation(reportTestCases), test_tag, "accumulation");
 	nrOfFailedTestCases += ReportTestResult(VerifyOperationCounts(reportTestCases), test_tag, "operation counts");
 	nrOfFailedTestCases += ReportTestResult(VerifyCancellationCost(reportTestCases), test_tag, "cancellation cost");
+	nrOfFailedTestCases += ReportTestResult(VerifyEdges2203(reportTestCases), test_tag, "subnormal ulps and pow(x, INT_MIN)");
 	nrOfFailedTestCases += ReportTestResult(VerifyUncertainComparison(reportTestCases), test_tag, "uncertain comparison");
 	nrOfFailedTestCases += ReportTestResult(VerifyResetOnAssignment(reportTestCases), test_tag, "reset on assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyStatisticalValidation(reportTestCases), test_tag, "validation helper");
