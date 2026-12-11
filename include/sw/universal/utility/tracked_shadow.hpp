@@ -101,6 +101,28 @@ namespace detail {
 				return acc;
 			}
 		}
+		else if constexpr (std::is_floating_point_v<T> && !std::is_constructible_v<S, const T&>) {
+			// a native type the shadow has no constructor for (cfloat from long double without
+			// LONG_DOUBLE_SUPPORT): peel it into the shadow a double at a time, each step exact
+			// The significand is narrowed, never the value: 2^-1100 as a double is 0. Each piece is
+			// frexp's mantissa in double, scaled into place in S by exact powers of two.
+			if (!std::isfinite(v)) return S(static_cast<double>(v));
+			auto scaled = [](S x, int e) {
+				while (e > 512)  { x *= S(std::ldexp(1.0, 512));  e -= 512; }
+				while (e < -512) { x *= S(std::ldexp(1.0, -512)); e += 512; }
+				return x * S(std::ldexp(1.0, e));
+			};
+			S acc(0.0);
+			T rem = v;
+			for (int i = 0; i < 64 && rem != T(0); ++i) {   // 53 bits a step: any native type ends well before
+				int e = 0;
+				const T m = std::frexp(rem, &e);
+				const double d = static_cast<double>(m);
+				acc += scaled(S(d), e);
+				rem = rem - std::ldexp(static_cast<T>(d), e);
+			}
+			return acc;
+		}
 		else {
 			static_assert(std::is_constructible_v<S, const T&>, "to_shadow: no exact conversion from T to the shadow type");
 			return S(v);
