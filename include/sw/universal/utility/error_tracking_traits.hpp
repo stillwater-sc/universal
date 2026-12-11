@@ -124,8 +124,13 @@ namespace detail {
 
 	/// Does a binary format with this many exponent and fraction bits fit double's range, its
 	/// subnormals included? Then a multi-double shadow holds every value it can take.
+	/// both ends of the range: the top binade 2^(2^(e-1) - 1) within double's 2^1023, and the
+	/// smallest subnormal 2^(2 - 2^(e-1) - f) within double's 2^-1074. A narrow exponent with a
+	/// long fraction reaches below it: cfloat<640,10>'s subnormals go down to 2^-1139.
 	constexpr bool fits_double_range(int exponentBits, int fractionBits) noexcept {
-		return exponentBits < 11 || (exponentBits == 11 && fractionBits <= 52);
+		if (exponentBits > 11) return false;
+		const long long emin = 2 - (1ll << (exponentBits - 1));
+		return emin - fractionBits >= -1074;
 	}
 
 	/// numeric_limits<T>::digits where T specializes it, else double's
