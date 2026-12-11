@@ -272,6 +272,9 @@ public:
 	/// (#2203). The test needs no sign: |result| far below both magnitudes is cancellation.
 	static double cancellation_cost(T a, T b, T result) noexcept {
 		constexpr double MAX_MAGNIFICATION = 1000.0;
+		// total cancellation of nonzero operands first: for subnormals the thresholds below
+		// round to 0 and denorm_min + (-denorm_min) slipped through at the flat cost
+		if (result == T(0) && a != T(0) && b != T(0)) return ADD_COST * MAX_MAGNIFICATION;
 		double op_cost = ADD_COST;
 		if (std::abs(result) < std::abs(a) * T(0.01) &&
 		    std::abs(result) < std::abs(b) * T(0.01)) {

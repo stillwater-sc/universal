@@ -350,6 +350,15 @@ namespace {
 			fails += expect_exact((a + (-b)).ulp_error(), 500.0, "a + (-b) cancellation saturates the cap",
 				reportTestCases);
 		}
+		// subnormal operands that cancel completely: the 1% thresholds round to 0 there
+		{
+			const double tiny = std::numeric_limits<double>::denorm_min();
+			Walk a = tiny, b = -tiny;
+			fails += expect_exact((a + b).ulp_error(), 500.0, "denorm_min + (-denorm_min) is total cancellation",
+				reportTestCases);
+			fails += expect_exact((Walk(0.0) + Walk(0.0)).ulp_error(), 0.5, "0 + 0 is not a cancellation",
+				reportTestCases);
+		}
 
 		return fails;
 	}

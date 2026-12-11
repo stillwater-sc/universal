@@ -308,6 +308,18 @@ namespace {
 			Tracked<Interval> zero(0.0, 0.0);
 			fails += expect_exact(zero.relative_error(), 0.0, "the point 0 has relative error 0", reportTestCases);
 		}
+#if LONG_DOUBLE_SUPPORT
+		// below double's range the ratio is formed in long double: a point is exact, and
+		// [1e-4000L, 2e-4000L] has relative error 2/3 (both gave 0/0 = NaN through double)
+		if constexpr (std::numeric_limits<long double>::min_exponent < std::numeric_limits<double>::min_exponent - 64) {
+			using LInterval = interval<long double>;
+			Tracked<LInterval> p(1e-4000L, 1e-4000L);
+			fails += expect_exact(p.relative_error(), 0.0, "a point below double's range has relative error 0", reportTestCases);
+			Tracked<LInterval> w(1e-4000L, 2e-4000L);
+			const double r = w.relative_error();
+			fails += expect_true(std::abs(r - 2.0 / 3.0) < 1e-6, "[1e-4000L, 2e-4000L] has relative error 2/3", reportTestCases);
+		}
+#endif
 
 		// valid_bits falls as the interval widens
 		{

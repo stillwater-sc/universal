@@ -269,9 +269,12 @@ public:
 	/// An interval that straddles or touches zero, and is not the point 0, has an unbounded
 	/// relative error: [-1, 1] returned 0 and valid_bits reported full precision (#2203)
 	double relative_error() const noexcept {
-		if (is_exact() && value_.contains_zero()) return 0.0;
+		if (is_exact()) return 0.0;   // a point, 0 included, has no uncertainty
 		if (value_.contains_zero()) return std::numeric_limits<double>::infinity();
-		return error() / std::abs(double(value_.mid()));
+		// the ratio in Scalar: [1e-400L, 2e-400L] has a width and a midpoint below double's
+		// range, and their double images gave 0/0
+		const Scalar mid = value_.mid();
+		return double(value_.width() / (mid < Scalar(0) ? -mid : mid));
 	}
 
 	double valid_bits() const noexcept {
