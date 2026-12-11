@@ -36,6 +36,8 @@ value is a denormal number and the exponent of 2 is 16382.
 #include <universal/native/nonconstexpr/msvc_long_double.hpp>
 #include <universal/native/nonconstexpr/clang_long_double.hpp>
 #include <universal/native/nonconstexpr/gcc_long_double.hpp>
+// to_triple and to_base2_scientific: value-based, one definition for every long double format
+#include <universal/native/nonconstexpr/long_double_format.hpp>
 /*
   the support for these compilers is not up to date
 #include <universal/native/nonconstexpr/intelicc_long_double.hpp>

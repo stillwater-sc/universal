@@ -113,7 +113,7 @@ inline std::string to_triple(float number, bool nibbleMarker = false) {
 		s << "exp=1, ";
 	}
 	int scale = int(decoder.parts.exponent) - 127;
-	s << scale << ",0b";
+	s << scale << ",";   // no 0b: the same form as double and long double (#2203)
 
 	// print fraction bits
 	uint32_t mask = (uint32_t(1) << 22);
@@ -128,17 +128,25 @@ inline std::string to_triple(float number, bool nibbleMarker = false) {
 }
 
 // specialization for IEEE single precision floats
+// +1.f e+scale for a normal value, +0.f e-126 for a subnormal, +0.0...0e+0 for zero, and
+// +inf / nan for the non-finite values (#2203)
 inline std::string to_base2_scientific(float number) {
 	std::stringstream s;
 	float_decoder decoder;
 	decoder.f = number;
-	s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
+	const bool allOnes = (decoder.parts.exponent == 0xFF);
+	if (allOnes && decoder.parts.fraction != 0) return "nan";
+	s << (decoder.parts.sign == 1 ? "-" : "+");
+	if (allOnes) { s << "inf"; return s.str(); }
+	const bool denormal = (decoder.parts.exponent == 0);
+	s << (denormal ? "0." : "1.");
 	uint32_t mask = (uint32_t(1) << 22);
 	for (int i = 22; i >= 0; --i) {
 		s << ((decoder.parts.fraction & mask) ? '1' : '0');
 		mask >>= 1;
 	}
-	s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 127);
+	if (denormal && decoder.parts.fraction == 0) s << "e+0";
+	else s << "e" << std::showpos << (denormal ? -126 : static_cast<int>(decoder.parts.exponent) - 127);
 	return s.str();
 }
 

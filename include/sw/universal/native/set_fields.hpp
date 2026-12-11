@@ -7,6 +7,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cstdint>
 #include <cfloat>    // LDBL_MANT_DIG: the long double format, not the architecture (#1399)
+#include <cmath>     // std::ldexp, for the value-built long double
+#include <limits>
 #include <universal/number/shared/nan_encoding.hpp>
 #include <universal/number/shared/infinite_encoding.hpp>
 
@@ -53,86 +55,6 @@ namespace sw { namespace universal {
 		v = sw::bit_cast<double>(raw);
 	}
 
-#if LONG_DOUBLE_SUPPORT
-
-// Clang bit_cast<> can't deal with long double
-
-#if defined(LONG_DOUBLE_DOWNCAST)
-	// specialization to set fields on a long double
-	inline void setFields(long double& value, bool s, uint64_t rawExponentBits, uint64_t rawFractionBits) noexcept {
-		double dv = double(value);
-		setFields(dv, s, rawExponentBits, rawFractionBits);
-		value = (long double)(dv);
-	}
-
-#else // !DOWNCAST
-
-/*
-		struct blob {
-			std::uint64_t hi;
-			std::uint64_t fraction;
-		} raw;
-		raw = std::bit_cast<blob, long double>(value);
-		s = (ieee754_parameter<long double>::smask & raw.hi);
-		rawExponentBits = (ieee754_parameter<long double>::emask & raw.hi);
-		rawFractionBits = (ieee754_parameter<long double>::fmask & raw.fraction);
-*/
-	/*
-	ETLO 8/1/2024: not able to make std::bit_cast<> work for long double
-	// specialization to set fields on a long double
-	inline BIT_CAST_CONSTEXPR setbit(long double& v, unsigned index, bool b) {
-		struct blob {
-			std::uint64_t hi;
-			std::uint64_t fraction;
-		} bits;
-		bits = std::bit_cast<blob, long double>(value);
-		uint64_t raw{};
-		if (index < 64) raw = bits.fraction; else raw = bits.hi;
-		uint64_t mask = (1ull << index);
-		if (b) raw |= mask; else raw &= ~mask;
-		if (index < 64) bits.fraction = raw; else bits.hi = raw;
-		v = std::bit_cast<blob, long double>(bits);
-	}
-	*/
-	// falling back to non-constexpr
-	// specialization to set fields on a long double
-	inline void setFields(long double& value, bool s, uint64_t rawExponentBits, uint64_t rawFractionBits) noexcept {
-		long_double_decoder decoder;
-		decoder.parts.sign = s;
-		// inline the 0x7FFF mask so the compiler sees the value fits the 15-bit exponent
-		// field: assigning a masked expression is warning-free, whereas assigning a uint64_t
-		// local is a narrowing to :15 (-Wconversion). (Regression from #1262's local, #1265.)
-		decoder.parts.exponent = rawExponentBits & 0x7FFF;
-#if defined(UNIVERSAL_ARCH_X86_64)
-		// x86 80-bit extended: `fraction` is a 63-bit field (bits 62-0) and the
-		// integer part of the significand lives in an EXPLICIT `bit63` field that is 1 for
-		// every value with a nonzero exponent (normals, inf, NaN) and 0 for zero/subnormals.
-		// setFields' inputs carry only the 63-bit fraction (extractFields returns
-		// parts.fraction), so the integer bit must be reconstructed here -- without it every
-		// normal value decoded to a NaN (#1262). The 0x7FFF... mask also states the
-		// truncation to the field width explicitly; the old 0xFFFF... mask was a no-op that
-		// narrowed implicitly (-Wconversion / MSVC C4244).
-		decoder.parts.fraction = rawFractionBits & 0x7FFF'FFFF'FFFF'FFFF;
-		decoder.parts.bit63 = ((rawExponentBits & 0x7FFF) != 0) ? 1u : 0u;
-#elif LDBL_MANT_DIG == 113
-		// IEEE binary128: an implicit integer bit and a 112-bit fraction split across the two
-		// words. extractFields() hands out x87-SHAPED fields on this host -- a 63-bit fraction
-		// top-aligned in a 64-bit significand (#1515) -- so writing them here as if they were
-		// binary128's own fraction put them 49 bits too low, and 1.5 came back as 1 (#1399).
-		// Putting them back where they came from makes the two functions inverse for every
-		// value whose significand fits the 64 bits the shaped extraction carries.
-		decoder.parts.upper    = (rawFractionBits >> 15) & 0xFFFF'FFFF'FFFFull;   // fraction bits 111-64
-		decoder.parts.fraction = (rawFractionBits & 0x7FFFull) << 49;             // fraction bits 63-0
-#else
-		// other long double layouts (IBM double-double) have an implicit integer bit like
-		// float/double and no `bit63` field; preserve the original assignment.
-		decoder.parts.fraction = rawFractionBits & 0xFFFF'FFFF'FFFF'FFFF;
-#endif
-		value = decoder.ld;
-	}
-
-#endif // LONG_DOUBLE_DOWNCAST
-#endif // LONG_DOUBLE_SUPPORT
 
 #else // !BIT_CAST_IS_CONSTEXPR
 
@@ -200,17 +122,25 @@ namespace sw { namespace universal {
 		value = decoder.d;
 	}
 
+#endif // BIT_CAST_IS_CONSTEXPR
+
 #if LONG_DOUBLE_SUPPORT
-// Clang bit_cast<> doesn't appear to deal with long double
-#define LONG_DOUBLE_DOWNCAST
-#ifdef LONG_DOUBLE_DOWNCAST
+	// setFields(long double&) is the inverse of extractFields(long double): it takes the fields in
+	// the shape ieee754_parameter<long double> describes. That shape is the format's own where the
+	// format is x87 or double, and x87's elsewhere: extractFields() computes x87-shaped fields from
+	// the value of an IEEE binary128 (aarch64, RISC-V) or IBM double-double (POWER) long double
+	// (#1515). The binary128 and double-double paths used to write those fields into the format's
+	// own bit layout, so on POWER setFields(extractFields(1.0L)) gave 0 and 1.5L gave 2 (#2203).
+	// One definition serves the constexpr and the non-constexpr bit_cast builds; the second used
+	// to go through double, which dropped 11 bits of every x87 value.
+#if LDBL_MANT_DIG == 53
+	// long double is double: the fields are double's
 	inline void setFields(long double& value, bool s, uint64_t rawExponentBits, uint64_t rawFractionBits) noexcept {
-		double dv = double(value);
+		double dv{ 0.0 };
 		setFields(dv, s, rawExponentBits, rawFractionBits);
-		value = (long double)(dv);
+		value = static_cast<long double>(dv);
 	}
-#else
-	// specialization to extract fields from a long double
+#elif (LDBL_MANT_DIG == 64) && defined(UNIVERSAL_ARCH_X86_64)
 	inline void setFields(long double& value, bool s, uint64_t rawExponentBits, uint64_t rawFractionBits) noexcept {
 		long_double_decoder decoder;
 		decoder.parts.sign = s;
@@ -218,35 +148,41 @@ namespace sw { namespace universal {
 		// field: assigning a masked expression is warning-free, whereas assigning a uint64_t
 		// local is a narrowing to :15 (-Wconversion). (Regression from #1262's local, #1265.)
 		decoder.parts.exponent = rawExponentBits & 0x7FFF;
-#if defined(UNIVERSAL_ARCH_X86_64)
-		// x86 80-bit extended: `fraction` is a 63-bit field (bits 62-0) and the
-		// integer part of the significand lives in an EXPLICIT `bit63` field that is 1 for
-		// every value with a nonzero exponent (normals, inf, NaN) and 0 for zero/subnormals.
-		// setFields' inputs carry only the 63-bit fraction (extractFields returns
-		// parts.fraction), so the integer bit must be reconstructed here -- without it every
-		// normal value decoded to a NaN (#1262). The 0x7FFF... mask also states the
-		// truncation to the field width explicitly; the old 0xFFFF... mask was a no-op that
-		// narrowed implicitly (-Wconversion / MSVC C4244).
+		// x86 80-bit extended: `fraction` is a 63-bit field (bits 62-0) and the integer part of
+		// the significand lives in an EXPLICIT `bit63` field that is 1 for every value with a
+		// nonzero exponent (normals, inf, NaN) and 0 for zero/subnormals. The inputs carry only
+		// the 63-bit fraction, so the integer bit is reconstructed here: without it every normal
+		// value decoded to a NaN (#1262).
 		decoder.parts.fraction = rawFractionBits & 0x7FFF'FFFF'FFFF'FFFF;
 		decoder.parts.bit63 = ((rawExponentBits & 0x7FFF) != 0) ? 1u : 0u;
-#elif LDBL_MANT_DIG == 113
-		// IEEE binary128: an implicit integer bit and a 112-bit fraction split across the two
-		// words. extractFields() hands out x87-SHAPED fields on this host -- a 63-bit fraction
-		// top-aligned in a 64-bit significand (#1515) -- so writing them here as if they were
-		// binary128's own fraction put them 49 bits too low, and 1.5 came back as 1 (#1399).
-		// Putting them back where they came from makes the two functions inverse for every
-		// value whose significand fits the 64 bits the shaped extraction carries.
-		decoder.parts.upper    = (rawFractionBits >> 15) & 0xFFFF'FFFF'FFFFull;   // fraction bits 111-64
-		decoder.parts.fraction = (rawFractionBits & 0x7FFFull) << 49;             // fraction bits 63-0
-#else
-		// other long double layouts (IBM double-double) have an implicit integer bit like
-		// float/double and no `bit63` field; preserve the original assignment.
-		decoder.parts.fraction = rawFractionBits & 0xFFFF'FFFF'FFFF'FFFF;
-#endif
 		value = decoder.ld;
 	}
-#endif // LONG_DOUBLE_DOWNCAST
+#else
+	// binary128, double-double (and x87 off x86-64): build the value from the x87-shaped fields,
+	// the inverse of extractLongDoubleFields(). The significand is at most 64 bits, which every
+	// one of these formats holds exactly, so ldexp is exact unless the result leaves the format's
+	// range: double-double's ends near 2^1024 and 2^-1074, where it rounds as ldexp does.
+	inline void setFields(long double& value, bool s, uint64_t rawExponentBits, uint64_t rawFractionBits) noexcept {
+		constexpr int           bias  = 16383;
+		constexpr int           fbits = 63;
+		constexpr std::uint64_t fmask = 0x7FFF'FFFF'FFFF'FFFFull;
+		const int           e = static_cast<int>(rawExponentBits & 0x7FFF);
+		const std::uint64_t f = rawFractionBits & fmask;
+		long double magnitude{ 0.0l };
+		if (e == 0x7FFF) {
+			if (f == 0) magnitude = std::numeric_limits<long double>::infinity();
+			else if (f & 0x4000'0000'0000'0000ull) magnitude = std::numeric_limits<long double>::quiet_NaN();
+			else magnitude = std::numeric_limits<long double>::signaling_NaN();
+		}
+		else if (e == 0) {  // an x87 denormal: 0.f * 2^(1 - bias)
+			magnitude = std::ldexp(static_cast<long double>(f), 1 - bias - fbits);
+		}
+		else {              // 1.f * 2^(e - bias)
+			magnitude = std::ldexp(static_cast<long double>(f | 0x8000'0000'0000'0000ull), e - bias - fbits);
+		}
+		value = s ? -magnitude : magnitude;
+	}
+#endif // LDBL_MANT_DIG
 #endif // LONG_DOUBLE_SUPPORT
-#endif // BIT_CAST_IS_CONSTEXPR
 
 }} // namespace sw::universal

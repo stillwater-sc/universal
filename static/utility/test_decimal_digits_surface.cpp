@@ -184,6 +184,22 @@ namespace {
 					<< e.in << ") = " << got << " != " << e.want << '\n';
 			}
 		}
+		// Past INT_MAX: an 18-digit log10(2) was 1.5e-9 short here, enough to put floor() one
+		// low where k * log10(2) lies just above an integer (#2203)
+		struct WideCase { std::int64_t in; int want; bool isMax; };
+		const WideCase wide[] = {
+			{  3501739887LL,  1054128743, true  },
+			{  5425140217LL,  1633129936, true  },
+			{ -3501739886LL, -1054128743, false },
+		};
+		for (const auto& e : wide) {
+			const int got = e.isMax ? decimal_max_exponent10(e.in) : decimal_min_exponent10(e.in);
+			if (got != e.want) {
+				++nrFailed;
+				if (reportTestCases) std::cerr << (e.isMax ? "decimal_max_exponent10(" : "decimal_min_exponent10(")
+					<< e.in << ") = " << got << " != " << e.want << '\n';
+			}
+		}
 		return nrFailed;
 	}
 
@@ -386,9 +402,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyAgreementWithNative(reportTestCases),
 		test_tag, "agreement with the native types");
-#endif
 
-#if REGRESSION_LEVEL_2
+	// These ran at level 2 only, so the default (level 1) build compiled the #1602-#1609
+	// checks and never called them: gcc reported them as defined but unused (#2203).
 	// unum Type I: digits = 2^fsizesize, the widest fraction plus the implicit bit
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyFloatDigits<unum<3, 4>>("unum<3,4>", 16, 4, 6, reportTestCases),
