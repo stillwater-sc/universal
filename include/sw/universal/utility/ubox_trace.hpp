@@ -165,7 +165,9 @@ public:
 	}
 	// the series of this name, created on first use; pass precision for its interval text. The
 	// series live in a deque, so the reference stays valid when later series are added: a
-	// vector reallocated on push_back and left earlier references dangling (#2203).
+	// vector reallocated on push_back and left earlier references dangling (#2203). all_series()
+	// returns the deque: a caller that bound it to const std::vector<ubox_series>& now uses auto
+	// (or const std::deque<ubox_series>&); no caller in this tree names the container.
 	ubox_series& series(const std::string& name, int precision = 10) {
 		for (auto& s : _series) if (s.name == name) return s;
 		_series.push_back({ name, {}, precision });

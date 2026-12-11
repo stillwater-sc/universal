@@ -226,6 +226,16 @@ namespace {
 			fails += expect_exact(z.valid_bits(), 0.0, "and no valid bits", reportTestCases);
 		}
 
+		// an uncertain zero whose interval (0, minpos) is below double's range: error() is 0 in
+		// double, and the encoding's ubit must still decide
+		{
+			using Areal64w = areal<64, 12>;
+			Areal64w u; u.setbits(0x1ull);   // +0 with the ubit set
+			Tracked<Areal64w, ErrorStrategy::Inherent> z(u);
+			fails += expect_true(!z.is_exact(), "areal<64,12> +0 with the ubit is uncertain", reportTestCases);
+			fails += expect_true(std::isinf(z.relative_error()), "its relative error is infinite though error() underflows", reportTestCases);
+		}
+
 		// a value between two encodings sets the ubit, and the reported error is the
 		// width to the next encoding
 		{

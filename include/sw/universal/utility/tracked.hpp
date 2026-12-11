@@ -131,7 +131,9 @@ public:
 	double relative_error() const noexcept {
 		const double v = std::abs(double(value_));
 		const double e = error();
-		if (v == 0.0) return (e == 0.0) ? 0.0 : std::numeric_limits<double>::infinity();
+		// the encoding decides, not the double image of the error: areal<64,12>'s uncertain zero
+		// spans (0, minpos) with minpos below double's range, so error() is 0 there too
+		if (v == 0.0) return is_exact() ? 0.0 : std::numeric_limits<double>::infinity();
 		return e / v;
 	}
 
