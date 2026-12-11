@@ -545,6 +545,27 @@ namespace {
 			fails += expect_true(std::abs(r.error() - actual) <= actual * 1e-3, "7/3 error matches dd", reportTestCases);
 		}
 		{
+			using E = TrackedExact<double>;
+			const double inf = std::numeric_limits<double>::infinity();
+			// an infinite divisor: 1/inf = 0 exactly (0 * inf in the residual gave NaN)
+			E q = E(1.0) / E(inf);
+			fails += expect_true(q.value() == 0.0 && q.error() == 0.0, "1/inf is exactly 0", reportTestCases);
+			// a huge divisor: Dekker's split of DBL_MAX overflowed without FMA
+			E z = E(0.0) / E(std::numeric_limits<double>::max());
+			fails += expect_true(z.is_exact() && z.error() == 0.0, "0/DBL_MAX is exact", reportTestCases);
+			E h = E(1.0) / E(std::numeric_limits<double>::max());
+			fails += expect_true(std::isfinite(h.error()), "1/DBL_MAX has a finite error", reportTestCases);
+			// a divisor carrying an error, whose square overflows: 1 / (2^600 +/- 2^540)
+			E b(std::ldexp(1.0, 600), std::ldexp(1.0, 540), 1);
+			E r = E(1.0) / b;
+			const double want = std::ldexp(1.0, -660);
+			fails += expect_true(!r.is_exact() && std::abs(r.error() - want) <= want * 1e-12,
+				"1 / (2^600 +/- 2^540) carries 2^-660", reportTestCases);
+			// an exact quotient whose divisor squared underflows: 2^-600 / 2^-600 (0/0 gave NaN)
+			E t = E(std::ldexp(1.0, -600)) / E(std::ldexp(1.0, -600));
+			fails += expect_true(t.value() == 1.0 && t.is_exact(), "2^-600 / 2^-600 is exactly 1", reportTestCases);
+		}
+		{
 			const double maxd = std::numeric_limits<double>::max();
 			TrackedExact<double> s = TrackedExact<double>(maxd) + TrackedExact<double>(maxd);
 			fails += expect_true(!s.is_exact() && std::isinf(s.error()), "max + max is not exact", reportTestCases);

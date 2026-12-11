@@ -377,25 +377,31 @@ public:
 		}
 
 		// q = a / b, correctly rounded, and its rounding error from the residual a - q*b, which
-		// two_prod makes exact: q*b = p + e, so a - q*b = (a - p) - e, and the quotient's error
-		// is that residual over b. Computing a * (1/b) never counted the rounding of 1/b (#2203).
+		// is exactly representable and which fma forms exactly; the quotient's error is that
+		// residual over b. Computing a * (1/b) never counted the rounding of 1/b (#2203). fma, not
+		// two_prod: Dekker's split of a huge b (DBL_MAX) overflowed and gave a NaN error.
 		const T quot = value_ / rhs.value_;
+		const bool finiteOperands = std::isfinite(value_) && std::isfinite(rhs.value_);
 		double round_error = 0.0;
-		if (std::isfinite(quot)) {
-			T e;
-			const T p = detail::tracked_two_prod(quot, rhs.value_, e);
-			const double residual = static_cast<double>((value_ - p) - e);
-			round_error = std::abs(residual / static_cast<double>(rhs.value_));
+		if (finiteOperands) {
+			if (std::isfinite(quot)) {
+				const T residual = std::fma(-quot, rhs.value_, value_);
+				round_error = std::abs(static_cast<double>(residual / rhs.value_));
+			}
+			else {
+				round_error = std::numeric_limits<double>::infinity();   // overflow
+			}
 		}
-		else {
-			round_error = detail::overflow_error<double>(std::isfinite(value_) && std::isfinite(rhs.value_));
-		}
+		// an infinite operand: 1/inf = 0 and inf/2 = inf are exact; only propagation remains
 
-		// propagation: d(a/b) = da / b - a db / b^2
-		const double a = static_cast<double>(value_);
-		const double b = static_cast<double>(rhs.value_);
-		const double prop_error = cumulative_error_ / std::abs(b) + std::abs(a) * rhs.cumulative_error_ / (b * b);
-		const double total_error = prop_error + round_error;
+		// propagation: d(a/b) = da / b - q db / b, taken as ea/|b| + |q| (eb/|b|) in T, so b is
+		// never squared (b*b overflowed for b = 2^600, dropping the error, and underflowed to 0/0
+		// for b = 2^-600) and nothing narrows to double before the ratio is formed
+		const T ab = std::abs(rhs.value_);
+		T prop = T(0);
+		if (cumulative_error_ != 0.0) prop += static_cast<T>(cumulative_error_) / ab;
+		if (rhs.cumulative_error_ != 0.0) prop += std::abs(quot) * (static_cast<T>(rhs.cumulative_error_) / ab);
+		const double total_error = static_cast<double>(prop) + round_error;
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);
