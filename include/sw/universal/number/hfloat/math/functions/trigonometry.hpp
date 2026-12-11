@@ -98,8 +98,8 @@ template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> cos(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
-	if (x.iszero()) return Hfloat(1);
-	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 1) return hfloat_kernel::step(Hfloat(1), false);   // x^2 / 2 below a unit
+	if (x.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
+	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 1) return hfloat_kernel::one_or_range_error<Hfloat>(true);   // x^2 / 2 below a unit
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using TE = hfloat_kernel::trig_engine<P, Hfloat::fbits>;
 		using Int = typename TE::Int;
@@ -126,7 +126,7 @@ hfloat<ndigits, es, bt> tan(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
 	if (x.iszero()) return Hfloat(0);
-	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 2) return x;           // x^3 / 3 below a unit, above x
+	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 2) return hfloat_kernel::tiny_result(x);   // x^3 / 3 below a unit, above x
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using TE = hfloat_kernel::trig_engine<P, Hfloat::fbits>;
 		using Int = typename TE::Int;
@@ -158,7 +158,7 @@ hfloat<ndigits, es, bt> asin(hfloat<ndigits, es, bt> x) {
 	if (x.iszero()) return Hfloat(0);
 	const Hfloat ax = x.isneg() ? -x : x;
 	if (Hfloat::emax >= 1 && Hfloat(1) < ax) { errno = EDOM; return Hfloat(0); }
-	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 2) return x;           // x^3 / 6 below a unit, above x
+	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 2) return hfloat_kernel::tiny_result(x);   // x^3 / 6 below a unit, above x
 	const bool unit = ax.isone();
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using TE = hfloat_kernel::trig_engine<P, Hfloat::fbits>;

@@ -56,3 +56,8 @@
 // stays disabled; math_functions.hpp holds the functions that are wired in (e.g. fma).
 //#include <universal/number/dbns/mathlib.hpp>
 #include <universal/number/dbns/math_functions.hpp>
+
+///////////////////////////////////////////////////////////////////////////////////////
+/// fused dot product / quire accumulation support (quire_mul, and the exact operand that
+/// quire += x and quire = x take, #2204), matching lns.hpp
+#include <universal/number/dbns/fdp.hpp>

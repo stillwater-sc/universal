@@ -84,7 +84,7 @@ hfloat<ndigits, es, bt> log2(hfloat<ndigits, es, bt> x) {
 		int q{ 0 };
 		Int N = hfloat_kernel::significand_of<Eng>(x, s, q);
 		hfloat_kernel::strip(N, q);
-		if (N == Int(1)) { res = Hfloat(q); return true; }                  // log2(2^q) = q, exactly
+		if (N == Int(1)) { res = hfloat_kernel::integer_or_range_error<Hfloat>(q); return true; }   // log2(2^q) = q, exactly
 		const int ip = static_cast<int>(P);
 		Int D;
 		bool dneg{ false };
@@ -152,7 +152,7 @@ hfloat<ndigits, es, bt> log1p(hfloat<ndigits, es, bt> x) {
 	// |x| < 2^-(fbits + 8): 0 < x - log1p(x) < x^2, within a unit of x, so the result is the hfloat
 	// next to x toward zero for x > 0 (zero, with ERANGE, from the smallest normal), and x for x < 0
 	if (hfloat_kernel::top_bit(x) < -static_cast<int>(Hfloat::fbits) - 8) {
-		if (x.isneg()) return x;
+		if (x.isneg()) return hfloat_kernel::tiny_result(x);
 		const Hfloat r = hfloat_kernel::step(x, false);
 		if (r.iszero()) errno = ERANGE;
 		return r;

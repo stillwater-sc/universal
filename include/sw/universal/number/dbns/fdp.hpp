@@ -72,15 +72,23 @@ quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
 	const uint64_t B = static_cast<uint64_t>(lhs.extractExponent(1)) + rhs.extractExponent(1);
 	// N = 3^B, exactly, in 32-bit limbs
 	constexpr unsigned limbs = (product_fbits + 1u + 31u) / 32u + 1u;
+	// 3^20 < 2^32 at a time, over the limbs in use: B passes of a multiply by 3 over every limb took
+	// 4.5 us at B = 505 in dbns<12,3> (#2204)
 	uint32_t N[limbs] = {};
 	N[0] = 1u;
-	for (uint64_t i = 0; i < B; ++i) {
+	unsigned used = 1;
+	for (uint64_t left = B; left > 0; ) {
+		const unsigned step = (left >= 20u) ? 20u : static_cast<unsigned>(left);
+		uint64_t m = 1;
+		for (unsigned i = 0; i < step; ++i) m *= 3u;
+		left -= step;
 		uint64_t carry = 0;
-		for (unsigned j = 0; j < limbs; ++j) {
-			const uint64_t t = static_cast<uint64_t>(N[j]) * 3u + carry;
+		for (unsigned j = 0; j < used; ++j) {
+			const uint64_t t = static_cast<uint64_t>(N[j]) * m + carry;   // < 2^64: N[j], m < 2^32
 			N[j] = static_cast<uint32_t>(t);
 			carry = t >> 32;
 		}
+		if (carry != 0 && used < limbs) N[used++] = static_cast<uint32_t>(carry);
 	}
 	int top = static_cast<int>(limbs) * 32 - 1;   // N's leading bit
 	auto bit = [&](int i) { return ((N[i / 32] >> (i % 32)) & 1u) != 0; };
@@ -195,6 +203,18 @@ fdp(const Vector& x, const Vector& y) {
 	}
 
 	return quire_resolve(q);
+}
+
+// A dbns value as an exact quire operand: (-1)^s 0.5^a 3^b is dyadic, and 3^b has up to
+// 1.585 MAX_B bits, more than normalize()'s fbbits + 1, which truncated it (3^5 = 243
+// kept 6 of its 8 bits in dbns<12,5>). x * 1 through quire_mul is exact; quire += x and -= x take it (#2204).
+template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
+	requires (fbbits <= 11u && static_cast<unsigned>(2.0 * static_cast<double>((1ull << (nbits - fbbits - 1u)) - 1ull) * 1.585) <= 1023u)
+auto quire_exact_operand(const dbns<nbits, fbbits, bt, xtra...>& x) {
+	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
+	Dbns one;
+	one.clear();   // exponents (0, 0): 1
+	return quire_mul(x, one);
 }
 
 }} // namespace sw::universal

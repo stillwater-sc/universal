@@ -569,9 +569,18 @@ public:
 		tgt.setsign(v < 0);
 		int e;
 		double frac = std::frexp(std::abs(v), &e);
+		// frac is in [0.5, 1.0): rbits + 1 bits of significand, rounded to nearest, ties to even; the
+		// cast truncated them (#2204). A carry out of the top bit moves the value up a binade
+		// in exact double arithmetic, so the current floating-point rounding mode does not enter
+		const double scaled = std::ldexp(frac, static_cast<int>(rbits) + 1);
+		const double whole = std::floor(scaled);
+		const double rest = scaled - whole;
+		uint64_t sig = static_cast<uint64_t>(whole);
+		if (rest > 0.5 || (rest == 0.5 && (sig & 1u))) ++sig;
+		if constexpr (rbits + 1u < 64u) {   // at rbits = 63 the 53-bit frac cannot carry out
+			if (sig >> (rbits + 1u)) { sig >>= 1; ++e; }
+		}
 		tgt.setscale(e - 1);
-		// frac is in [0.5, 1.0); shift to get rbits+1 bits of significand
-		uint64_t sig = static_cast<uint64_t>(std::ldexp(frac, static_cast<int>(rbits) + 1));
 		tgt.setbits(sig);
 	}
 

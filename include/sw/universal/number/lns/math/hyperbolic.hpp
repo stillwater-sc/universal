@@ -29,12 +29,12 @@ lns<nbits, rbits, bt, xtra...> tanh(lns<nbits, rbits, bt, xtra...> x) {
 
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> atanh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns_math::unary(x, [](double v) { return std::atanh(v); }, [](const lns_math::E& v) { return atanh(v); });
+	return lns_math::unary(x, [](double v) { return std::atanh(v); }, [](const lns_math::E& v) { return atanh(v); }, false, true);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> acosh(lns<nbits, rbits, bt, xtra...> x) {
-	return lns_math::unary(x, [](double v) { return std::acosh(v); }, [](const lns_math::E& v) { return acosh(v); });
+	return lns_math::unary(x, [](double v) { return std::acosh(v); }, [](const lns_math::E& v) { return acosh(v); }, false, true);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>

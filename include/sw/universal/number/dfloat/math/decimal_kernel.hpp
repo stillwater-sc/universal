@@ -453,6 +453,11 @@ inline bool decide(Dfloat& r, bool neg, int e, const Int& V, const Int& err, boo
 // (cos(1e-75 + 1e-224) in 150 digits) can round the wrong way.  A
 // dfloat wider than max_precision - 16 digits (195 or more) is evaluated once at max_precision
 // and rounded as it is: about 200 correct digits, not correct rounding.
+// A test hook: true skips the first evaluation, so a regression test can run its golden values
+// through the second one, which otherwise runs only when the first cannot decide (#2204).  Never
+// set it outside a test.
+inline bool ziv_last_pass_only = false;
+
 template<typename Dfloat, typename Kernel>
 inline Dfloat ziv(const Kernel& kernel) {
 	constexpr unsigned n = Dfloat::ndigits;
@@ -463,7 +468,7 @@ inline Dfloat ziv(const Kernel& kernel) {
 	else {
 		constexpr unsigned P1 = n + 16;
 		constexpr unsigned P2 = (2 * n + 40 < max_precision) ? 2 * n + 40 : max_precision;
-		if (kernel.template operator()<P1>(r, false)) return r;
+		if (!ziv_last_pass_only && kernel.template operator()<P1>(r, false)) return r;
 		kernel.template operator()<P2>(r, true);
 	}
 	return r;

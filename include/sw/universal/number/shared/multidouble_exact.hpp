@@ -289,7 +289,8 @@ namespace sw { namespace universal { namespace multidouble {
 			term = term * s2;
 			const Real t = term / Real(static_cast<double>(k));
 			sum += t;
-			if (std::fabs(t[0]) < std::ldexp(std::fabs(sum[0]), -(std::numeric_limits<Real>::digits + 6))) break;
+			// <=: below about 2^-962 the bound underflows to 0, and 0 < 0 never stopped the loop (#2204)
+			if (std::fabs(t[0]) <= std::ldexp(std::fabs(sum[0]), -(std::numeric_limits<Real>::digits + 6))) break;
 		}
 		return sum + sum;
 	}

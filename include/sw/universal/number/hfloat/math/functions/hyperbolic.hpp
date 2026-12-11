@@ -80,7 +80,7 @@ hfloat<ndigits, es, bt> sinh(hfloat<ndigits, es, bt> x) {
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
 	if (x.iszero()) return x;
 	const int top = hfloat_kernel::top_bit(x);
-	if (top < -fbits / 2 - 2) return x;                                 // x^3 / 6 is below a unit of x
+	if (top < -fbits / 2 - 2) return hfloat_kernel::tiny_result(x);    // x^3 / 6 is below a unit of x
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;
@@ -120,8 +120,8 @@ template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> cosh(hfloat<ndigits, es, bt> x) {
 	using Hfloat = hfloat<ndigits, es, bt>;
 	constexpr int fbits = static_cast<int>(Hfloat::fbits);
-	if (x.iszero()) return Hfloat(1);
-	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 1) return Hfloat(1);   // x^2 / 2 is below a unit of 1
+	if (x.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
+	if (hfloat_kernel::top_bit(x) < -fbits / 2 - 1) return hfloat_kernel::one_or_range_error<Hfloat>();   // x^2 / 2 is below a unit of 1
 	constexpr long long limit = hfloat_kernel::exp_limit<Hfloat>(278, 100);
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;
@@ -317,7 +317,7 @@ hfloat<ndigits, es, bt> atanh(hfloat<ndigits, es, bt> x) {
 		return Hfloat(x.isneg() ? SpecificValue::maxneg : SpecificValue::maxpos);
 	}
 	const int top = hfloat_kernel::top_bit(x);
-	if (top < -fbits / 2 - 2) return x;                                 // x^3 / 3 is below a unit of x
+	if (top < -fbits / 2 - 2) return hfloat_kernel::tiny_result(x);    // x^3 / 3 is below a unit of x
 	return hfloat_kernel::ziv<Hfloat>([&]<unsigned P>(Hfloat& res, bool last) -> bool {
 		using Eng = hfloat_kernel::engine<P, Hfloat::fbits>;
 		using Int = typename Eng::Int;

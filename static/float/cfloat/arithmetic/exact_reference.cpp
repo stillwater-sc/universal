@@ -274,6 +274,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, true,  false, true >>(reportTestCases), "cfloat<8,3,t,f,t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 3, std::uint8_t, false, true,  true >>(reportTestCases), "cfloat<8,3,f,t,t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<8, 4, std::uint8_t, true,  true,  true >>(reportTestCases), "cfloat<8,4,t,t,t>", test_tag);
+	// es = 5 (e5m2's exponent field), the widest alignment span: a 7-bit layout, a quarter of an 8-bit
+	// sweep, keeps it inside the sanitizer budget; cfloat<8,5,f,f,f> left level 1 in #2185 (#2204)
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<cfloat<7, 5, std::uint8_t, true,  true,  false>>(reportTestCases), "cfloat<7,5,t,t,f>", test_tag);
 
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c32>(2000, reportTestCases), "c32", "exact vs double");
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstDoubleReference<c48>(1000, reportTestCases), "c48", "exact vs double");

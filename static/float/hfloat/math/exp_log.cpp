@@ -325,6 +325,16 @@ int VerifyTruncation(bool reportTestCases, const Case (&cases)[N]) {
 	return fails;
 }
 
+// the golden values through the engine's second evaluation alone, which otherwise runs only for a
+// result the first cannot decide: its wider fixed-point products must fit the engine integer (#2204)
+template<typename Hfloat, std::size_t N>
+int VerifySecondPass(bool reportTestCases, const Case (&cases)[N]) {
+	hfloat_kernel::ziv_last_pass_only = true;
+	const int fails = VerifyTruncation<Hfloat>(reportTestCases, cases);
+	hfloat_kernel::ziv_last_pass_only = false;
+	return fails;
+}
+
 // Exact results are produced exactly.  (A Ziv test on an approximation could never decide a
 // value on a hex-digit boundary, so these never reach it.)
 template<typename Hfloat>
@@ -592,6 +602,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp32>(reportTestCases, hfp32_cases), "hfp32", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp64>(reportTestCases, hfp64_cases), "hfp64", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyTruncation<hfp128>(reportTestCases, hfp128_cases), "hfp128", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp32>(reportTestCases, hfp32_cases), "hfp32 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp64>(reportTestCases, hfp64_cases), "hfp64 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<hfp128>(reportTestCases, hfp128_cases), "hfp128 second pass", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp32>(reportTestCases), "hfp32 exact cases", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp64>(reportTestCases), "hfp64 exact cases", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExactCases<hfp128>(reportTestCases), "hfp128 exact cases", test_tag);

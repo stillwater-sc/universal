@@ -171,9 +171,13 @@ public:
 		if constexpr (requires { rhs.isnan(); }) {
 			if (rhs.isnan()) { setnan(); return *this; }
 		}
-		blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
-		rhs.normalize(v);
-		return operator=(v);
+		// the same operand += and -= take, so q = x; q -= x leaves zero (#2204)
+		if constexpr (requires { quire_exact_operand(rhs); }) return operator=(quire_exact_operand(rhs));
+		else {
+			blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
+			rhs.normalize(v);
+			return operator=(v);
+		}
 	}
 
 	// Assignment from native integers
@@ -301,9 +305,14 @@ public:
 		if constexpr (requires { rhs.isnan(); }) {
 			if (rhs.isnan()) { setnan(); return *this; }   // NaN is sticky; normalize() would add 0 for NaNN
 		}
-		blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
-		rhs.normalize(v);
-		return operator+=(v);
+		// a type whose values have more bits than its own fraction field (a dbns 3^b 2^-a) provides
+		// them exactly; normalize() keeps fbits + 1 of them (#2204)
+		if constexpr (requires { quire_exact_operand(rhs); }) return operator+=(quire_exact_operand(rhs));
+		else {
+			blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
+			rhs.normalize(v);
+			return operator+=(v);
+		}
 	}
 
 	/// Subtract a blocktriple value from the quire
@@ -321,10 +330,13 @@ public:
 		if constexpr (requires { rhs.isnan(); }) {
 			if (rhs.isnan()) { setnan(); return *this; }
 		}
-		blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
-		rhs.normalize(v);
-		v.setsign(!v.sign());
-		return operator+=(v);
+		if constexpr (requires { quire_exact_operand(rhs); }) return operator-=(quire_exact_operand(rhs));
+		else {
+			blocktriple<Traits::fbits, BlockTripleOperator::REP, LimbType> v;
+			rhs.normalize(v);
+			v.setsign(!v.sign());
+			return operator+=(v);
+		}
 	}
 
 	/// Add two quires

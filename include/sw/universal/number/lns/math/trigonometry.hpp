@@ -41,12 +41,12 @@ lns<nbits, rbits, bt, xtra...> atan2(lns<nbits, rbits, bt, xtra...> y, lns<nbits
 
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> acos(lns<nbits, rbits, bt, xtra...> x) {
-	return lns_math::unary(x, [](double v) { return std::acos(v); }, [](const lns_math::E& v) { return acos(v); });
+	return lns_math::unary(x, [](double v) { return std::acos(v); }, [](const lns_math::E& v) { return acos(v); }, false, true);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt, auto... xtra>
 lns<nbits, rbits, bt, xtra...> asin(lns<nbits, rbits, bt, xtra...> x) {
-	return lns_math::unary(x, [](double v) { return std::asin(v); }, [](const lns_math::E& v) { return asin(v); });
+	return lns_math::unary(x, [](double v) { return std::asin(v); }, [](const lns_math::E& v) { return asin(v); }, false, true);
 }
 
 // cot = 1 / tan, sec = 1 / cos, csc = 1 / sin

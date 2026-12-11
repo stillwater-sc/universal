@@ -228,6 +228,18 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			const int k = 2 + static_cast<int>(rng() % static_cast<unsigned>(precision<Real>));
 			check(Real(1.0) + full_limbs<Real>(rng) * Real(std::ldexp(1.0, -k)));
 		}
+		// a - 1 below 2^-962: log1p_small's stopping bound underflowed to 0 there, so the series ran
+		// its full 1000 terms (#2204)
+		// The result is about 2^-k, so only its bits above 2^-1074 exist.
+		for (int k : { 963, 1000, 1060 }) {
+			const Real a = Real(1.0) + Real(std::ldexp(1.0, -k));
+			const double want = std::fmin(required, 1074.0 - k - 3.0);
+			const double b = agreement(log(a), log(to_oracle(a)), 0.0);
+			if (b < want) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " log(1 + 2^-" << k << "): " << b << " bits, want " << want << '\n';
+			}
+		}
 		if (report) std::cout << "  " << tag << " log near 1: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
 	}
@@ -255,6 +267,25 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		std::mt19937_64 rng(2168);
 		for (double s : { 1.0, 8.0, 64.0, 350.0, 700.0 }) {
 			for (int i = 0; i < 40; ++i) check(full_limbs<Real>(rng) * Real(s));
+		}
+		// the edges of double's range (#2204): just below the overflow the result is finite and full
+		// precision; past it the canonical infinity (ldexp made every limb infinite, which isinf()
+		// accepts but == inf does not); at the bottom, e^x rounds to the smallest subnormal down to
+		// ln(2^-1075) = -745.13 (dd and qd flushed to 0 from -744.5)
+		check(Real(709.5));
+		check(Real(709.78));
+		const Real inf(std::numeric_limits<double>::infinity());
+		if (!(exp(Real(709.79)) == inf)) {
+			++fails;
+			if (report) std::cerr << "  FAIL " << tag << " exp(709.79) is not the canonical infinity\n";
+		}
+		const double tiny = std::numeric_limits<double>::denorm_min();
+		for (double x : { -744.6, -745.1 }) {
+			const Real e = exp(Real(x));
+			if (!(double(e) == tiny)) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " exp(" << x << ") is " << double(e) << ", not 2^-1074\n";
+			}
 		}
 		if (report) std::cout << "  " << tag << " exp range: worst agreement " << worst << " of " << precision<Real> << " bits\n";
 		return fails;
@@ -288,6 +319,23 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				const Real x = full_limbs<Real>(rng) * Real(s);
 				check(exp2(x), exp(to_oracle(x) * ln2), "exp2", x);
 				if (s <= 300.0) check(exp10(x), exp(to_oracle(x) * ln10), "exp10", x);
+			}
+		}
+		// exp10 down through the subnormal band, 10^-308 to 10^-322.9 (#2204): the random range above
+		// stopped at |x| = 300. Below about 10^-322.5 check()'s precision target is negative and
+		// accepts anything, so every result is also held to its leading limb: finite, nonzero (the
+		// band stays above 2^-1074 = 10^-323.3), and within an ulp of the reference (a subnormal unit
+		// in the band)
+		for (int i = 0; i < 40; ++i) {
+			const Real u = full_limbs<Real>(rng);
+			const Real x = Real(-300.0) - (u < Real(0.0) ? -u : u) * Real(22.9);
+			const Real got = exp10(x);
+			const Oracle ref = exp(to_oracle(x) * ln10);
+			check(got, ref, "exp10", x);
+			const double g = double(got), r = double(ref);
+			if (!std::isfinite(g) || g == 0.0 || std::fabs(g - r) > std::fabs(r - std::nextafter(r, 0.0))) {
+				++fails;
+				if (report) std::cerr << "  FAIL " << tag << " exp10(" << double(x) << ") is " << g << ", expected " << r << '\n';
 			}
 		}
 		// 2^k for every integer k in range, and 10^k while 5^k fits the precision, exactly

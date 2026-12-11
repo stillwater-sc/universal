@@ -5,8 +5,11 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <cmath>
+#include <cstdint>
 #include <limits>
 #include <universal/number/dbns/dbns.hpp>
+#include <universal/number/efloat/efloat.hpp>
 #include <universal/verification/test_suite.hpp>
 
 namespace sw { namespace universal {
@@ -124,6 +127,95 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
+	// Past b = 1450, 3^b no longer fits efloat<72> exactly, and the conversions fell back to 2^L in
+	// double, L = b log2(3) - a, whose error grows with b: dbns<24,12> (3169, 2000) was 1254 ulps
+	// off, and (3109, 2000) to uint64 was 321144 off (#2204). The reference forms 3^b exactly in
+	// efloat<112> (3584 bits, past 3^2047's 3245) and rounds once.
+	// a conversion past b = 1450 stays a constant expression: the efloat bracket reads thread-local
+	// state, and constant evaluation keeps the scaling fallback (#2204)
+	constexpr dbns<24, 12, std::uint32_t> PastExactRange(unsigned a, unsigned b) {
+		dbns<24, 12, std::uint32_t> x;
+		x.clear();
+		x.setexponent(0, a);
+		x.setexponent(1, b);
+		return x;
+	}
+#if !defined(_MSC_VER)   // CONSTEXPRESSION: MSVC's double conversion is not constexpr
+	constexpr double PastExactRangeConstant = double(PastExactRange(3169u, 2000u));
+	static_assert(PastExactRangeConstant > 1.89 && PastExactRangeConstant < 1.91, "dbns<24,12> (3169, 2000) as a constant expression");
+#endif
+
+	int VerifyPastExactRange(bool reportTestCases) {
+		using D = dbns<24, 12, std::uint32_t>;
+		using X = efloat<112>;
+		int fails = 0;
+		auto exact = [](unsigned a, unsigned b) {
+			X r(1.0), base(3.0);
+			r.set_precision(3584);
+			base.set_precision(3584);
+			for (unsigned e = b; e != 0; e >>= 1) {
+				if (e & 1u) r *= base;
+				if (e > 1u) base *= base;
+			}
+			return ldexp(r, -static_cast<int>(a));
+		};
+		for (unsigned b : { 1451u, 1600u, 2000u, 2047u }) {
+			const long long c = static_cast<long long>(std::floor(b * 1.5849625007211562));
+			for (long long d : { -1000LL, -100LL, -60LL, -1LL, 0LL, 1LL, 7LL, 100LL, 1000LL }) {
+				const long long a = c + d;
+				if (a < 0 || a > 4095) continue;
+				D x;
+				x.clear();
+				x.setexponent(0, static_cast<std::uint32_t>(a));
+				x.setexponent(1, b);
+				const X v = exact(static_cast<unsigned>(a), b);
+				const double ref = double(v);
+				if (!(double(x) == ref)) {
+					++fails;
+					if (reportTestCases) std::cerr << "FAIL: dbns<24,12> (" << a << ", " << b << ") to double: " << std::hexfloat << double(x) << ", expected " << ref << std::defaultfloat << '\n';
+				}
+				if (ref >= 1.0 && ref < 18446744073709551616.0) {   // the integer casts: floor, exactly
+					const X f = floor(v);
+					const X two32 = ldexp(X(1.0), 32);
+					const X hi = floor(f / two32);
+					const std::uint64_t want = (static_cast<std::uint64_t>(double(hi)) << 32) | static_cast<std::uint64_t>(double(f - hi * two32));
+					const std::uint64_t got = static_cast<std::uint64_t>(x);
+					if (got != want) {
+						++fails;
+						if (reportTestCases) std::cerr << "FAIL: dbns<24,12> (" << a << ", " << b << ") to uint64: " << got << ", expected " << want << '\n';
+					}
+				}
+			}
+		}
+		// the bracket leaves efloat's status flags and rounding mode as they were (#2151, #2204)
+		{
+			const RoundingMode mode = efloat_rounding_mode;
+			efloat_rounding_mode = RoundingMode::RoundTowardPositive;
+			clear_efloat_exceptions();
+			D x;
+			x.clear(); x.setexponent(0, 3100u); x.setexponent(1, 2000u);
+			(void)double(x);
+			x.clear(); x.setexponent(0, 2350u); x.setexponent(1, 1500u);
+			(void)static_cast<std::uint64_t>(x);
+			const std::uint32_t flags = get_efloat_exceptions();
+			const bool modeKept = (efloat_rounding_mode == RoundingMode::RoundTowardPositive);
+			efloat_rounding_mode = mode;
+			if (flags != 0u || !modeKept) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL: dbns<24,12> conversions past b = 1450 changed efloat's state: flags " << flags << (modeKept ? "" : ", rounding mode") << '\n';
+			}
+		}
+		// the two values of the sweep
+		{
+			D x;
+			x.clear(); x.setexponent(0, 3169u); x.setexponent(1, 2000u);
+			if (!(double(x) == 0x1.e6104b7d05f2ep+0)) { ++fails; if (reportTestCases) std::cerr << "FAIL: dbns<24,12> (3169, 2000) is not 0x1.e6104b7d05f2ep+0\n"; }
+			x.clear(); x.setexponent(0, 3109u); x.setexponent(1, 2000u);
+			if (static_cast<std::uint64_t>(x) != 2189036081400196728ull) { ++fails; if (reportTestCases) std::cerr << "FAIL: dbns<24,12> (3109, 2000) to uint64 is not 2189036081400196728\n"; }
+		}
+		return fails;
+	}
+
 } }  // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -161,6 +253,7 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint16_t> >(reportTestCases), "dbns<16,5>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyEdges(reportTestCases), "dbns", "edges");
+	nrOfFailedTestCases += ReportTestResult(VerifyPastExactRange(reportTestCases), "dbns<24,12>", "conversions past b = 1450");
 	nrOfFailedTestCases += ReportTestResult(VerifyExtendedRange< dbns<16, 5, std::uint8_t> >(reportTestCases), "dbns<16,5,uint8_t>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<12, 5, std::uint16_t> >(reportTestCases), "dbns<12,5>", "double rounded once");
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeConversionRoundedOnce< dbns<16, 9, std::uint16_t> >(reportTestCases), "dbns<16,9>", "double rounded once");

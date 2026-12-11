@@ -48,7 +48,8 @@ namespace sw { namespace universal {
 		const double k = 512.0;
 		const double inv_k = 1.0 / k;
 
-		if (a.high() <= -744.5) return dd(0.0);  // ln(2^-1074) ~= -744.4
+		// e^x rounds to 0 below ln(2^-1075) = -745.13, half the smallest subnormal (#1709, #2204)
+		if (a.high() <= -745.2) return dd(0.0);
 
 		if (a.high() >=  709.8) return dd(SpecificValue::infpos);  // ln(DBL_MAX) ~= 709.78
 
@@ -85,7 +86,7 @@ namespace sw { namespace universal {
 		s = mul_pwr2(s, 2.0) + sqr(s);
 		s += 1.0;
 
-		return ldexp(s, static_cast<int>(m));
+		return multidouble::scale_or_inf(s, static_cast<int>(m));   // an overflow is the canonical inf (#2204)
 	}
 
 	// Base-2 exponential function

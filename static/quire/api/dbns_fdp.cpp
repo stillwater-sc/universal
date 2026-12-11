@@ -22,7 +22,7 @@
 //
 #include <universal/utility/directives.hpp>
 #include <universal/number/dbns/dbns.hpp>
-#include <universal/number/dbns/fdp.hpp>
+// dbns.hpp brings in dbns/fdp.hpp: quire += x finds the exact operand through the public header (#2204)
 #include <universal/verification/test_suite.hpp>
 #include <vector>
 #include <cmath>
@@ -412,6 +412,45 @@ int TestDifferentConfigs() {
 
 }} // namespace sw::universal
 
+// quire += x and -= x place a dbns value exactly: 3^b 2^-a has up to 1.585 MAX_B bits, and
+// normalize() kept fbbits + 1 of them (dbns<12,5>: 3^5 = 243 = 0b11110011 was added as 240) (#2204)
+int TestExactOperand() {
+	using namespace sw::universal;
+	int fails = 0;
+	using Scalar = dbns<12, 5, uint16_t>;
+	for (unsigned b : { 5u, 9u, 20u }) {
+		for (unsigned a : { 0u, 3u, 31u }) {
+			Scalar x;
+			x.clear();
+			x.setexponent(0, a);
+			x.setexponent(1, b);
+			const double want = std::ldexp(std::pow(3.0, static_cast<double>(b)), -static_cast<int>(a));   // 3^20 < 2^53: exact
+			quire<Scalar> q;
+			q += x;
+			if (q.convert_to<double>() != want) {
+				++fails;
+				std::cerr << "FAIL: quire<dbns<12,5>> += 3^" << b << " 2^-" << a << " holds " << q.convert_to<double>() << ", expected " << want << '\n';
+			}
+			q -= x;
+			if (!q.iszero()) {
+				++fails;
+				std::cerr << "FAIL: quire<dbns<12,5>> += x, -= x is not zero\n";
+			}
+			q = x;   // assignment takes the same exact operand: 3^5 was assigned as 240 and subtracted as 243
+			if (q.convert_to<double>() != want) {
+				++fails;
+				std::cerr << "FAIL: quire<dbns<12,5>> = 3^" << b << " 2^-" << a << " holds " << q.convert_to<double>() << ", expected " << want << '\n';
+			}
+			q -= x;
+			if (!q.iszero()) {
+				++fails;
+				std::cerr << "FAIL: quire<dbns<12,5>> = x, -= x is not zero\n";
+			}
+		}
+	}
+	return fails;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -423,6 +462,7 @@ try {
 	std::cout << std::string(60, '=') << '\n';
 
 	nrOfFailedTestCases += ReportTestResult(TestQuireMul(), "dbns quire_mul", "unrounded product");
+	nrOfFailedTestCases += ReportTestResult(TestExactOperand(), "dbns quire", "exact operand");
 	nrOfFailedTestCases += ReportTestResult(TestBasicFdp(), "dbns fdp", "basic dot product");
 	nrOfFailedTestCases += ReportTestResult(TestFdp1024(), "dbns fdp", "1024-element vectors");
 	nrOfFailedTestCases += ReportTestResult(TestLimbBoundary(), "dbns quire", "limb-boundary carry/borrow");

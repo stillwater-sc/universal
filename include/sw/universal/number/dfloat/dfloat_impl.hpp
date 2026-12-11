@@ -742,17 +742,27 @@ public:
 			if (pos < txt.size() && txt[pos] == '-') { exp_neg = true; ++pos; }
 			else if (pos < txt.size() && txt[pos] == '+') { ++pos; }
 
-			// Clamp at exactly 10^8: beyond every dfloat's range even after a mantissa of up
-			// to ~10^8 digits has shifted the exponent the other way, and far from int
-			// overflow, which an unbounded accumulation would reach (undefined behaviour)
-			constexpr int exp_cap = 100000000;
-			int exp_val = 0;
+			// The accumulation stops past this type's whole exponent span plus every digit the
+			// mantissa can shift, so it never overflows (undefined behaviour). A fixed 10^8 cap
+			// (#1489) lay inside dfloat<7,27>'s range, emax 201326586: "1e150000000" read as
+			// 1e100000000 (#2204)
+			const long long exp_cap = static_cast<long long>(emax) - emin + ndigits + static_cast<long long>(txt.size()) + 2;
+			long long exp_val = 0;
 			while (pos < txt.size() && txt[pos] >= '0' && txt[pos] <= '9') {
-				const int digit = txt[pos] - '0';
-				exp_val = (exp_val > (exp_cap - digit) / 10) ? exp_cap : exp_val * 10 + digit;
+				if (exp_val <= exp_cap) exp_val = exp_val * 10 + (txt[pos] - '0');
 				++pos;
 			}
-			decimal_exponent += exp_neg ? -exp_val : exp_val;
+			// clamped to a scale past both ends of the range, so a value out of range stays out of
+			// range: emax and emin are the scales of the last digit, so 10^(emax + ndigits) is above
+			// maxpos whatever the significand, and sig 10^e < 10^(e + digit_count) is below half the
+			// smallest subnormal, 10^emin, from e = emin - digit_count - 1; normalize_and_pack takes
+			// the scale in int
+			long long e = static_cast<long long>(decimal_exponent) + (exp_neg ? -exp_val : exp_val);
+			const long long hi = static_cast<long long>(emax) + ndigits;
+			const long long lo = static_cast<long long>(emin) - static_cast<long long>(digit_count) - 2;
+			if (e > hi) e = hi;
+			if (e < lo) e = lo;
+			decimal_exponent = static_cast<int>(e);
 		}
 
 		// Remove trailing zeros from significand (normalize). Stripping the guard digit

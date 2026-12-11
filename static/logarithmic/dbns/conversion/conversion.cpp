@@ -128,19 +128,37 @@ namespace sw { namespace universal {
 		for (long long p = 1; static_cast<double>(p) <= double(enc.back()) && p < (1ll << 40); p *= 3) {
 			if (double(TestType(p)) != static_cast<double>(p)) nrOfFailedTests += ReportMismatch(reportTestCases, static_cast<double>(p), TestType(p), TestType(p), reported);
 		}
+		// floor(3^b 2^-a) exactly, in 32-bit limbs: trunc(double(e)) rounded 3^b first, past b = 40,
+		// where it has more than 53 bits, and dbns<12,5> failed 351 casts that were right (#2204).
+		// The magnitudes compared are below 2^63
+		auto exactTrunc = [](const TestType& e) -> long long {
+			const unsigned a = e.extractExponent(0), b = e.extractExponent(1);
+			std::vector<std::uint32_t> N(2u + (b * 1585u / 1000u) / 32u, 0u);
+			N[0] = 1u;
+			for (unsigned i = 0; i < b; ++i) {
+				std::uint64_t carry = 0;
+				for (auto& limb : N) { const std::uint64_t t = std::uint64_t(limb) * 3u + carry; limb = std::uint32_t(t); carry = t >> 32; }
+			}
+			std::uint64_t r = 0;
+			for (unsigned bit = 0; bit < 63u; ++bit) {
+				const unsigned src = a + bit;
+				if (src / 32u < N.size() && ((N[src / 32u] >> (src % 32u)) & 1u)) r |= std::uint64_t(1) << bit;
+			}
+			return static_cast<long long>(r);
+		};
 		// long(v) and long long(v) within the range of each, so that the reference cast is defined
 		const double longMax = static_cast<double>((std::numeric_limits<long>::max)());
 		for (const TestType& e : enc) {
 			const double v = double(e);
 			if (v < longMax) {
-				const long want = static_cast<long>(std::trunc(v));
+				const long want = static_cast<long>(exactTrunc(e));
 				if (long(e) != want || long(-e) != -want) {
 					if (reportTestCases && reported++ < 10) std::cerr << "FAIL " << type_tag(TestType()) << " long(" << v << ") = " << long(e) << ", expected " << want << '\n';
 					++nrOfFailedTests;
 				}
 			}
 			if (v < 9.0e18) {
-				const long long want = static_cast<long long>(std::trunc(v));
+				const long long want = exactTrunc(e);
 				if ((long long)(e) != want || (long long)(-e) != -want) {
 					if (reportTestCases && reported++ < 10) std::cerr << "FAIL " << type_tag(TestType()) << " long long(" << v << ") = " << (long long)(e) << ", expected " << want << '\n';
 					++nrOfFailedTests;

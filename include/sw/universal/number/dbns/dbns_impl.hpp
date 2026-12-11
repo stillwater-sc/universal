@@ -1040,19 +1040,57 @@ protected:
 		return r;
 	}
 
-	// 3^b exactly as an efloat, for b up to exactBMax: 3^1450 has 2299 bits, inside efloat<72>'s 2304
+	// 3^b exactly as an efloat, for b up to exactBMax: 3^1450 has 2299 bits, inside efloat<72>'s 2304.
+	// The precision is sized to 3^b's bits, 1.585 b: a fixed 2304 bits made every conversion with
+	// b > 40 pay for 72 limbs (dbns<16,5> double(x) took 0.24 us at b = 300, 0.008 us at b = 20, #2204)
 	using ExactE = efloat<72>;
 	static constexpr uint64_t exactBMax = 1450;
 	static constexpr ExactE threeToThe(uint64_t b) noexcept {
+		const unsigned bits = static_cast<unsigned>((b * 1585u) / 1000u + 64u);
 		ExactE r(1.0), base(3.0);
-		r.set_precision(2304);
-		base.set_precision(2304);
+		r.set_precision(bits < 2304u ? bits : 2304u);
+		base.set_precision(bits < 2304u ? bits : 2304u);
 		while (b != 0) {
 			if (b & 1u) r *= base;
 			b >>= 1;
 			if (b != 0) base *= base;
 		}
 		return r;
+	}
+
+	// 3^b 2^-a past exactBMax, where 3^b does not fit efloat<72>: formed at P bits and bracketed.
+	// Every product rounds once, by at most 2^(1-P) relative, and a squaring doubles the error of
+	// what it squares, so the square-and-multiply is within (8 b + 128) 2^-P of 3^b. f maps both ends
+	// of that bracket and decides when they agree; otherwise P doubles, up to efloat<72>'s 2304 bits.
+	// 3^b, b > 40, is an odd integer of more than 64 bits, so 3^b 2^-a never lies on a rounding
+	// boundary of a binary format or on an integer, and the bracket narrows onto one side of it. The
+	// result was 2^L in double, L = b log2(3) - a, whose error grows with b: dbns<24,12> at b = 2000
+	// was 1254 ulps off (#2204).
+	template<typename F>
+	static bool bracketPowerOfThree(uint64_t a, uint64_t b, F&& f) noexcept {
+		if (b > (uint64_t(1) << 28) || a > (uint64_t(1) << 30)) return false;   // efloat's exponent range
+		// round to nearest, and leave efloat's mode and status flags as they were, as roundToNearest does:
+		// a dbns conversion is not an efloat computation (#2151)
+		const RoundingMode mode = efloat_rounding_mode;
+		const uint32_t flags = get_efloat_exceptions();
+		efloat_rounding_mode = RoundingMode::RoundToNearest;
+		struct Restore {
+			RoundingMode m; uint32_t f;
+			~Restore() { efloat_rounding_mode = m; set_efloat_exceptions(f); }
+		} restore{ mode, flags };
+		for (unsigned P = 128u; ; P = (2u * P < 2304u) ? 2u * P : 2304u) {
+			ExactE r(1.0), base(3.0);
+			r.set_precision(P);
+			base.set_precision(P);
+			for (uint64_t e = b; e != 0; e >>= 1) {
+				if (e & 1u) r *= base;
+				if (e > 1u) base *= base;
+			}
+			const ExactE v = ldexp(r, -static_cast<int>(a));
+			const ExactE d = ldexp(v * ExactE(static_cast<double>(8u * b + 128u)), -static_cast<int>(r.get_precision()) + 1);
+			if (f(v - d, v + d)) return true;
+			if (P == 2304u) return false;
+		}
 	}
 
 	// Integer casts follow the library's integer-cast rule (shared/integer_cast.hpp, #2104, USER
@@ -1084,8 +1122,24 @@ protected:
 			magnitude = (static_cast<uint64_t>(double(hi)) << 32) | static_cast<uint64_t>(double(v - hi * two32));
 		}
 		else {
-			// 3^b past efloat<72>'s exact range with |x| < 2^64 needs a > 2234: the double estimate
-			magnitude = static_cast<uint64_t>(to_ieee754<double>() * (negative ? -1.0 : 1.0));
+			// 3^b past efloat<72>'s exact range: floor(3^b 2^-a) from a bracket whose ends floor to the
+			// same integer (the double estimate was 321144 off at b = 3109, #2204)
+			auto floorOf = [](const ExactE& v) {
+				const ExactE f = floor(v);
+				const ExactE two32 = ldexp(ExactE(1.0), 32);
+				const ExactE hi = floor(f / two32);
+				return (static_cast<uint64_t>(double(hi)) << 32) | static_cast<uint64_t>(double(f - hi * two32));
+			};
+			// constant evaluation cannot run the bracket (efloat's thread-local mode and flags): it keeps
+			// the scaling fallback it had before (#2204)
+			if (std::is_constant_evaluated() || !bracketPowerOfThree(a, b, [&](const ExactE& lo, const ExactE& hi) {
+				const uint64_t l = floorOf(lo);
+				if (l != floorOf(hi)) return false;
+				magnitude = l;
+				return true;
+			})) {
+				magnitude = static_cast<uint64_t>(to_ieee754<double>() * (negative ? -1.0 : 1.0));   // past the cap
+			}
 		}
 		return integer_from_magnitude<Integer>(negative, false, magnitude);
 	}
@@ -1124,17 +1178,35 @@ protected:
 			for (uint64_t i = 0; i < b; ++i) p *= 3u;
 			return static_cast<TargetFloat>(signValue) * (static_cast<TargetFloat>(p) * ipow(TargetFloat(base0), a));
 		}
+		// past exactBMax: the bracket of 3^b 2^-a, whose ends round to the same value (#2204)
+		auto bracketed = [&](TargetFloat& t) {
+			if (std::is_constant_evaluated()) return false;   // as in to_integer: the scaling fallback (#2204)
+			return bracketPowerOfThree(a, b, [&](const ExactE& lo, const ExactE& hi) {
+				const TargetFloat l = roundToNearest<TargetFloat>(lo);
+				if (!(l == roundToNearest<TargetFloat>(hi))) return false;
+				t = l;
+				return true;
+			});
+		};
 		if constexpr (!std::is_same_v<TargetFloat, long double>) {   // efloat's long double conversion is not constexpr
-			if (b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
-				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
-				return static_cast<TargetFloat>(signValue) * roundToNearest<TargetFloat>(v);
+			if (L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
+				if (b <= exactBMax) {
+					const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
+					return static_cast<TargetFloat>(signValue) * roundToNearest<TargetFloat>(v);
+				}
+				TargetFloat t{};
+				if (bracketed(t)) return static_cast<TargetFloat>(signValue) * t;
 			}
 		}
 #if LONG_DOUBLE_SUPPORT
 		else {   // efloat's long double conversion exists only with LONG_DOUBLE_SUPPORT (MSVC defaults it off)
-			if (!std::is_constant_evaluated() && b <= exactBMax && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
-				const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
-				return static_cast<TargetFloat>(signValue) * roundToNearest<long double>(v);
+			if (!std::is_constant_evaluated() && L < static_cast<double>(std::numeric_limits<TargetFloat>::max_exponent) + 1.0) {
+				if (b <= exactBMax) {
+					const ExactE v = ldexp(threeToThe(b), -static_cast<int>(a));
+					return static_cast<TargetFloat>(signValue) * roundToNearest<long double>(v);
+				}
+				TargetFloat t{};
+				if (bracketed(t)) return static_cast<TargetFloat>(signValue) * t;
 			}
 		}
 #endif

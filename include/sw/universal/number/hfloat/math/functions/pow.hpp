@@ -102,8 +102,14 @@ inline bool pow_exact(const Hfloat& ax, bool ys, const YInt& Y, int qy, bool rne
 	if (ybits + (qy > 0 ? qy : 0) > 20) return false;
 	const long long n = static_cast<long long>(Y) << (qy > 0 ? qy : 0);
 	if (static_cast<long long>(msb_of(M) + 1) * n > static_cast<long long>(cap)) return false;
+	// square and multiply: n sequential products took 18 ms for hfloat<500,7> pow(3, 2000) (#2204).
+	// Every partial power divides M^n, so it fits the cap the check above bounds M^n by
 	Int Pw(1);
-	for (long long i = 0; i < n; ++i) Pw *= M;
+	Int B(M);
+	for (long long e = n; e > 0; e >>= 1) {
+		if (e & 1) Pw *= B;
+		if (e > 1) B *= B;
+	}
 	// the scale in long long, its range decided before it is narrowed to int: a wide exponent field
 	// (hfloat<28,24>) reaches 2^31
 	const long long scale = static_cast<long long>(t) * n;
@@ -151,7 +157,7 @@ inline Hfloat pow_general(const Hfloat& ax, bool ys, const YInt& Y, int qy, bool
 		if (top + 1 < -static_cast<long long>(fbits) - 8) {
 			// |y log|x|| < 2^-(fbits + 8): the power lies within a unit of 1, above it for a positive
 			// exponent (1) and below it for a negative one (the hfloat just below 1)
-			res = aneg ? step(Hfloat(1), false) : Hfloat(1);
+			res = one_or_range_error<Hfloat>(aneg);
 			if (rneg) res = -res;
 			return true;
 		}
@@ -175,7 +181,7 @@ inline Hfloat pow_general(const Hfloat& ax, bool ys, const YInt& Y, int qy, bool
 template<typename Hfloat, unsigned YB>
 inline Hfloat pow_core(const Hfloat& x, bool ys, const hfloat_detail::wide<YB>& Yf, int qy) {
 	using YInt = blockbinary<(YB + 64u + 31u) / 32u * 32u, std::uint32_t, BinaryNumberType::Signed>;
-	if (x.isone()) return Hfloat(1);
+	if (x.isone()) return Hfloat(1);   // x holds 1, so 1 is in range
 	YInt Y(0);
 	for (unsigned i = 0; i < YB; ++i) if (Yf.test(i)) Y.setbit(i, true);
 	strip(Y, qy);
@@ -204,7 +210,7 @@ inline Hfloat pow_core(const Hfloat& x, bool ys, const hfloat_detail::wide<YB>& 
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> pow(hfloat<ndigits, es, bt> x, hfloat<ndigits, es, bt> y) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (y.iszero()) return Hfloat(1);
+	if (y.iszero()) return hfloat_kernel::one_or_range_error<Hfloat>();
 	bool s{ false };
 	int e{ 0 };
 	typename Hfloat::frac_t f;
@@ -216,7 +222,7 @@ hfloat<ndigits, es, bt> pow(hfloat<ndigits, es, bt> x, hfloat<ndigits, es, bt> y
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> pow(hfloat<ndigits, es, bt> x, int y) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (y == 0) return Hfloat(1);
+	if (y == 0) return hfloat_kernel::one_or_range_error<Hfloat>();
 	const unsigned long long m = (y < 0) ? static_cast<unsigned long long>(-static_cast<long long>(y)) : static_cast<unsigned long long>(y);
 	return hfloat_kernel::pow_core(x, y < 0, hfloat_detail::wide<64>::from_u64(m), 0);
 }
@@ -225,7 +231,7 @@ hfloat<ndigits, es, bt> pow(hfloat<ndigits, es, bt> x, int y) {
 template<unsigned ndigits, unsigned es, typename bt>
 hfloat<ndigits, es, bt> pow(hfloat<ndigits, es, bt> x, double y) {
 	using Hfloat = hfloat<ndigits, es, bt>;
-	if (y == 0.0 || x.isone()) return Hfloat(1);
+	if (y == 0.0 || x.isone()) return hfloat_kernel::one_or_range_error<Hfloat>();
 	if (std::isnan(y)) { errno = EDOM; return Hfloat(0); }
 	const Hfloat ax = x.isneg() ? -x : x;
 	if (std::isinf(y)) {

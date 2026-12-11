@@ -24,22 +24,29 @@ namespace sw { namespace universal { namespace lns_math {
 
 	using lns_rounding::E;
 
-	// the layout's range and precision fit a double: its values are normal doubles, and a double
-	// result rounds to the layout with bits to spare
+	// the layout's range and precision fit a double: its values are normal doubles, and a libm
+	// result, within an ulp or so, rounds to the layout with 12 bits to spare, which leaves a
+	// misrounding only for a result within 2^-12 of a tie. At rbits = 50 there were 2 bits: lns<61,50>
+	// sin rounded 48 of 300 random arguments wrong, by up to 5 units (#2204). Within the cap, an
+	// exponent k (|k| < 1022 2^40) is exact in a double.
 	template<typename Lns>
 	constexpr bool fits_double() {
-		return Lns::max_exponent < 1022 && Lns::rbits <= 50u;
+		return Lns::max_exponent < 1022 && Lns::rbits <= 40u;
 	}
 
 	// x at about W bits: 2^(k 2^-rbits) with x's sign; zero and NaN exactly
 	template<typename Lns>
 	E valueOf(const Lns& x, unsigned W) {
 		E v(0.0);
+		v.set_precision(W);   // zero too: acos(0) rounded pi/2 at set_default_precision()'s bits (#2204)
 		if (x.isnan()) { v.setnan(); return v; }
 		if (x.iszero()) return v;
 		E t = lns_rounding::exponentOf(x);
 		t.set_precision(W);
 		v = exp2(ldexp(t, -static_cast<int>(Lns::rbits)));
+		// efloat's exp2(0) returns an untagged 1, and f(1) then rounded at set_default_precision()'s
+		// bits: lns<48,40> asin(1) lost its last 18 bits at a default of 32 (#2204)
+		v.set_precision(W);
 		return x.sign() ? -v : v;
 	}
 
@@ -111,23 +118,41 @@ namespace sw { namespace universal { namespace lns_math {
 	// x at W bits is off by |x| 2^-W, so W starts past log2|x| + 2 rbits + 96, and an argument whose
 	// requirement passes the 2048-bit cap has no correct bits there: NaN. Without it, the evaluations at
 	// W and W + 64 applied f to two unrelated roundings of a huge x, and could agree by chance.
+	// A periodic f in a layout that fits a double still needs the efloat path for a large |x|: lns
+	// values are irrational, so double(x) is off by |x| 2^-53, and f(double(x)) misrounds once that
+	// passes the result's 2^-rbits by less than the 12 spare bits. lns<16,5> sin at |x| ~ 6e12 was
+	// one unit off for 28442 of the 65536 encodings (#2204). libm stays exact below that scale.
+	template<typename Lns, typename Wide>
+	Lns unaryWide(const Lns& x, Wide&& wf, bool periodic) {
+		if (x.isnan()) return x;
+		unsigned start = 2u * Lns::rbits + 96u;
+		if (periodic && !x.iszero()) {
+			const int64_t s = argumentScale(x);
+			if (s > 0) {
+				const int64_t need = s + int64_t(start);
+				if (need + 64 > int64_t(lns_rounding::zivCap)) { Lns r; r.setnan(); return r; }
+				start = static_cast<unsigned>(need);
+			}
+		}
+		return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); }, start);
+	}
+
+	// asin, acos, acosh and atanh amplify the error of double(x) near |x| = 1, by up to 1 / (1 - |x|):
+	// lns<48,40> acos(2^(-2^-40)) was off in its last 15 bits (#2204). nearOne takes the efloat path
+	// where 1 - |x| < 2^(rbits - 40), which keeps the same 13 bits to spare
 	template<typename Lns, typename Native, typename Wide>
-	Lns unary(const Lns& x, Native&& nf, Wide&& wf, bool periodic = false) {
+	Lns unary(const Lns& x, Native&& nf, Wide&& wf, bool periodic = false, bool nearOne = false) {
 		if constexpr (fits_double<Lns>()) {
+			constexpr int64_t libmScale = 53 - static_cast<int64_t>(Lns::rbits) - 13;
+			if (periodic && !x.iszero() && !x.isnan() && argumentScale(x) > libmScale) return unaryWide(x, wf, true);
+			if (nearOne && !x.iszero() && !x.isnan()) {
+				const double d = 1.0 - std::fabs(double(x));
+				if (std::fabs(d) < std::ldexp(1.0, static_cast<int>(Lns::rbits) - 40)) return unaryWide(x, wf, false);
+			}
 			return Lns(nf(double(x)));
 		}
 		else {
-			if (x.isnan()) return x;
-			unsigned start = 2u * Lns::rbits + 96u;
-			if (periodic && !x.iszero()) {
-				const int64_t s = argumentScale(x);
-				if (s > 0) {
-					const int64_t need = s + int64_t(start);
-					if (need + 64 > int64_t(lns_rounding::zivCap)) { Lns r; r.setnan(); return r; }
-					start = static_cast<unsigned>(need);
-				}
-			}
-			return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); }, start);
+			return unaryWide(x, wf, periodic);
 		}
 	}
 
@@ -149,7 +174,6 @@ namespace sw { namespace universal { namespace lns_math {
 	template<typename Lns, typename Constant>
 	Lns scaledLog2(const Lns& x, Constant&& c) {
 		constexpr unsigned rbits = Lns::rbits;
-		static_assert(!fits_double<Lns>(), "scaledLog2: the layouts that fit a double take libm");
 		const E k = lns_rounding::exponentOf(x);
 		return evaluate<Lns>([&](unsigned W) {
 			E t = k;

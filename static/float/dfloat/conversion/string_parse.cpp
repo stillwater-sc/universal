@@ -220,6 +220,22 @@ try {
 		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: decimal128 large scientific notation\n";
 	}
 
+	// ----- an exponent past 10^8 inside a wide format's range (#2204) -----
+	// dfloat<7,27> has emax 201326586: a fixed exponent cap of 10^8 read "1e150000000" as 1e100000000
+	{
+		int start = nrOfFailedTestCases;
+		using D = dfloat<7, 27>;
+		const D v("1e150000000"), below("1e149999999"), above("1e150000001");
+		if (v.isinf() || v.isnan() || !(below < v) || !(v < above)) ++nrOfFailedTestCases;
+		if (!(v == below * D(10))) ++nrOfFailedTestCases;
+		if (!D("1e300000000").isinf()) ++nrOfFailedTestCases;
+		if (!D("-1e300000000").isinf() || !D("-1e300000000").isneg()) ++nrOfFailedTestCases;
+		if (!D("1e-300000000").iszero()) ++nrOfFailedTestCases;
+		if (!D("1e99999999999999999999").isinf()) ++nrOfFailedTestCases;
+		if (!(D("0.000001e150000006") == v)) ++nrOfFailedTestCases;
+		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: dfloat<7,27> exponents past 10^8\n";
+	}
+
 	// ----- operator>> sets failbit on a bad token -----
 	{
 		int start = nrOfFailedTestCases;

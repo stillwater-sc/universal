@@ -63,6 +63,33 @@ int VerifyLogarithmsPastDouble(bool reportTestCases) {
 	return nrOfFailedTestCases;
 }
 
+// log and log10 near 1 on a layout that fits a double: std::log(double(x)) kept few of x's bits
+// there, so lns<48,40> log(2^(2^-40)) was 73 million units off. Now the exact log2|x| = k 2^-rbits
+// times the constant, in double (#2204). Exponents k = +-1 .. +-2^20, against the efloat reference.
+template<typename Lns>
+int VerifyLogNearOne(bool reportTestCases) {
+	using namespace sw::universal;
+	int fails = 0;
+	auto check = [&](const Lns& x) {
+		const Lns r = log(x), r10 = log10(x);
+		const Lns ref = lnsMathReference(x, [](const lns_math::E& v) { return log(v); });
+		const Lns ref10 = lnsMathReference(x, [](const lns_math::E& v) { return log10(v); });
+		if (r != ref || r10 != ref10) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: " << type_tag(x) << " log/log10(" << to_binary(x) << ") = " << r << " / " << r10 << ", expected " << ref << " / " << ref10 << '\n';
+		}
+	};
+	constexpr unsigned ebits = Lns::nbits - 1u;   // the exponent field, two's complement, below the sign
+	for (unsigned j = 0; j <= 20; ++j) {
+		for (std::int64_t k : { std::int64_t(1) << j, -(std::int64_t(1) << j), (std::int64_t(1) << j) + 1, -(std::int64_t(1) << j) - 1 }) {
+			Lns x;
+			x.setbits(static_cast<std::uint64_t>(k) & ((std::uint64_t(1) << ebits) - 1u));
+			check(x);
+		}
+	}
+	return fails;
+}
+
 #define MANUAL_TESTING 0
 #define GENERATE_LOG_TABLES 0
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -126,6 +153,7 @@ try {
 	// past double's range
 	nrOfFailedTestCases += ReportTestResult(VerifyLogarithmsPastDouble< lns<32, 8, uint32_t> >(reportTestCases), "lns<32,8>", "log past double");
 	nrOfFailedTestCases += ReportTestResult(VerifyLogarithmsPastDouble< lns<80, 40, uint32_t> >(reportTestCases), "lns<80,40>", "log past double");
+	nrOfFailedTestCases += ReportTestResult(VerifyLogNearOne< lns<48, 40, uint32_t> >(reportTestCases), "lns<48,40>", "log near 1");
 #endif
 
 #if REGRESSION_LEVEL_2

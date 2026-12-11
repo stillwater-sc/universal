@@ -87,7 +87,7 @@ namespace sw { namespace universal {
 		s = mul_pwr2(s, 2.0) + sqr(s);
 		s += 1.0;
 
-		return ldexp(s, static_cast<int>(m));
+		return multidouble::scale_or_inf(s, static_cast<int>(m));   // an overflow is the canonical inf (#2204)
 	}
 
 	// Base-2 exponential function

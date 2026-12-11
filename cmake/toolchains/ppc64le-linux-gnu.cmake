@@ -11,11 +11,14 @@
 #   qemu-ppc64le-static. Either is found.)
 #
 # Known QEMU bug (#2161): QEMU 7.2 and later emulate the POWER9 instruction xststdcsp
-# wrongly, so a float subnormal tests as NaN, infinity and zero at once. A POWER9 build
-# (GCC 15's default on Ubuntu 26.04) and Ubuntu 26.04's own glibc, which targets POWER9,
-# both use it, and float-subnormal tests fail under emulation although the code is
-# right. Build and test with a POWER8 toolchain and sysroot (Ubuntu 24.04), as CI does,
-# or run on POWER9 hardware.
+# wrongly, so a float subnormal tests as NaN, infinity and zero at once. Ubuntu 24.04's
+# and 26.04's cross compilers both default to -mcpu=power9; they differ in where the
+# instruction appears. GCC 15 uses it for float classification and 26.04's glibc libm uses
+# it throughout, so float-subnormal tests fail under emulation although the code is right.
+# GCC 13 does not use it for float classification (std::isinf, std::fpclassify) and glibc
+# 2.39's libm (Ubuntu 24.04) contains none; GCC 13 still emits it for an explicit
+# scalar_test_data_class builtin, which Universal does not call. Build and test with Ubuntu
+# 24.04's toolchain and sysroot, as CI does, or run on POWER9 hardware.
 
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR ppc64le)

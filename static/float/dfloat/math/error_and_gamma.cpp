@@ -368,6 +368,16 @@ int VerifyCorrectRounding(bool reportTestCases, const Case (&cases)[N]) {
 	return fails;
 }
 
+// the golden values through the kernel's second evaluation alone, which otherwise runs only for a
+// result the first cannot decide (#2204)
+template<typename Dfloat, std::size_t N>
+int VerifySecondPass(bool reportTestCases, const Case (&cases)[N]) {
+	dfloat_kernel::ziv_last_pass_only = true;
+	const int fails = VerifyCorrectRounding<Dfloat>(reportTestCases, cases);
+	dfloat_kernel::ziv_last_pass_only = false;
+	return fails;
+}
+
 // tgamma of a small positive integer is the exact factorial, rounded once
 template<typename Dfloat>
 int VerifyExactCases(bool reportTestCases) {
@@ -589,6 +599,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal32>(reportTestCases, decimal32_cases), "decimal32", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal64>(reportTestCases, decimal64_cases), "decimal64", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal128>(reportTestCases, decimal128_cases), "decimal128", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<decimal32>(reportTestCases, decimal32_cases), "decimal32 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<decimal64>(reportTestCases, decimal64_cases), "decimal64 second pass", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySecondPass<decimal128>(reportTestCases, decimal128_cases), "decimal128 second pass", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal32_dpd>(reportTestCases, decimal32_cases), "decimal32 DPD", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal64_dpd>(reportTestCases, decimal64_cases), "decimal64 DPD", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<decimal128_dpd>(reportTestCases, decimal128_cases), "decimal128 DPD", test_tag);
