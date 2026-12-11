@@ -6,7 +6,9 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cmath>
+#include <cstddef>   // std::size_t
 #include <cstdint>
+#include <ios>       // std::showpos
 #include <limits>
 #include <sstream>
 #include <string>
@@ -32,7 +34,7 @@ namespace internal {
 	// every binary format.
 	inline std::string long_double_fraction_bits(long double r, int nbits) {
 		std::string bits;
-		bits.reserve(static_cast<size_t>(nbits));
+		bits.reserve(static_cast<std::size_t>(nbits));
 		for (int i = 0; i < nbits; ++i) {
 			r *= 2.0l;
 			if (r >= 1.0l) { bits.push_back('1'); r -= 1.0l; }
@@ -50,18 +52,18 @@ namespace internal {
 		if (v != v) {
 			// a value-based reading has no payload: print the canonical quiet NaN, quiet bit set
 			scale    = std::numeric_limits<long double>::max_exponent;
-			fraction = "1" + std::string(static_cast<size_t>(fbits - 1), '0');
+			fraction = "1" + std::string(static_cast<std::size_t>(fbits - 1), '0');
 			return long_double_class::nan;
 		}
 		const long double a = std::fabs(v);
 		if (std::isinf(a)) {
 			scale    = std::numeric_limits<long double>::max_exponent;
-			fraction = std::string(static_cast<size_t>(fbits), '0');
+			fraction = std::string(static_cast<std::size_t>(fbits), '0');
 			return long_double_class::infinite;
 		}
 		if (a == 0.0l) {
 			scale    = emin;
-			fraction = std::string(static_cast<size_t>(fbits), '0');
+			fraction = std::string(static_cast<std::size_t>(fbits), '0');
 			return long_double_class::zero;
 		}
 		if (a < std::numeric_limits<long double>::min()) {
