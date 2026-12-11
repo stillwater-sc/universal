@@ -76,6 +76,14 @@ namespace sw { namespace universal {
 			nrOfFailedTests += check(rec.needs_subnormals, "[2^-24,2^-9] needs half's subnormals", reportTestCases);
 		}
 		{
+			// the top binade is not all finite: half reaches 65504, not 65535
+			range_analyzer<double> ok, over;
+			ok.observe(2.0); ok.observe(65504.0);
+			over.observe(2.0); over.observe(65535.0);
+			nrOfFailedTests += check(ok.recommendPrecision().type_suggestion.find("half") == 0, "[2,65504] -> half, got " + ok.recommendPrecision().type_suggestion, reportTestCases);
+			nrOfFailedTests += check(over.recommendPrecision().type_suggestion.find("half") != 0, "[2,65535] is past half's maxpos, got " + over.recommendPrecision().type_suggestion, reportTestCases);
+		}
+		{
 			// a double subnormal recommended as double still needs double's subnormals
 			range_analyzer<double> ra;
 			ra.observe(std::numeric_limits<double>::denorm_min()); ra.observe(1e300);
