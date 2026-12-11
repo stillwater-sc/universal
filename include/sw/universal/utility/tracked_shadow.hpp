@@ -43,6 +43,10 @@
 #include <string>
 
 #include "error_tracking_traits.hpp"
+// the shadows error_tracking_traits picks past double: dd, qd and ereal (#2203)
+#include <universal/number/dd/dd.hpp>
+#include <universal/number/qd/qd.hpp>
+#include <universal/number/ereal/ereal.hpp>
 
 namespace sw { namespace universal {
 
@@ -54,6 +58,10 @@ namespace sw { namespace universal {
 /// Suitable for posits and other types without exact error decomposition
 template<typename T, typename ShadowType = typename error_tracking_traits<T>::shadow_type>
 class TrackedShadow {
+	// a shadow that is not more precise than T measures nothing: its own rounding hides T's
+	static_assert(!std::numeric_limits<T>::is_specialized || !std::numeric_limits<ShadowType>::is_specialized
+	              || std::numeric_limits<ShadowType>::digits > std::numeric_limits<T>::digits,
+	              "TrackedShadow: the shadow type must be more precise than the tracked type");
 public:
 	using value_type = T;
 	using shadow_type = ShadowType;
@@ -69,8 +77,10 @@ private:
 	/// Absorption is counted when at least half the mantissa bits are lost
 	static double detect_absorption(ShadowType a, ShadowType b, ShadowType result) noexcept {
 		if (result == ShadowType(0)) return 0.0;
-		ShadowType larger = std::abs(a) > std::abs(b) ? std::abs(a) : std::abs(b);
-		ShadowType smaller = std::abs(a) < std::abs(b) ? std::abs(a) : std::abs(b);
+		const ShadowType aa = (a < ShadowType(0)) ? -a : a;   // no std::abs: dd, qd and ereal shadows
+		const ShadowType ab = (b < ShadowType(0)) ? -b : b;
+		ShadowType larger = aa > ab ? aa : ab;
+		ShadowType smaller = aa < ab ? aa : ab;
 		if (smaller == ShadowType(0) || larger == ShadowType(0)) return 0.0;
 
 		// Bits lost = log2(|larger| / |smaller|)
