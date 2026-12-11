@@ -308,6 +308,13 @@ namespace {
 			Tracked<Interval> zero(0.0, 0.0);
 			fails += expect_exact(zero.relative_error(), 0.0, "the point 0 has relative error 0", reportTestCases);
 		}
+		// an integral scalar: [2, 3] has width 1 (directed rounding truncated it to 0) and integer
+		// midpoint 2, and the ratio is taken in double, 0.5, not the integer 1 / 2 = 0
+		{
+			fails += expect_exact(double(interval<int>(2, 3).width()), 1.0, "interval<int>[2, 3] has width 1", reportTestCases);
+			Tracked<interval<int>> n(2, 3);
+			fails += expect_exact(n.relative_error(), 0.5, "interval<int>[2, 3] has relative error 1/2", reportTestCases);
+		}
 #if LONG_DOUBLE_SUPPORT
 		// below double's range the ratio is formed in long double: a point is exact, and
 		// [1e-4000L, 2e-4000L] has relative error 2/3 (both gave 0/0 = NaN through double)

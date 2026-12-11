@@ -274,7 +274,13 @@ public:
 		// the ratio in Scalar: [1e-400L, 2e-400L] has a width and a midpoint below double's
 		// range, and their double images gave 0/0
 		const Scalar mid = value_.mid();
-		return double(value_.width() / (mid < Scalar(0) ? -mid : mid));
+		if constexpr (std::is_integral_v<Scalar>) {
+			// integers divide in double: [2, 3] is 1 / 2, not the integer 0
+			return double(value_.width()) / std::abs(double(mid));
+		}
+		else {
+			return double(value_.width() / (mid < Scalar(0) ? -mid : mid));
+		}
 	}
 
 	double valid_bits() const noexcept {
