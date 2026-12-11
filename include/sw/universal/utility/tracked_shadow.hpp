@@ -69,8 +69,42 @@ namespace detail {
 	///  - an integer into a multi-double shadow: its two 32-bit halves, each exact in a double.
 	///    Peeling a rounded double off an unsigned value wrapped when the double rounded up.
 	/// constexpr, so a native shadow still constructs in a constant expression.
+	/// A cfloat without subnormals flushes every remainder below its smallest normal to zero, so
+	/// the multi-double peel cannot subtract in it: 1 + 2^-60 in cfloat<128,5> (min normal 2^-14)
+	/// peeled to 1.0 and reported exact (CodeRabbit, #2216). Such a value is first moved, exactly,
+	/// into a cfloat with the same fraction, subnormals, and enough exponent bits that every
+	/// remainder is representable: normals down to 2^(emin - fbits - 1).
+	template<typename T> struct peel_carrier { using type = T; };
+	template<unsigned nbits, unsigned es, typename bt, bool hasMaxExp, bool isSat>
+	struct peel_carrier<cfloat<nbits, es, bt, false, hasMaxExp, isSat>> {
+		static constexpr unsigned fbits = nbits - 1u - es;
+		static constexpr long long floor = (2ll - (1ll << (es - 1u))) - static_cast<long long>(fbits) - 1ll;
+		static constexpr unsigned carrier_es() {
+			unsigned e = es + 1u;
+			while (e < 20u && (2ll - (1ll << (e - 1u))) > floor) ++e;
+			return e;
+		}
+		static constexpr unsigned wes = carrier_es();
+		static constexpr unsigned wnbits = ((1u + wes + fbits + 31u) / 32u) * 32u;
+		using type = cfloat<wnbits, wes, std::uint32_t, true, true, false>;
+	};
+
+	template<typename S, typename T>
+	constexpr S to_shadow_direct(const T& v);
+
 	template<typename S, typename T>
 	constexpr S to_shadow(const T& v) {
+		if constexpr (is_multi_double_shadow<S>::value && !std::is_same_v<typename peel_carrier<T>::type, T>) {
+			using W = typename peel_carrier<T>::type;
+			return to_shadow_direct<S>(W(v));
+		}
+		else {
+			return to_shadow_direct<S>(v);
+		}
+	}
+
+	template<typename S, typename T>
+	constexpr S to_shadow_direct(const T& v) {
 		if constexpr (std::is_arithmetic_v<S>) {
 			return static_cast<S>(v);
 		}
