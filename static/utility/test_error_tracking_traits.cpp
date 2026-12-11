@@ -134,6 +134,16 @@ int verify_shadow_conversions() {
 			fails += fail("TrackedShadow<cfloat<64,11,maxExp>> keeps 2^1024");
 	}
 	{
+		// a cfloat without subnormals flushes the peel's remainders below its smallest normal
+		// (2^-14 for es = 5): 1 + 2^-60 peeled to 1.0 and reported exact
+		using C = cfloat<128, 5, std::uint32_t, false, false, false>;
+		using SH = error_tracking_traits<C>::shadow_type;
+		C v(1.0); v.setbit(62);   // 1 + 2^-60: fraction bit 122 - 60
+		TrackedShadow<C> x(v);
+		const SH want = SH(1.0) + SH(std::ldexp(1.0, -60));
+		if (!(x.shadow() == want)) fails += fail("TrackedShadow<cfloat<128,5,no subnormals>> keeps 1 + 2^-60");
+	}
+	{
 		// an integer's ulp is 1, not 0/0
 		TrackedShadow<int> i(1);
 		if (!(i.ulps_error() == 0.0)) fails += fail("TrackedShadow<int>(1) has 0 ulps");
