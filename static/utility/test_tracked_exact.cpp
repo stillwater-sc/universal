@@ -23,8 +23,10 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <universal/native/ieee754.hpp>
@@ -524,6 +526,76 @@ namespace {
 	}
 #endif  // MANUAL_TESTING
 
+	// ---- the edges of the error model (#2203) ---------------------------------------
+
+	int VerifyEdges2203(bool reportTestCases) {
+		int fails = 0;
+		{
+			// the quotient's own rounding: 1/3 is inexact, and a * (1/b) never counted the
+			// rounding of 1/b; the error is the residual, at most half an ulp of 1/3
+			TrackedExact<double> q = TrackedExact<double>(1.0) / TrackedExact<double>(3.0);
+			const double halfUlp = std::ldexp(1.0, -55);
+			fails += expect_true(q.error() > 0.0 && q.error() <= halfUlp, "1/3 carries its rounding error, <= half an ulp", reportTestCases);
+			// a quotient that is exact is reported exact: 1/4
+			fails += expect_true((TrackedExact<double>(1.0) / TrackedExact<double>(4.0)).is_exact(), "1/4 is exact", reportTestCases);
+			// 7/3 versus dd: the reported error is the true one
+			TrackedExact<double> r = TrackedExact<double>(7.0) / TrackedExact<double>(3.0);
+			dd truth = dd(7.0) / dd(3.0);
+			const double actual = std::abs(double(truth - dd(r.value())));
+			fails += expect_true(std::abs(r.error() - actual) <= actual * 1e-3, "7/3 error matches dd", reportTestCases);
+		}
+		{
+			const double maxd = std::numeric_limits<double>::max();
+			TrackedExact<double> s = TrackedExact<double>(maxd) + TrackedExact<double>(maxd);
+			fails += expect_true(!s.is_exact() && std::isinf(s.error()), "max + max is not exact", reportTestCases);
+			TrackedExact<double> p = TrackedExact<double>(maxd) * TrackedExact<double>(2.0);
+			fails += expect_true(!p.is_exact(), "max * 2 is not exact", reportTestCases);
+			TrackedExact<double> q = TrackedExact<double>(maxd) / TrackedExact<double>(0.5);
+			fails += expect_true(!q.is_exact(), "max / 0.5 is not exact", reportTestCases);
+			// an infinite operand propagates without inventing an error
+			TrackedExact<double> i = TrackedExact<double>(std::numeric_limits<double>::infinity()) + TrackedExact<double>(1.0);
+			fails += expect_true(i.is_exact(), "inf + 1 propagates", reportTestCases);
+		}
+		{
+			// long double products: the split width follows the significand
+			using L = long double;
+			std::uint64_t state = 0x2203u;
+			int wrong = 0;
+			for (int i = 0; i < 2000; ++i) {
+				state = state * 6364136223846793005ull + 1442695040888963407ull;
+				const L a = L(1) + std::ldexp(L(state >> 11), -53);
+				state = state * 6364136223846793005ull + 1442695040888963407ull;
+				const L b = L(1) + std::ldexp(L(state >> 11), -53);
+				TrackedExact<L> p = TrackedExact<L>(a) * TrackedExact<L>(b);
+				// p + e = a * b exactly, and fma gives e; error() holds |e| in a double, so it is
+				// compared to double precision (the old 27-bit split was wrong outright)
+				const L e = static_cast<L>(p.error());
+				const L fe = std::abs(std::fma(a, b, -p.value()));
+				if (std::abs(fe - e) > fe * L(1e-15)) ++wrong;
+			}
+			fails += expect_count(static_cast<std::uint64_t>(wrong), 0, "long double two_prod errors", reportTestCases);
+		}
+		{
+			// sqrt(0): exact, not NaN
+			TrackedExact<double> z = sqrt(TrackedExact<double>(0.0));
+			fails += expect_true(z.is_exact() && z.error() == 0.0, "sqrt(0) is exact", reportTestCases);
+		}
+		{
+			// a cancellation to zero with an error has an infinite relative error
+			TrackedExact<double> a = TrackedExact<double>(0.1) + TrackedExact<double>(0.2);
+			TrackedExact<double> c = a - TrackedExact<double>(0.30000000000000004);
+			fails += expect_true(c.value() == 0.0 && std::isinf(c.relative_error()), "(0.1 + 0.2) - 0.30000000000000004 has relative error inf", reportTestCases);
+			fails += expect_exact(c.valid_bits(), 0.0, "and no valid bits", reportTestCases);
+			fails += expect_exact(TrackedExact<double>(0.0).relative_error(), 0.0, "an exact zero has relative error 0", reportTestCases);
+		}
+		{
+			// ulps at -1.0 are the gap above 1.0, 2^-52, not the 2^-53 gap toward zero
+			TrackedExact<double> m(-1.0, std::ldexp(1.0, -52), 1);
+			fails += expect_exact(m.ulps_error(), 1.0, "an error of 2^-52 at -1.0 is 1 ulp", reportTestCases);
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -570,6 +642,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyResetOnAssignment(reportTestCases), test_tag, "reset on assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyAbsorptionThreshold(reportTestCases), test_tag, "absorption threshold");
 	nrOfFailedTestCases += ReportTestResult(VerifyDivision(reportTestCases), test_tag, "division");
+	nrOfFailedTestCases += ReportTestResult(VerifyEdges2203(reportTestCases), test_tag, "division, overflow, long double, sqrt(0), zero, ulps");
 	nrOfFailedTestCases += ReportTestResult(VerifySoundnessAgainstDoubleDouble(reportTestCases), test_tag,
 		"soundness against double-double");
 #endif

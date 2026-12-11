@@ -50,6 +50,15 @@ namespace detail {
 
 /// two_sum: compute s + r = a + b exactly
 /// Returns the floating-point sum s, and stores the exact error in r
+/// The error of a rounded result that is not finite: infinite when the operands were finite
+/// (the result overflowed, and the true value is finite), 0 when an operand was already
+/// infinite or NaN and the result only propagates it. It was always 0, so max + max reported
+/// inf as exact (#2203).
+template<typename T>
+inline T overflow_error(bool finiteOperands) {
+	return finiteOperands ? std::numeric_limits<T>::infinity() : T(0);
+}
+
 template<typename T>
 inline T tracked_two_sum(T a, T b, T& r) {
 	volatile T s = a + b;
@@ -57,7 +66,7 @@ inline T tracked_two_sum(T a, T b, T& r) {
 		volatile T bb = s - a;
 		r = (a - (s - bb)) + (b - bb);
 	} else {
-		r = T(0);
+		r = overflow_error<T>(std::isfinite(a) && std::isfinite(b));
 	}
 	return s;
 }
@@ -70,7 +79,7 @@ inline T tracked_two_diff(T a, T b, T& r) {
 		volatile T bb = s - a;
 		r = (a - (s - bb)) - (b + bb);
 	} else {
-		r = T(0);
+		r = overflow_error<T>(std::isfinite(a) && std::isfinite(b));
 	}
 	return s;
 }
@@ -78,9 +87,10 @@ inline T tracked_two_diff(T a, T b, T& r) {
 /// split: split a into high and low parts for two_prod
 template<typename T>
 inline void tracked_split(T a, T& hi, T& lo) {
-	// For double: 27 bits in high part
-	// For float: 12 bits in high part
-	constexpr int BITS = std::is_same_v<T, float> ? 12 : 27;
+	// Dekker's split: ceil(digits / 2) bits in the high part -- 12 for float, 27 for double, 32
+	// for x87 long double, 57 for binary128. A fixed 27 for everything but float got the
+	// product error of a 64-bit long double wrong in 99% of samples (#2203).
+	constexpr int BITS = (std::numeric_limits<T>::digits + 1) / 2;
 	const T SPLITTER = T(1ull << BITS) + T(1);
 	const T SPLIT_THRESHOLD = std::ldexp(std::numeric_limits<T>::max(), -BITS - 1);
 
@@ -114,7 +124,7 @@ inline T tracked_two_prod(T a, T b, T& r) {
 		r = ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;
 #endif
 	} else {
-		r = T(0);
+		r = overflow_error<T>(std::isfinite(a) && std::isfinite(b));
 	}
 	return p;
 }
@@ -132,7 +142,7 @@ inline T tracked_two_sqr(T a, T& r) {
 		r = ((hi * hi - p) + T(2) * hi * lo) + lo * lo;
 #endif
 	} else {
-		r = T(0);
+		r = overflow_error<T>(std::isfinite(a));
 	}
 	return p;
 }
@@ -244,10 +254,13 @@ public:
 	// ========================================================================
 
 	/// Relative error (error / |value|)
+	/// A zero value with a nonzero error has an infinite relative error, as for TrackedBounded
+	/// and TrackedLNS (#1546): it returned 0, so valid_bits reported full precision for a
+	/// cancellation that left nothing (#2203). A subnormal value is divided by, not treated as 0.
 	double relative_error() const noexcept {
-		double v = static_cast<double>(value_);
-		if (std::abs(v) < std::numeric_limits<double>::min()) return 0.0;
-		return cumulative_error_ / std::abs(v);
+		const double v = std::abs(static_cast<double>(value_));
+		if (v == 0.0) return (cumulative_error_ == 0.0) ? 0.0 : std::numeric_limits<double>::infinity();
+		return cumulative_error_ / v;
 	}
 
 	/// Estimate of valid bits remaining
@@ -260,9 +273,13 @@ public:
 	}
 
 	/// ULPs of error
+	/// in ulps of |value|: the gap above |value|. nextafter(value, +inf) - value is the gap
+	/// toward zero for a negative value, half an ulp at -1.0 (#2203).
 	double ulps_error() const noexcept {
-		if (value_ == T(0)) return 0.0;
-		T ulp = std::abs(std::nextafter(value_, std::numeric_limits<T>::infinity()) - value_);
+		if (value_ == T(0)) return (cumulative_error_ == 0.0) ? 0.0 : cumulative_error_ / static_cast<double>(std::numeric_limits<T>::denorm_min());
+		const T mag = std::abs(value_);
+		T ulp = std::nextafter(mag, std::numeric_limits<T>::infinity()) - mag;
+		if (!std::isfinite(ulp)) ulp = mag - std::nextafter(mag, T(0));   // max(): the gap below
 		return cumulative_error_ / static_cast<double>(ulp);
 	}
 
@@ -359,20 +376,26 @@ public:
 			                    absorptions_ + rhs.absorptions_);
 		}
 
-		// Compute reciprocal error
-		// 1/b has relative error approximately equal to relative error of b
-		T recip = T(1) / rhs.value_;
-		double recip_rel_error = rhs.relative_error();
-		double recip_abs_error = std::abs(static_cast<double>(recip)) * recip_rel_error;
+		// q = a / b, correctly rounded, and its rounding error from the residual a - q*b, which
+		// two_prod makes exact: q*b = p + e, so a - q*b = (a - p) - e, and the quotient's error
+		// is that residual over b. Computing a * (1/b) never counted the rounding of 1/b (#2203).
+		const T quot = value_ / rhs.value_;
+		double round_error = 0.0;
+		if (std::isfinite(quot)) {
+			T e;
+			const T p = detail::tracked_two_prod(quot, rhs.value_, e);
+			const double residual = static_cast<double>((value_ - p) - e);
+			round_error = std::abs(residual / static_cast<double>(rhs.value_));
+		}
+		else {
+			round_error = detail::overflow_error<double>(std::isfinite(value_) && std::isfinite(rhs.value_));
+		}
 
-		// Now multiply a by reciprocal
-		T err;
-		T quot = detail::tracked_two_prod(value_, recip, err);
-
-		double a = static_cast<double>(value_);
-		double prop_error = std::abs(a) * recip_abs_error +
-		                    std::abs(static_cast<double>(recip)) * cumulative_error_;
-		double total_error = prop_error + std::abs(static_cast<double>(err));
+		// propagation: d(a/b) = da / b - a db / b^2
+		const double a = static_cast<double>(value_);
+		const double b = static_cast<double>(rhs.value_);
+		const double prop_error = cumulative_error_ / std::abs(b) + std::abs(a) * rhs.cumulative_error_ / (b * b);
+		const double total_error = prop_error + round_error;
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);
@@ -514,6 +537,11 @@ TrackedExact<T> abs(const TrackedExact<T>& v) {
 template<typename T>
 TrackedExact<T> sqrt(const TrackedExact<T>& v) {
 	T result = std::sqrt(v.value());
+	if (result == T(0)) {
+		// sqrt(0) is exact, and an error e in the operand moves the root by up to sqrt(e): the
+		// derivative 0.5 / 0 times an error of 0 was NaN (#2203)
+		return TrackedExact<T>(result, std::sqrt(v.error()), v.operations() + 1, v.absorptions());
+	}
 	// Error propagation: d/da sqrt(a) = 1/(2*sqrt(a))
 	double derivative = 0.5 / static_cast<double>(result);
 	double prop_error = std::abs(derivative) * v.error();
