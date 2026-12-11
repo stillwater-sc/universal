@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **hfloat**: erf, erfc, tgamma and lgamma are hex-native and truncated once (erfc underflowed at double's limit, not the format's); tgamma is exact for positive integers up to 300; tgamma(0) and lgamma at a pole saturate with ERANGE, tgamma at a negative integer gives 0 with EDOM; formats past 140 hex digits were refused at compile time, until #2193 lifted the limit ([#2189](https://github.com/stillwater-sc/universal/pull/2189))
 - **hfloat**: products, quotients and pow at the edges of a 29-bit exponent field saturate or flush instead of wrapping (hfloat<6,29> `minpos * minpos` and `minpos / maxpos` gave maxpos); an exponent field wider than 29 bits no longer compiles (es = 30 gave wrong results, es = 31 did not compile) ([#2195](https://github.com/stillwater-sc/universal/pull/2195))
 - **quire, convert, integer**: a quire places fixpnt operands with every bit (`quire<fixpnt<16,8>> += 100.00390625` added 100), `to_blocktriple()` no longer reads 8x too small, and an overflowed sum resolves to +-maxpos; `accumulator_value` rounds once; `universal_cast`/`universal_assign` between posit and cfloat past double's range go through an exact blocktriple bridge (`posit<32,6>(2^1920)` -> `cfloat<32,12>` was inf); mixed operators compute in double only when that is exact, else in `promote_t`; mixed comparisons and integer-vs-floating-point comparisons are exact (`integer<8>(127) == 1e300` was true), NaN and NaNN unordered ([#2208](https://github.com/stillwater-sc/universal/pull/2208))
+- **dd, qd, cascades, hfloat, dfloat, lns, dbns**: multi-double exp near the overflow and underflow edges returns canonical inf and subnormals (dd exp(-745.1) is denorm_min, was 0), and qd isone() reads all four limbs; hfloat results past the range set ERANGE (a result that truncates to 1 when 1 is not representable is maxpos, below minpos is 0); dfloat parses 1e96 as 1e96 in decimal32 (was 1e91) and nextafter(maxpos, inf) is inf with ERANGE; lns trigonometric and inverse functions take the efloat path where double(x) misrounds (lns<16,5> sin moved one unit for 28442 of 65536 encodings), and quire += lns rounds to nearest; dbns conversions past b = 1450 are correctly rounded (dbns<24,12> (3169, 2000) was 1254 ulps off), and quire += dbns places the operand exactly ([#2211](https://github.com/stillwater-sc/universal/pull/2211))
 
 ### Added
 
@@ -54,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **hfloat**: lgamma and tgamma generate their Stirling coefficients for the precision, so their cost grows linearly instead of doubling every 61 bits, and formats past 140 hex digits are supported (500 hex digits: 66-87 ms per call) ([#2193](https://github.com/stillwater-sc/universal/pull/2193))
 - **hfloat**: Wide-exponent products and quotients formed in 64 bits; es capped at 29 ([#2195](https://github.com/stillwater-sc/universal/pull/2195))
 - **quire**: Exact fixpnt operand placement and a single rounding out of the accumulator; exact casts and comparisons across posit, cfloat and integer past double's range ([#2208](https://github.com/stillwater-sc/universal/pull/2208))
+- **numeric**: Follow-ups from the area-14 sweep: multi-double exp edges and qd isone, hfloat range errors, dfloat parse clamp, lns efloat paths near 1 and at large arguments, exact dbns conversion and quire operands past double's range ([#2211](https://github.com/stillwater-sc/universal/pull/2211))
 
 ### Performance
 
@@ -74,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### CI/CD
 
+- Install ccache on macOS from its checksummed release binary: Homebrew no longer builds Intel bottles for runner image macos-15, so `brew install ccache` on macos-15-intel built llvm and rust from source ([#2211](https://github.com/stillwater-sc/universal/pull/2211))
 - Trim cfloat_exact_reference's level-1 run under the sanitizer timeout ([#2196](https://github.com/stillwater-sc/universal/pull/2196))
 - Record that the POWER failures on Ubuntu 26.04 are a QEMU bug, and keep the POWER image on 24.04 ([#2165](https://github.com/stillwater-sc/universal/pull/2165))
 - Build the cross-compilation images on Ubuntu 26.04 ([#2158](https://github.com/stillwater-sc/universal/pull/2158))
