@@ -208,15 +208,22 @@ public:
             return rec;
         }
 
-        // Calculate required exponent bits
+        // Exponent bits: the fewest e whose normal binades [2 - 2^(e-1), 2^(e-1) - 1] hold every
+        // observed scale. The old count, ceil(log2(span + 1)) + 1, was never used to pick the type,
+        // so data in [1e-300, 1e300] got a 16-bit suggestion (#2203).
         int scale_span = scaleRange();
+        rec.min_exponent_bits = 2;
         if (scale_span > 0) {
-            // Need enough bits to represent the scale range
-            // exponent bits = ceil(log2(scale_range)) + 1 for sign
-            rec.min_exponent_bits = static_cast<int>(std::ceil(std::log2(scale_span + 1))) + 1;
-            rec.min_exponent_bits = std::max(rec.min_exponent_bits, 2);  // Minimum 2 bits
-        } else {
-            rec.min_exponent_bits = 2;
+            const long long lo = min_scale_;
+            const long long hi = max_scale_;
+            int e = 2;
+            while (e < 62) {
+                const long long emax = (1ll << (e - 1)) - 1;
+                const long long emin = 2 - (1ll << (e - 1));
+                if (hi <= emax && lo >= emin) break;
+                ++e;
+            }
+            rec.min_exponent_bits = e;
         }
 
         // Estimate fraction bits needed (heuristic based on observed precision)
@@ -234,28 +241,36 @@ public:
         rec.needs_subnormals = (stats_.denormals > 0);
         rec.utilization = dynamicRangeUtilization();
 
-        // Calculate total bits: 1 sign + exponent + fraction
-        rec.recommended_bits = 1 + rec.min_exponent_bits + rec.min_fraction_bits;
-
-        // Round to standard sizes and suggest type
-        if (rec.recommended_bits <= 8) {
-            rec.recommended_bits = 8;
-            rec.type_suggestion = "cfloat<8,2> or posit<8,0>";
-        } else if (rec.recommended_bits <= 16) {
-            rec.recommended_bits = 16;
-            if (rec.min_exponent_bits <= 5) {
-                rec.type_suggestion = "half (cfloat<16,5>) or posit<16,1>";
-            } else {
-                rec.type_suggestion = "bfloat16 (cfloat<16,8>) or posit<16,2>";
+        // The smallest standard format with at least the exponent AND the fraction bits needed.
+        // Each posit alternative covers at least the same scales: maxpos = 2^((nbits - 2) * 2^es).
+        struct Format { int bits; int ebits; int fbits; const char* name; };
+        static constexpr Format formats[] = {
+            {   8,  4,   3, "cfloat<8,4> (e4m3) or posit<8,2>" },
+            {   8,  5,   2, "cfloat<8,5> (e5m2) or posit<8,3>" },
+            {  16,  5,  10, "half (cfloat<16,5>) or posit<16,1>" },
+            {  16,  8,   7, "bfloat16 (cfloat<16,8>) or posit<16,4>" },
+            {  32,  8,  23, "float (cfloat<32,8>) or posit<32,3>" },
+            {  64, 11,  52, "double (cfloat<64,11>) or posit<64,5>" },
+            { 128, 15, 112, "quad (cfloat<128,15>)" },
+        };
+        // A format holds the data when its binades reach the observed scales: up to 2^emax, and
+        // down to its smallest subnormal 2^(emin - fbits), as each cfloat listed has subnormals.
+        auto holds = [&](const Format& f) {
+            if (scale_span <= 0) return true;
+            const long long emax = (1ll << (f.ebits - 1)) - 1;
+            const long long emin = 2 - (1ll << (f.ebits - 1));
+            return max_scale_ <= emax && min_scale_ >= emin - f.fbits;
+        };
+        for (const Format& f : formats) {
+            if (holds(f) && f.fbits >= rec.min_fraction_bits) {
+                rec.recommended_bits = f.bits;
+                rec.type_suggestion = f.name;
+                return rec;
             }
-        } else if (rec.recommended_bits <= 32) {
-            rec.recommended_bits = 32;
-            rec.type_suggestion = "float (cfloat<32,8>) or posit<32,2>";
-        } else {
-            rec.recommended_bits = 64;
-            rec.type_suggestion = "double (cfloat<64,11>) or posit<64,3>";
         }
-
+        // past binary128's exponent range: a cfloat with the exponent field it needs
+        rec.recommended_bits = 1 + rec.min_exponent_bits + rec.min_fraction_bits;
+        rec.type_suggestion = "cfloat<" + std::to_string(rec.recommended_bits) + "," + std::to_string(rec.min_exponent_bits) + ">";
         return rec;
     }
 
@@ -287,7 +302,7 @@ public:
             ostr << "Scale (Exponent) Range:\n";
             ostr << "  Min scale:     " << min_scale_ << "\n";
             ostr << "  Max scale:     " << max_scale_ << "\n";
-            ostr << "  Scale span:    " << scaleRange() << " decades\n";
+            ostr << "  Scale span:    " << scaleRange() << " binades\n";
             ostr << "  DR utilization: " << (dynamicRangeUtilization() * 100) << "%\n\n";
         }
 

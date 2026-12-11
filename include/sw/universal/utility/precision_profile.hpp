@@ -77,17 +77,27 @@ constexpr unsigned precision_nbits() {
 	else return static_cast<unsigned>(T::nbits);
 }
 
+// The profile is computed in double, so a type whose range is wider than double's (long double
+// on x86, cfloat<128,15>) is profiled over double's range: minpos and maxpos are clamped to
+// double's denorm_min and max. Unclamped, they converted to 0 and inf, and the sampler cast
+// floor(log2(0)) = -inf and floor(log2(inf)) to int, which is undefined (#2203).
+inline double clamp_to_double_range(double v) {
+	if (!(v > 0.0)) return std::numeric_limits<double>::denorm_min();
+	if (!(v <= std::numeric_limits<double>::max())) return std::numeric_limits<double>::max();
+	return v;
+}
+
 template<typename T>
 double precision_minpos() {
 	if constexpr (std::is_integral_v<T>) return 1.0;
-	else if constexpr (std::is_floating_point_v<T>) return static_cast<double>(std::numeric_limits<T>::denorm_min());
-	else return double(T(SpecificValue::minpos));
+	else if constexpr (std::is_floating_point_v<T>) return clamp_to_double_range(static_cast<double>(std::numeric_limits<T>::denorm_min()));
+	else return clamp_to_double_range(double(T(SpecificValue::minpos)));
 }
 
 template<typename T>
 double precision_maxpos() {
-	if constexpr (std::is_arithmetic_v<T>) return static_cast<double>(std::numeric_limits<T>::max());
-	else return double(T(SpecificValue::maxpos));
+	if constexpr (std::is_arithmetic_v<T>) return clamp_to_double_range(static_cast<double>(std::numeric_limits<T>::max()));
+	else return clamp_to_double_range(double(T(SpecificValue::maxpos)));
 }
 
 // the spacing at x: to the next encoding up, or to the one below when there is none above
@@ -99,9 +109,11 @@ bool precision_spacing(const T& x, double maxpos, double& ulp) {
 		return true;
 	}
 	else if constexpr (std::is_floating_point_v<T>) {
+		// the difference is taken in T, exact there: in double, a long double's neighbours round
+		// together and the spacing came out 0 (#2203)
 		const T up = std::nextafter(x, std::numeric_limits<T>::infinity());
-		if (std::isfinite(up)) { ulp = double(up) - dx; return ulp > 0.0; }
-		ulp = dx - double(std::nextafter(x, T(0)));
+		if (std::isfinite(up)) { ulp = double(up - x); return ulp > 0.0; }
+		ulp = double(x - std::nextafter(x, T(0)));
 		return ulp > 0.0;
 	}
 	else {
@@ -146,10 +158,13 @@ precision_profile precision_profile_of(const std::string& label = "", unsigned s
 		}
 	}
 	else if constexpr (!std::is_floating_point_v<T>) {
-		if (nbits <= exhaustiveLimit) {
+		// an encoding count of 2^nbits only fits a uint64_t below 64 bits: wider types are always
+		// sampled, whatever exhaustiveLimit says (the shift was undefined for them)
+		constexpr unsigned enumerableBits = (nbits < 64u) ? nbits : 0u;
+		if (nbits < 64u && nbits <= exhaustiveLimit) {
 			p.exhaustive = true;
 			std::vector<double> v;
-			for (std::uint64_t bits = 0; bits < (std::uint64_t(1) << nbits); ++bits) {
+			for (std::uint64_t bits = 0; bits < (std::uint64_t(1) << enumerableBits); ++bits) {
 				T x;
 				x.setbits(bits);
 				const double d = double(x);
