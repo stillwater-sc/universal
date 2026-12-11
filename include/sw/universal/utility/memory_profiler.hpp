@@ -372,16 +372,23 @@ private:
     }
 };
 
-/// Convenience function: profile a BLAS-like operation
-inline MemoryProfiler profileGEMM(uint64_t M, uint64_t N, uint64_t K,
-                                   size_t element_size,
-                                   const CacheConfig& config = CacheConfig()) {
+/// The bytes that count elements of element_bits each occupy, packed: a 4-bit type (e2m1,
+/// nvfp4) stores two per byte. bit_width / 8 was 0 for those, so every byte count, the memory
+/// energy and the arithmetic intensity came out 0 (#2203).
+inline uint64_t packedBytes(uint64_t count, unsigned element_bits) {
+    return (count * element_bits + 7u) / 8u;
+}
+
+/// Convenience function: profile a BLAS-like operation, for elements of element_bits bits
+inline MemoryProfiler profileGEMMBits(uint64_t M, uint64_t N, uint64_t K,
+                                       unsigned element_bits,
+                                       const CacheConfig& config = CacheConfig()) {
     MemoryProfiler profiler(config);
 
     // GEMM: C[M,N] = A[M,K] * B[K,N]
-    uint64_t A_bytes = M * K * element_size;
-    uint64_t B_bytes = K * N * element_size;
-    uint64_t C_bytes = M * N * element_size;
+    uint64_t A_bytes = packedBytes(M * K, element_bits);
+    uint64_t B_bytes = packedBytes(K * N, element_bits);
+    uint64_t C_bytes = packedBytes(M * N, element_bits);
 
     // Read A and B, write C
     profiler.recordRegionRead("A", A_bytes, AccessPattern::Sequential);
@@ -394,17 +401,24 @@ inline MemoryProfiler profileGEMM(uint64_t M, uint64_t N, uint64_t K,
     return profiler;
 }
 
-/// Profile a dot product operation
-inline MemoryProfiler profileDotProduct(uint64_t N, size_t element_size,
-                                         const CacheConfig& config = CacheConfig()) {
+/// Convenience function: profile a BLAS-like operation (element_size in bytes)
+inline MemoryProfiler profileGEMM(uint64_t M, uint64_t N, uint64_t K,
+                                   size_t element_size,
+                                   const CacheConfig& config = CacheConfig()) {
+    return profileGEMMBits(M, N, K, static_cast<unsigned>(element_size * 8u), config);
+}
+
+/// Profile a dot product operation, for elements of element_bits bits
+inline MemoryProfiler profileDotProductBits(uint64_t N, unsigned element_bits,
+                                             const CacheConfig& config = CacheConfig()) {
     MemoryProfiler profiler(config);
 
-    uint64_t vector_bytes = N * element_size;
+    uint64_t vector_bytes = packedBytes(N, element_bits);
 
     // Read two vectors, write one scalar
     profiler.recordRegionRead("x", vector_bytes, AccessPattern::Sequential);
     profiler.recordRegionRead("y", vector_bytes, AccessPattern::Sequential);
-    profiler.recordRegionWrite("result", element_size, AccessPattern::Sequential);
+    profiler.recordRegionWrite("result", packedBytes(1, element_bits), AccessPattern::Sequential);
 
     // Working set is both vectors (result is negligible)
     profiler.setWorkingSetSize(2 * vector_bytes);
@@ -412,14 +426,20 @@ inline MemoryProfiler profileDotProduct(uint64_t N, size_t element_size,
     return profiler;
 }
 
-/// Profile a matrix-vector multiply
-inline MemoryProfiler profileGEMV(uint64_t M, uint64_t N, size_t element_size,
-                                   const CacheConfig& config = CacheConfig()) {
+/// Profile a dot product operation (element_size in bytes)
+inline MemoryProfiler profileDotProduct(uint64_t N, size_t element_size,
+                                         const CacheConfig& config = CacheConfig()) {
+    return profileDotProductBits(N, static_cast<unsigned>(element_size * 8u), config);
+}
+
+/// Profile a matrix-vector multiply, for elements of element_bits bits
+inline MemoryProfiler profileGEMVBits(uint64_t M, uint64_t N, unsigned element_bits,
+                                       const CacheConfig& config = CacheConfig()) {
     MemoryProfiler profiler(config);
 
-    uint64_t A_bytes = M * N * element_size;
-    uint64_t x_bytes = N * element_size;
-    uint64_t y_bytes = M * element_size;
+    uint64_t A_bytes = packedBytes(M * N, element_bits);
+    uint64_t x_bytes = packedBytes(N, element_bits);
+    uint64_t y_bytes = packedBytes(M, element_bits);
 
     profiler.recordRegionRead("A", A_bytes, AccessPattern::Sequential);
     profiler.recordRegionRead("x", x_bytes, AccessPattern::Reuse);  // Reused M times
@@ -428,6 +448,12 @@ inline MemoryProfiler profileGEMV(uint64_t M, uint64_t N, size_t element_size,
     profiler.setWorkingSetSize(A_bytes + x_bytes + y_bytes);
 
     return profiler;
+}
+
+/// Profile a matrix-vector multiply (element_size in bytes)
+inline MemoryProfiler profileGEMV(uint64_t M, uint64_t N, size_t element_size,
+                                   const CacheConfig& config = CacheConfig()) {
+    return profileGEMVBits(M, N, static_cast<unsigned>(element_size * 8u), config);
 }
 
 }} // namespace sw::universal

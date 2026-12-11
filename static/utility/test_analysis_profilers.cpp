@@ -1,0 +1,212 @@
+// test_analysis_profilers.cpp: PGOOptimizer, ParetoExplorer, AlgorithmProfiler and Autotuner on
+// the repros of the area-14 sweep (#2203). None of these headers had a regression test.
+//
+// Copyright (C) 2017 Stillwater Supercomputing, Inc.
+// SPDX-License-Identifier: MIT
+//
+// This file is part of the universal numbers project, which is released under an MIT Open Source license.
+#include <universal/utility/directives.hpp>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+#include <universal/utility/pgo_energy.hpp>
+#include <universal/utility/pareto_explorer.hpp>
+#include <universal/utility/algorithm_profiler.hpp>
+#include <universal/utility/autotuner.hpp>
+#include <universal/verification/test_suite.hpp>
+
+namespace sw { namespace universal {
+
+	int check(bool ok, const std::string& what, bool reportTestCases) {
+		if (ok) return 0;
+		if (reportTestCases) std::cerr << "FAIL: " << what << '\n';
+		return 1;
+	}
+
+	// PGOOptimizer::recommend answered FP32 "within budget" whenever nothing cheaper qualified
+	int VerifyPgoRecommend(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		PGOOptimizer opt;
+		const std::vector<std::pair<std::string, unsigned>> all = { {"FP16", 16}, {"FP32", 32}, {"FP64", 64} };
+		{
+			// 1e-12 needs 40 bits: FP64, over a budget of 1.0 (factor 2.0)
+			auto r = opt.recommend(1e-12, 1.0, all);
+			nrOfFailedTests += check(r.precision == "FP64" && r.meets_accuracy && !r.meets_energy_budget,
+				"1e-12 at budget 1.0 -> FP64 over budget, got " + r.precision, reportTestCases);
+		}
+		{
+			// FP32 is not a candidate
+			auto r = opt.recommend(1e-3, 1.0, { {"FP16", 16}, {"FP64", 64} });
+			nrOfFailedTests += check(r.precision == "FP16" && r.meets_accuracy && r.meets_energy_budget,
+				"1e-3 without FP32 -> FP16, got " + r.precision, reportTestCases);
+		}
+		{
+			// nothing meets 1e-30: the widest candidate, flagged
+			auto r = opt.recommend(1e-30, 10.0, all);
+			nrOfFailedTests += check(r.precision == "FP64" && !r.meets_accuracy, "1e-30 -> FP64, accuracy unmet, got " + r.precision, reportTestCases);
+		}
+		{
+			// both met: the cheapest
+			auto r = opt.recommend(1e-3, 1.0, all);
+			nrOfFailedTests += check(r.precision == "FP16" && r.meets_accuracy && r.meets_energy_budget, "1e-3 -> FP16, got " + r.precision, reportTestCases);
+		}
+		{
+			auto r = opt.recommend(1e-3, 1.0, {});
+			nrOfFailedTests += check(!r.meets_accuracy && !r.meets_energy_budget && r.bit_width == 0, "no candidates -> nothing met", reportTestCases);
+		}
+		return nrOfFailedTests;
+	}
+
+	// ParetoExplorer: GEMM honours the budget and the shape, mixed precision never sums the 1e9
+	// sentinel, and plotFrontier survives degenerate sizes
+	int VerifyPareto(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		{
+			// a budget of 0.1 returned INT16 at 0.15; posit<8,0> (0.07) meets 1e-1 within it
+			auto r = recommendGEMMPrecision(256, 256, 256, 1e-1, 0.1);
+			const double e = gemmEnergyFactor(r, 256, 256, 256);
+			nrOfFailedTests += check(e <= 0.1, "GEMM at budget 0.1 got " + r.name + " at " + std::to_string(e), reportTestCases);
+		}
+		{
+			// the shape enters: a skinny, memory-bound GEMM (K = 1) weighs bytes, a cube weighs FMAs
+			PrecisionConfig fp32("FP32", 32, 1.2e-7, 1.0, 1.0);
+			PrecisionConfig wideBytes("X", 32, 1.2e-7, 0.5, 2.0);   // cheap FMAs, expensive bytes
+			nrOfFailedTests += check(gemmEnergyFactor(fp32, 64, 64, 64) == 1.0, "FP32 is 1.0", reportTestCases);
+			nrOfFailedTests += check(gemmEnergyFactor(wideBytes, 1024, 1024, 1024) < 1.0 && gemmEnergyFactor(wideBytes, 1024, 1024, 1) > 1.0,
+				"the GEMM energy depends on M, N, K", reportTestCases);
+		}
+		{
+			auto r = recommendMixedPrecision("dot", 1e-19, 1.0);
+			nrOfFailedTests += check(r.estimated_energy_factor < 100.0, "unmet accuracy summed the 1e9 sentinel: " + std::to_string(r.estimated_energy_factor), reportTestCases);
+			nrOfFailedTests += check(r.output_precision.name != "unknown", "unmet accuracy falls back to a real type", reportTestCases);
+		}
+		{
+			ParetoExplorer explorer;
+			explorer.addConfiguration(PrecisionConfig("exact", 64, 0.0, 2.0));   // accuracy 0: log10(0) = -inf
+			std::ostringstream os;
+			explorer.plotFrontier(os, 60, 20);
+			explorer.plotFrontier(os, 4, 0);   // width < 12 and height 0
+			nrOfFailedTests += check(!os.str().empty(), "plotFrontier renders", reportTestCases);
+		}
+		return nrOfFailedTests;
+	}
+
+	// AlgorithmProfiler: 4-bit elements are packed two to a byte, not 0 bytes
+	int VerifySubByteProfiles(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		auto g4 = AlgorithmProfiler::profileGEMM(64, 64, 64, "e2m1", 4);
+		auto g8 = AlgorithmProfiler::profileGEMM(64, 64, 64, "fp8", 8);
+		nrOfFailedTests += check(g4.bytes_read == g8.bytes_read / 2 && g4.bytes_read > 0, "4-bit GEMM reads half of 8-bit, got " + std::to_string(g4.bytes_read), reportTestCases);
+		nrOfFailedTests += check(g4.memory_energy_pj > 0.0 && g4.ops_per_byte > 0.0, "4-bit GEMM memory energy and intensity are nonzero", reportTestCases);
+		auto d4 = AlgorithmProfiler::profileDotProduct(1001, "e2m1", 4);
+		nrOfFailedTests += check(d4.bytes_read == 2 * 501, "4-bit dot of 1001 reads 2 x 501 bytes, got " + std::to_string(d4.bytes_read), reportTestCases);
+		auto v4 = AlgorithmProfiler::profileGEMV(10, 10, "e2m1", 4);
+		nrOfFailedTests += check(v4.bytes_read == 50 + 5 && v4.bytes_written == 5, "4-bit GEMV bytes", reportTestCases);
+		nrOfFailedTests += check(packedBytes(3, 4) == 2 && packedBytes(8, 1) == 1 && packedBytes(2, 32) == 8, "packedBytes rounds up", reportTestCases);
+		return nrOfFailedTests;
+	}
+
+	// Autotuner: count = 1 inputs, untimed points, ulp error relative to |ref|, and an FP64 row
+	// measured against a wider reference
+	int VerifyAutotuner(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		{
+			auto a = Autotuner::generateTestInputs(2.0, 5.0, 1);
+			auto b = Autotuner::generateLogTestInputs(2.0, 5.0, 1);
+			nrOfFailedTests += check(a.size() == 1 && a[0] == 2.0 && b.size() == 1 && b[0] == 2.0, "count = 1 gives the start value", reportTestCases);
+		}
+		Autotuner tuner;
+		tuner.enableTiming(false);
+		tuner.setAccuracyRequirement(1e-6);
+		// 1/3 is inexact in double: the FP64 row has a real, tiny error against a dd reference
+		auto inputs = Autotuner::generateTestInputs(1.0, 1000.0, 50);
+		auto result = tuner.tuneUnaryFunction("third", [](auto x) { return x / decltype(x)(3); }, inputs);
+		for (const auto& pt : result.all_points) {
+			nrOfFailedTests += check(pt.execution_time_ns == 0.0, pt.precision_name + " untimed point has time 0", reportTestCases);
+			// a correctly rounded division is within half an ulp of the reference's magnitude for
+			// IEEE types; the old ulp error grew with |ref| up to 1000 x that
+			if (pt.precision_name == "FP32" || pt.precision_name == "FP16") {
+				nrOfFailedTests += check(pt.mean_ulp_error <= 1.0, pt.precision_name + " mean ulp error " + std::to_string(pt.mean_ulp_error), reportTestCases);
+			}
+			if (pt.precision_name == "FP64") {
+				nrOfFailedTests += check(pt.relative_error > 0.0 && pt.relative_error < 2.3e-16,
+					"FP64 error is measured against dd: " + std::to_string(pt.relative_error), reportTestCases);
+			}
+		}
+		return nrOfFailedTests;
+	}
+
+}} // namespace sw::universal
+
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 0
+#define REGRESSION_LEVEL_3 0
+#define REGRESSION_LEVEL_4 0
+#endif
+
+int main()
+try {
+	using namespace sw::universal;
+
+	std::string test_suite  = "analysis profilers";
+	std::string test_tag    = "profilers";
+	bool reportTestCases    = true;
+	int nrOfFailedTestCases = 0;
+
+	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+#if MANUAL_TESTING
+
+	ParetoExplorer explorer;
+	explorer.plotFrontier(std::cout);
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return EXIT_SUCCESS; // ignore failures
+#else
+
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyPgoRecommend(reportTestCases), test_tag, "PGOOptimizer recommend");
+	nrOfFailedTestCases += ReportTestResult(VerifyPareto(reportTestCases), test_tag, "ParetoExplorer");
+	nrOfFailedTestCases += ReportTestResult(VerifySubByteProfiles(reportTestCases), test_tag, "sub-byte profiles");
+	nrOfFailedTestCases += ReportTestResult(VerifyAutotuner(reportTestCases), test_tag, "Autotuner");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+#endif  // MANUAL_TESTING
+}
+catch (char const* msg) {
+	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;
+	return EXIT_FAILURE;
+}
+catch (const std::runtime_error& err) {
+	std::cerr << "Caught runtime exception: " << err.what() << std::endl;
+	return EXIT_FAILURE;
+}
+catch (...) {
+	std::cerr << "Caught unknown exception" << std::endl;
+	return EXIT_FAILURE;
+}
