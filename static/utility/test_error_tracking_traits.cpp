@@ -55,7 +55,9 @@ int verify_shadow_conversions() {
 	}
 	{
 		using C = cfloat<128, 15, std::uint32_t, true, false, false>;
-		C tiny; tiny = std::ldexp(1.0L, -1100);
+		// 2^-1100 built in cfloat: through long double it needs LONG_DOUBLE_SUPPORT (off on MSVC)
+		const C half_way(std::ldexp(1.0, -550));
+		const C tiny = half_way * half_way;
 		TrackedShadow<C> a(tiny), b(C(std::ldexp(1.0, 100)));
 		TrackedShadow<C> p = a * b;
 		if (!p.is_exact() || p.error() != 0.0) fails += fail("cfloat<128,15> 2^-1100 * 2^100 is exact in its shadow");
