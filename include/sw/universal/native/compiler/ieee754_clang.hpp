@@ -8,6 +8,7 @@
 #if defined(__clang__)
 /* Clang/LLVM. ---------------------------------------------- */
 
+#include <cfloat>   // LDBL_MANT_DIG
 #include <limits>
 
 namespace sw { namespace universal {
@@ -58,39 +59,39 @@ public:
 	static constexpr int      minSubnormalExp = -1074;
 };
 
-#if defined(UNIVERSAL_ARCH_X86_64)
-// x86 CLang long double = 80 bit extended precision
-// 
-// IEEE-754 parameter constexpressions for long double
+// long double: chosen by the format (LDBL_MANT_DIG), not the architecture. These used to be
+// specialized for x86-64 and ARM only, so clang on POWER and RISC-V got the all-zero primary
+// template (bias 0: cfloat<32,8>(1.5L) was inf), and the fallback static_assert passed, because a
+// string literal is true (#2203).
+#if LDBL_MANT_DIG == 53
+// long double == double (Apple Clang on macOS aarch64, clang-cl)
 template<>
 class ieee754_parameter<long double> {
 public:
-	static constexpr int      nbits    = 80;
-	static constexpr uint64_t smask    = 0x0000'0000'0000'8000ull; // mask for the top half
-	static constexpr int      ebits    = 15;
-	static constexpr int      bias     = 16383;
-	static constexpr uint64_t emask    = 0x0000'0000'0000'7FFFull; // mask for the top half
-	static constexpr uint64_t eallset  = 0x7FFF;
-	static constexpr int      fbits    = 63;
-	static constexpr uint64_t hmask    = 0x8000'0000'0000'0000ull; // mask for the bottom half
-	static constexpr uint64_t fmask    = 0x7FFF'FFFF'FFFF'FFFFull; // mask for the bottom half
-	static constexpr uint64_t hfmask   = 0xFFFF'FFFF'FFFF'FFFFull; // mask for the bottom half
-	static constexpr uint64_t fmsb     = 0x8000'0000'0000'0000ull;
-	static constexpr uint64_t qnanmask = 0x4000'0000'0000'0000ull; // the quiet bit, in the fraction field
-	static constexpr uint64_t snanmask = 0x2000'0000'0000'0000ull; // canonical signalling payload, quiet bit clear
-	static constexpr long double minNormal       = 3.3621031431120935062626778173218e-4932l; // == 2^-16382
-	static constexpr long double minSubnormal    = 3.6451995318824746025284059336194e-4951l; // == 2^-16445
-	static constexpr int         minNormalExp    = -16382;
-	static constexpr int         minSubnormalExp = -16445;
+	static constexpr int      nbits    = 64;
+	static constexpr uint64_t smask    = 0x8000'0000'0000'0000ull;
+	static constexpr int      ebits    = 11;
+	static constexpr int      bias     = 1023;
+	static constexpr uint64_t emask    = 0x7FF0'0000'0000'0000ull;
+	static constexpr uint64_t eallset  = 0x7FF;
+	static constexpr int      fbits    = 52;
+	static constexpr uint64_t hmask    = 0x0010'0000'0000'0000ull;
+	static constexpr uint64_t fmask    = 0x000F'FFFF'FFFF'FFFFull;
+	static constexpr uint64_t hfmask   = 0x001F'FFFF'FFFF'FFFFull;
+	static constexpr uint64_t fmsb     = 0x0008'0000'0000'0000ull;
+	static constexpr uint64_t qnanmask = 0x7FF8'0000'0000'0000ull;
+	static constexpr uint64_t snanmask = 0x7FF4'0000'0000'0000ull;
+	static constexpr double   minNormal       = 2.2250738585072013830902327173324e-308; // == 2^-1022
+	static constexpr double   minSubnormal    = 4.9406564584124654417656879286220e-324; // == 2^-1074
+	static constexpr int      minNormalExp    = -1022;
+	static constexpr int      minSubnormalExp = -1074;
 };
 
-#elif defined(UNIVERSAL_ARCH_ARM)
-
-#if __LDBL_MANT_DIG__ == 113
-// Clang targeting Linux/Android aarch64: long double is IEEE binary128, but extractFields() hands
-// out its fields in the x87 shape these parameters describe, computed from the value (#1515):
-// every caller carries the fraction in a uint64_t, and a 112-bit fraction field made them shift
-// a uint64_t by 64 or more bits.
+#elif (LDBL_MANT_DIG == 64) || (LDBL_MANT_DIG == 113) || (LDBL_MANT_DIG == 106)
+// x87 80-bit extended (x86), and the formats whose fields extractFields() hands out in x87's
+// shape, computed from the value (#1515): IEEE binary128 (aarch64 Linux, RISC-V) and IBM
+// double-double (POWER). Every caller carries the fraction in a uint64_t, and a 112-bit fraction
+// field made them shift a uint64_t by 64 or more bits. The same parameters as gcc's.
 template<>
 class ieee754_parameter<long double> {
 public:
@@ -114,34 +115,9 @@ public:
 	static constexpr int         minNormalExp    = std::numeric_limits<long double>::min_exponent - 1;
 	static constexpr int         minSubnormalExp = std::numeric_limits<long double>::min_exponent - std::numeric_limits<long double>::digits;
 };
-#else
-// Apple Clang on macOS aarch64: long double == double
-template<>
-class ieee754_parameter<long double> {
-public:
-	static constexpr int      nbits    = 64;
-	static constexpr uint64_t smask    = 0x8000'0000'0000'0000ull;
-	static constexpr int      ebits    = 11;
-	static constexpr int      bias     = 1023;
-	static constexpr uint64_t emask    = 0x7FF0'0000'0000'0000ull;
-	static constexpr uint64_t eallset  = 0x7FF;
-	static constexpr int      fbits    = 52;
-	static constexpr uint64_t hmask    = 0x0010'0000'0000'0000ull;
-	static constexpr uint64_t fmask    = 0x000F'FFFF'FFFF'FFFFull;
-	static constexpr uint64_t hfmask   = 0x001F'FFFF'FFFF'FFFFull;
-	static constexpr uint64_t fmsb     = 0x0008'0000'0000'0000ull;
-	static constexpr uint64_t qnanmask = 0x7FF8'0000'0000'0000ull;
-	static constexpr uint64_t snanmask = 0x7FF4'0000'0000'0000ull;
-	static constexpr double   minNormal       = 2.2250738585072013830902327173324e-308; // == 2^-1022
-	static constexpr double   minSubnormal    = 4.9406564584124654417656879286220e-324; // == 2^-1074
-	static constexpr int      minNormalExp    = -1022;
-	static constexpr int      minSubnormalExp = -1074;
-};
-#endif // __LDBL_MANT_DIG__
 
 #else
-static_assert("unsupported architecture for Clang");
-
+#error "ieee754_clang.hpp: unsupported long double format (LDBL_MANT_DIG)"
 #endif
 
 }} // namespace sw::universal
