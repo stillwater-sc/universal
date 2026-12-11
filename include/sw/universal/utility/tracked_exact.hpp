@@ -114,6 +114,13 @@ template<typename T>
 inline T tracked_two_prod(T a, T b, T& r) {
 	volatile T p = a * b;
 	if (std::isfinite(p)) {
+		if constexpr (std::is_same_v<T, long double>) {
+			// long double gets fma whatever the target: Dekker's split assumes one binary format,
+			// and IBM double-double (ppc64le) is a pair of doubles, where the split's products
+			// are not exact (225 of 2000 errors wrong, #2203)
+			r = std::fma(a, b, -static_cast<T>(p));
+			return p;
+		}
 #if defined(__FMA__) || defined(__AVX2__)
 		// Use FMA if available
 		r = std::fma(a, b, -p);
@@ -134,6 +141,10 @@ template<typename T>
 inline T tracked_two_sqr(T a, T& r) {
 	volatile T p = a * a;
 	if (std::isfinite(p)) {
+		if constexpr (std::is_same_v<T, long double>) {
+			r = std::fma(a, a, -static_cast<T>(p));   // as in tracked_two_prod
+			return p;
+		}
 #if defined(__FMA__) || defined(__AVX2__)
 		r = std::fma(a, a, -p);
 #else
