@@ -66,9 +66,12 @@ struct precision_profile {
 
 namespace detail {
 
-inline precision_point make_precision_point(double x, double ulp) {
-	const double r = x / ulp;
+// from the relative spacing r = |x| / ulp
+inline precision_point make_precision_point_relative(double x, double r) {
 	return { x, std::log2(x), std::log10(2.0 * r), std::log2(r) };
+}
+inline precision_point make_precision_point(double x, double ulp) {
+	return make_precision_point_relative(x, x / ulp);
 }
 
 template<typename T>
@@ -100,40 +103,47 @@ double precision_maxpos() {
 	else return clamp_to_double_range(double(T(SpecificValue::maxpos)));
 }
 
-// the spacing at x: to the next encoding up, or to the one below when there is none above
+// the relative spacing at x, r = |x| / ulp, where ulp is the gap to the next encoding up, or to
+// the one below when there is none above. The ratio is formed in T whenever the gap itself may
+// be below double's range: at 2^-1022 an x87 long double's gap is 2^-1085, and cfloat<128,15>'s
+// 2^-1134, and narrowing the gap to double first gave 0 and dropped the sample (#2203).
 template<typename T>
-bool precision_spacing(const T& x, double maxpos, double& ulp) {
+bool precision_relative_spacing(const T& x, double maxpos, double& r) {
 	const double dx = double(x);
 	if constexpr (std::is_integral_v<T>) {
-		ulp = 1.0;
+		r = dx;
 		return true;
 	}
 	else if constexpr (std::is_floating_point_v<T>) {
 		// the difference is taken in T, exact there: in double, a long double's neighbours round
-		// together and the spacing came out 0 (#2203)
+		// together and the spacing came out 0
 		const T up = std::nextafter(x, std::numeric_limits<T>::infinity());
-		if (std::isfinite(up)) { ulp = double(up - x); return ulp > 0.0; }
-		ulp = double(x - std::nextafter(x, T(0)));
-		return ulp > 0.0;
+		const T gap = std::isfinite(up) ? T(up - x) : T(x - std::nextafter(x, T(0)));
+		if (!(gap > T(0))) return false;
+		r = double(x / gap);
+		return r > 0.0 && std::isfinite(r);
 	}
 	else {
 		T up = x;
 		++up;
 		const double du = double(up);
-		if (du == dx && !(up == x)) {                 // neighbours that a double cannot tell apart: subtract in T
+		if (du == dx && !(up == x)) {                 // neighbours that a double cannot tell apart: work in T
 			T d = up;
 			d -= x;
-			ulp = double(d);
-			return ulp > 0.0;
+			if (!(d > T(0))) return false;
+			T q = x;
+			q /= d;
+			r = double(q);
+			return r > 0.0 && std::isfinite(r);
 		}
 		if (du > dx && du <= maxpos) {
-			ulp = du - dx;
-			return ulp > 0.0;
+			r = dx / (du - dx);
+			return r > 0.0;
 		}
 		T down = x;
 		--down;
 		const double dd = double(down);
-		if (dd < dx && dd > 0.0) { ulp = dx - dd; return ulp > 0.0; }
+		if (dd < dx && dd > 0.0) { r = dx / (dx - dd); return r > 0.0; }
 		return false;
 	}
 }
@@ -194,9 +204,9 @@ precision_profile precision_profile_of(const std::string& label = "", unsigned s
 		else if constexpr (std::is_floating_point_v<T>) x = static_cast<T>(t);
 		else x = t;
 		const double dx = double(x);
-		double ulp = 0.0;
-		if (!(dx > 0.0) || !std::isfinite(dx) || !detail::precision_spacing(x, p.maxpos, ulp)) continue;
-		p.points.push_back(detail::make_precision_point(dx, ulp));
+		double r = 0.0;
+		if (!(dx > 0.0) || !std::isfinite(dx) || !detail::precision_relative_spacing(x, p.maxpos, r)) continue;
+		p.points.push_back(detail::make_precision_point_relative(dx, r));
 	}
 	std::sort(p.points.begin(), p.points.end(), [](const precision_point& a, const precision_point& b) { return a.magnitude < b.magnitude; });
 	p.points.erase(std::unique(p.points.begin(), p.points.end(), [](const precision_point& a, const precision_point& b) { return a.magnitude == b.magnitude; }), p.points.end());

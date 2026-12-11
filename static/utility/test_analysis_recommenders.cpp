@@ -46,7 +46,7 @@ namespace sw { namespace universal {
 			ra.observe(1e-37); ra.observe(1e38);
 			auto rec = ra.recommendPrecision();
 			nrOfFailedTests += check(rec.min_exponent_bits == 8, "[1e-37,1e38] needs 8 exponent bits, got " + std::to_string(rec.min_exponent_bits), reportTestCases);
-			nrOfFailedTests += check(rec.type_suggestion.find("cfloat<16,8>") != std::string::npos, "[1e-37,1e38] -> bfloat16, got " + rec.type_suggestion, reportTestCases);
+			nrOfFailedTests += check(rec.type_suggestion.find("cfloat<16,8,") != std::string::npos, "[1e-37,1e38] -> bfloat16, got " + rec.type_suggestion, reportTestCases);
 		}
 		{
 			// a subnormal double: 12 exponent bits for normal coverage, but double holds it as a
@@ -63,6 +63,23 @@ namespace sw { namespace universal {
 			ra.observe(1.0); ra.observe(3.0);
 			auto rec = ra.recommendPrecision();
 			nrOfFailedTests += check(rec.type_suggestion.find("float") == 0, "[1,3] -> float, got " + rec.type_suggestion, reportTestCases);
+			nrOfFailedTests += check(!rec.needs_subnormals, "[1,3] needs no subnormals", reportTestCases);
+		}
+		{
+			// [2^-24, 2^-9]: normal doubles, but 2^-24 is a half subnormal. The suggestion must name
+			// a cfloat with subnormals (cfloat<16,5> has none and flushes 2^-24 to zero), and say
+			// that subnormals are needed
+			range_analyzer<double> ra;
+			ra.observe(std::ldexp(1.0, -24)); ra.observe(std::ldexp(1.0, -9));
+			auto rec = ra.recommendPrecision();
+			nrOfFailedTests += check(rec.type_suggestion.find("cfloat<16,5,uint16_t,true>") != std::string::npos, "[2^-24,2^-9] -> half with subnormals, got " + rec.type_suggestion, reportTestCases);
+			nrOfFailedTests += check(rec.needs_subnormals, "[2^-24,2^-9] needs half's subnormals", reportTestCases);
+		}
+		{
+			// a double subnormal recommended as double still needs double's subnormals
+			range_analyzer<double> ra;
+			ra.observe(std::numeric_limits<double>::denorm_min()); ra.observe(1e300);
+			nrOfFailedTests += check(ra.recommendPrecision().needs_subnormals, "[denorm_min,1e300] needs subnormals", reportTestCases);
 		}
 		return nrOfFailedTests;
 	}
@@ -129,6 +146,11 @@ namespace sw { namespace universal {
 			nrOfFailedTests += check(cfg.compute_type == "sw::universal::posit<8,0>", "0.05 budget compute is the cheapest type, got " + cfg.compute_type, reportTestCases);
 			nrOfFailedTests += check(!cfg.meets_energy_budget, "0.05 budget is reported as unmet", reportTestCases);
 			nrOfFailedTests += check(cfg.input_type != "float", "0.05 budget input is not float, got " + cfg.input_type, reportTestCases);
+		}
+		{
+			// a default-constructed config is float, whose 1.2e-7 misses its own 1e-7 requirement
+			MixedPrecisionConfig def;
+			nrOfFailedTests += check(!def.meets_accuracy, "a default MixedPrecisionConfig does not claim to meet 1e-7 with float", reportTestCases);
 		}
 		{
 			// the default request is met
