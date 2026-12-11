@@ -127,10 +127,15 @@ bool precision_relative_spacing(const T& x, double maxpos, double& r) {
 		T up = x;
 		++up;
 		const double du = double(up);
-		if (du == dx && !(up == x)) {                 // neighbours that a double cannot tell apart: work in T
+		if (du == dx && !(up == x)) {                 // neighbours that a double cannot tell apart
 			T d = up;
 			d -= x;
 			if (!(d > T(0))) return false;
+			// the ratio in double when the gap is a double: in T it can leave T's range
+			// (fixpnt<64,63> at 0.5 wraps 2^62 to 0, cfloat<64,5> overflows 2^58). Only a gap below
+			// double's range (cfloat<128,15> near 2^-1022) needs the ratio formed in T
+			const double dd = double(d);
+			if (dd > 0.0) { r = dx / dd; return r > 0.0 && std::isfinite(r); }
 			T q = x;
 			q /= d;
 			r = double(q);

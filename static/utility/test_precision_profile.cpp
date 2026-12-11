@@ -184,6 +184,19 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeFloat(reportTestCases), "float", "native == cfloat<32,8>");
 	nrOfFailedTestCases += ReportTestResult(VerifyWiderThanDouble<long double>("long double", std::numeric_limits<long double>::digits, reportTestCases), "long double", "range wider than double");
 	nrOfFailedTestCases += ReportTestResult(VerifyWiderThanDouble<cfloat<128, 15, std::uint32_t, true, false, false>>("cfloat<128,15>", 113, reportTestCases), "cfloat<128,15>", "range wider than double");
+	{
+		// a relative spacing outside the type's own range: fixpnt<64,63> at 0.5 (2^62 wraps to 0 in
+		// the type) and cfloat<64,5> at 1 (2^58 overflows it). Both samples must be kept.
+		int fails = 0;
+		const auto f = precision_profile_of<fixpnt<64, 63, Modulo, std::uint64_t>>("fixpnt<64,63>");
+		const auto c = precision_profile_of<cfloat<64, 5, std::uint64_t, true, false, false>>("cfloat<64,5>");
+		bool sawHalf = false, sawOne = false;
+		for (const precision_point& q : f.points) if (q.magnitude == 0.5) { sawHalf = true; if (q.fraction_bits != 62.0) ++fails; }
+		for (const precision_point& q : c.points) if (q.magnitude == 1.0) { sawOne = true; if (q.fraction_bits != 58.0) ++fails; }
+		if (!sawHalf || !sawOne) ++fails;
+		if (fails && reportTestCases) std::cerr << "FAIL ratio outside the type's range: fixpnt<64,63> at 0.5 " << (sawHalf ? "kept" : "dropped") << ", cfloat<64,5> at 1 " << (sawOne ? "kept" : "dropped") << '\n';
+		nrOfFailedTestCases += ReportTestResult(fails, "fixpnt<64,63>, cfloat<64,5>", "relative spacing outside T's range");
+	}
 	nrOfFailedTestCases += ReportTestResult(VerifyBpositFloor<bposit<16, 6, 5, std::uint16_t>>("bposit<16,6,5>", 4, reportTestCases), "bposit<16,6,5>", "F_min = 4 floor");
 	nrOfFailedTestCases += ReportTestResult(VerifyBpositFloor<bposit<32, 6, 5, std::uint32_t>>("bposit<32,6,5>", 20, reportTestCases), "bposit<32,6,5>", "F_min = 20 floor");
 

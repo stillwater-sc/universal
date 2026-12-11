@@ -119,9 +119,12 @@ public:
         }
 
         // Input: can often be lower precision
+        // When the budget's choice misses the input guard (100x the accuracy), take the cheapest
+        // type that meets the guard. Copying the compute type passed the guard's own rejection on:
+        // a 0.05 budget made both posit<8,0>, whose 0.125 the guard had just refused.
         auto input_cfg = byEnergy(energy_budget_ * 0.7);
         if (input_cfg.relative_accuracy > accuracy_ * 100) {
-            config.input_type = config.compute_type;
+            config.input_type = mapToUniversalType(byAccuracy(accuracy_ * 100).name);
         } else {
             config.input_type = mapToUniversalType(input_cfg.name);
         }
