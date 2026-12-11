@@ -30,6 +30,71 @@ constexpr bool shadow_is_wider() {
 	return std::numeric_limits<shadow_type_t<T>>::digits > std::numeric_limits<T>::digits;
 }
 
+// the shadow reaches at least T's largest binade. (The small end is checked at run time below:
+// a multi-double's numeric_limits::min_exponent is its full-precision floor, 2^(-1022 + 53),
+// though it still holds every double down to 2^-1074.)
+template<typename T>
+constexpr bool shadow_covers_range() {
+	return std::numeric_limits<shadow_type_t<T>>::max_exponent >= std::numeric_limits<T>::max_exponent;
+}
+
+int fail(const char* what) { std::cout << "FAIL: " << what << '\n'; return 1; }
+
+// CodeRabbit on #2216: range, construction from T, and error in shadow precision
+int verify_shadow_conversions() {
+	int fails = 0;
+	// 1. a shadow with T's exponent range: on x87, 2^-1100 * 2^100 is exact, and dd turned
+	//    2^-1100 into 0
+	{
+		using L = long double;
+		TrackedShadow<L> a(std::ldexp(L(1), -1100)), b(std::ldexp(L(1), 100));
+		TrackedShadow<L> p = a * b;
+		if (std::numeric_limits<L>::max_exponent > 1024) {
+			if (!p.is_exact() || p.error() != 0.0) fails += fail("long double 2^-1100 * 2^100 is exact in its shadow");
+		}
+	}
+	{
+		using C = cfloat<128, 15, std::uint32_t, true, false, false>;
+		C tiny; tiny = std::ldexp(1.0L, -1100);
+		TrackedShadow<C> a(tiny), b(C(std::ldexp(1.0, 100)));
+		TrackedShadow<C> p = a * b;
+		if (!p.is_exact() || p.error() != 0.0) fails += fail("cfloat<128,15> 2^-1100 * 2^100 is exact in its shadow");
+	}
+	// 2. construction and assignment from T itself, for every shadow kind
+	{
+		using C = cfloat<32, 8, std::uint32_t, true, false, false>;
+		TrackedShadow<C> x(C(1.5)); x = C(2.5);
+		if (!x.is_exact() || double(x.value()) != 2.5) fails += fail("TrackedShadow<cfloat<32,8>> from cfloat");
+	}
+	{
+		using C = cfloat<64, 11, std::uint32_t, true, false, false>;   // dd shadow
+		C third = C(1.0) / C(3.0);
+		TrackedShadow<C> x(third);
+		if (!x.is_exact()) fails += fail("TrackedShadow<cfloat<64,11>> from cfloat keeps every bit");
+	}
+	{
+		using P = posit<64, 3>;   // dd shadow
+		P third = P(1.0) / P(3.0);
+		TrackedShadow<P> x(third); x = third;
+		if (!x.is_exact()) fails += fail("TrackedShadow<posit<64,3>> from posit keeps every bit");
+	}
+	{
+		using C = cfloat<128, 15, std::uint32_t, true, false, false>;   // cfloat shadow
+		C third = C(1.0) / C(3.0);
+		TrackedShadow<C> x(third);
+		if (!x.is_exact()) fails += fail("TrackedShadow<cfloat<128,15>> from cfloat keeps every bit");
+	}
+	// 3. the error is taken in shadow precision: areal<64,8> truncates 1 + 2^-55 to 1, the dd
+	//    shadow keeps it, and both rounded to 1.0 in double
+	{
+		using A = areal<64, 8>;
+		TrackedShadow<A> a(1.0), b(std::ldexp(1.0, -55));
+		auto c = a + b;
+		if (c.is_exact() || !(c.error() > 0.0)) fails += fail("areal<64,8> 1 + 2^-55 is inexact in its shadow");
+	}
+	return fails;
+}
+
 template<typename T>
 void test_traits(const char* name) {
 	using traits = error_tracking_traits<T>;
@@ -106,6 +171,14 @@ int main() {
 	static_assert(shadow_is_wider<qd>(), "qd");
 	static_assert(std::is_same_v<shadow_type_t<double>, dd>, "double shadows in dd, not long double");
 	static_assert(std::is_same_v<shadow_type_t<dd>, qd>, "dd shadows in qd");
+	// and the shadow reaches T's exponent range (CodeRabbit, #2216)
+	static_assert(shadow_covers_range<float>(), "float");
+	static_assert(shadow_covers_range<double>(), "double");
+	static_assert(shadow_covers_range<long double>(), "long double");
+	static_assert(shadow_covers_range<cfloat<64, 11>>(), "cfloat<64,11>");
+	static_assert(shadow_covers_range<cfloat<80, 15>>(), "cfloat<80,15>");
+	static_assert(shadow_covers_range<cfloat<128, 15>>(), "cfloat<128,15>");
+	if (verify_shadow_conversions() != 0) return 1;
 
 	// the case the sweep reported: (1 + 2^-80) - 1 in cfloat<128,15> is exact, and the shadow
 	// is now wide enough to say so. With a long double shadow, 1 + 2^-80 rounded to 1 there.

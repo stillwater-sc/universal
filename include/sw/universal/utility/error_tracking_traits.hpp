@@ -93,7 +93,8 @@ namespace detail {
 	/// 19, ereal's safe limit, 1007 bits). The shadows used to be double or long double, which is
 	/// narrower than the type it shadows for cfloat and posit past 32 bits -- long double has 64
 	/// bits on x86 and 53 on MSVC and Apple arm64 -- and the unknown-type default gave dd and qd a
-	/// long double shadow (#2203).
+	/// long double shadow (#2203). These shadows have double's exponent range: posit past
+	/// posit<64,3>, lns and areal with a range wider than double's are shadowed within it.
 	template<int digits>
 	struct shadow_for_digits {
 		static constexpr unsigned limbs = (digits / 53 + 2 < 19) ? static_cast<unsigned>(digits / 53 + 2) : 19u;
@@ -104,6 +105,28 @@ namespace detail {
 
 	template<int digits>
 	using shadow_for_digits_t = typename shadow_for_digits<digits>::type;
+
+	/// A shadow for a type whose exponent range is wider than double's (long double on x86 and
+	/// aarch64, cfloat with es > 11): dd, qd and ereal have double's exponent range, so 2^-1100
+	/// became 0 in them (CodeRabbit, #2216). A cfloat with one more exponent bit than the type,
+	/// so products of in-range values stay in range, and more than twice its digits. Only types
+	/// that convert to cfloat exactly (cfloat, long double) are given one.
+	template<int digits, int typeExponentBits>
+	struct wide_shadow {
+		static constexpr unsigned es = static_cast<unsigned>(typeExponentBits) + 1u;
+		static constexpr unsigned fbits = 2u * static_cast<unsigned>(digits) + 1u;
+		static constexpr unsigned nbits = ((1u + es + fbits + 31u) / 32u) * 32u;
+		using type = cfloat<nbits, es, std::uint32_t, true, false, false>;
+	};
+
+	template<int digits, int typeExponentBits>
+	using wide_shadow_t = typename wide_shadow<digits, typeExponentBits>::type;
+
+	/// Does a binary format with this many exponent and fraction bits fit double's range, its
+	/// subnormals included? Then a multi-double shadow holds every value it can take.
+	constexpr bool fits_double_range(int exponentBits, int fractionBits) noexcept {
+		return exponentBits < 11 || (exponentBits == 11 && fractionBits <= 52);
+	}
 
 	/// numeric_limits<T>::digits where T specializes it, else double's
 	template<typename T>
@@ -201,7 +224,11 @@ struct error_tracking_traits<long double> {
 	static constexpr bool tracks_uncertainty = false;
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Exact;
-	using shadow_type = detail::shadow_for_digits_t<LDBL_MANT_DIG>;  // dd past x87's 64 bits, qd past binary128's 113
+	// long double the size of double (MSVC, Apple arm64) or IBM double-double: double's range, a
+	// multi-double shadow; x87 and binary128: a wider range, a cfloat shadow with es 16
+	using shadow_type = std::conditional_t<(LDBL_MAX_EXP <= 1024 && LDBL_MIN_EXP - LDBL_MANT_DIG >= -1074),
+	                                       detail::shadow_for_digits_t<LDBL_MANT_DIG>,
+	                                       detail::wide_shadow_t<LDBL_MANT_DIG, 15>>;
 	static constexpr unsigned nbits = sizeof(long double) * 8;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -222,8 +249,12 @@ struct error_tracking_traits<cfloat<_nbits, es, bt, hasSubnormals, hasMaxExpValu
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	// a shadow more precise than the nbits - es significand bits
-	using shadow_type = detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es)>;
+	// a shadow more precise than the nbits - es significand bits, with the exponent range too:
+	// a multi-double within double's range, a wider cfloat past it
+	using shadow_type = std::conditional_t<
+		detail::fits_double_range(static_cast<int>(es), static_cast<int>(_nbits) - static_cast<int>(es) - 1),
+		detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es)>,
+		detail::wide_shadow_t<static_cast<int>(_nbits) - static_cast<int>(es), static_cast<int>(es)>>;
 	static constexpr unsigned nbits = _nbits;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
