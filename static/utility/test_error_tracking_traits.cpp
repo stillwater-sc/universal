@@ -116,6 +116,29 @@ int verify_shadow_conversions() {
 		if (!p.is_exact() || p.error() != 0.0) fails += fail("cfloat<640,10> 2^-1100 * 2^100 is exact in its shadow");
 	}
 	{
+		// cfloat's widest exponent, es = 20: the shadow stays at es = 20 (es = 21 does not exist)
+		using C = cfloat<64, 20, std::uint32_t, true, false, false>;
+		static_assert(error_tracking_traits<C>::shadow_type::es == 20, "es = 20 shadow");
+		TrackedShadow<C> a(C(1.5)), b(C(2.0));
+		TrackedShadow<C> p = a * b;
+		if (!p.is_exact() || double(p.value()) != 3.0) fails += fail("TrackedShadow<cfloat<64,20>> 1.5 * 2 is exact");
+	}
+	{
+		// max-exponent values: cfloat<64,11> with hasMaxExpValues reaches 2^1024, so its shadow
+		// cannot be dd
+		using C = cfloat<64, 11, std::uint32_t, true, true, false>;
+		static_assert(!std::is_same_v<error_tracking_traits<C>::shadow_type, dd>, "maxExpValues widens the shadow");
+		C top; top.setbits(0x7FF0000000000000ull);   // 2^1024, finite
+		TrackedShadow<C> t(top);
+		if (!t.is_exact() || !(t.shadow() == detail::to_shadow<error_tracking_traits<C>::shadow_type>(top)) || t.shadow() != t.shadow())
+			fails += fail("TrackedShadow<cfloat<64,11,maxExp>> keeps 2^1024");
+	}
+	{
+		// an integer's ulp is 1, not 0/0
+		TrackedShadow<int> i(1);
+		if (!(i.ulps_error() == 0.0)) fails += fail("TrackedShadow<int>(1) has 0 ulps");
+	}
+	{
 		// a native shadow still constructs at compile time
 		constexpr TrackedShadow<float> c(1.5f);
 		static_assert(c.value() == 1.5f && c.shadow() == 1.5, "constexpr TrackedShadow<float>");
