@@ -650,6 +650,154 @@ void InfinityAdditions() {
 	std::cout << std::setw(COLWITH) << fb << " + " << std::setw(COLWITH) << fb << " = " << std::setw(COLWITH) << (fb + fb) << " : " << sw::universal::to_binary(fb + fb) << '\n';
 }
 
+namespace sw { namespace universal {
+
+	// remove the ANSI color codes and nibble markers from a rendering
+	inline std::string strip_rendering(const std::string& in) {
+		std::string out;
+		for (size_t i = 0; i < in.size(); ++i) {
+			if (in[i] == '\033') { while (i < in.size() && in[i] != 'm') ++i; continue; }
+			if (in[i] == '\'') continue;
+			out.push_back(in[i]);
+		}
+		return out;
+	}
+
+	template<typename Real>
+	int CheckString(bool reportTestCases, const char* what, Real v, const std::string& got, const std::string& expected) {
+		if (got == expected) return 0;
+		if (reportTestCases) std::cerr << "FAIL: " << what << '(' << v << ") = " << got << "\n      expected " << expected << '\n';
+		return 1;
+	}
+
+	// to_base2_scientific, to_triple and color_print for one type at 1.5, 1.75, 0, denorm_min and
+	// inf, against strings built from numeric_limits, so they hold for every long double format
+	// (#2203): x87 printed 1.5L as +1.0100..., to_triple(inf) carried no exp=1 marker for double,
+	// zero printed as +1.000...e-1023, and x87 color_print dropped fraction bit 62.
+	template<typename Real>
+	int VerifyRenderings(bool reportTestCases) {
+		using std::to_string;
+		constexpr int fbits = std::numeric_limits<Real>::digits - 1;
+		constexpr int emin  = std::numeric_limits<Real>::min_exponent - 1;
+		auto zeros = [](int n) { return std::string(static_cast<size_t>(n), '0'); };
+		auto signedInt = [](int v) { return (v >= 0 ? std::string("+") : std::string("")) + to_string(v); };
+		int nrOfFailedTests = 0;
+		const Real inf = std::numeric_limits<Real>::infinity();
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", Real(1.5), to_base2_scientific(Real(1.5)), "+1.1" + zeros(fbits - 1) + "e+0");
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", Real(-1.75), to_base2_scientific(Real(-1.75)), "-1.11" + zeros(fbits - 2) + "e+0");
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", Real(0), to_base2_scientific(Real(0)), "+0." + zeros(fbits) + "e+0");
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", inf, to_base2_scientific(inf), "+inf");
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", -inf, to_base2_scientific(-inf), "-inf");
+		nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", Real(6), to_base2_scientific(Real(6)), "+1.1" + zeros(fbits - 1) + "e+2");
+		if constexpr (std::numeric_limits<Real>::digits != 106) {
+			// IBM double-double's denorm_min (2^-1074) lies 105 bits below its min() (2^-969):
+			// its denormal form cannot be written with digits - 1 fraction bits
+			const Real dmin = std::numeric_limits<Real>::denorm_min();
+			nrOfFailedTests += CheckString(reportTestCases, "to_base2_scientific", dmin, to_base2_scientific(dmin), "+0." + zeros(fbits - 1) + "1e" + signedInt(emin));
+		}
+		nrOfFailedTests += CheckString(reportTestCases, "to_triple", Real(1.5), to_triple(Real(1.5)), "(+,0,1" + zeros(fbits - 1) + ")");
+		nrOfFailedTests += CheckString(reportTestCases, "to_triple", Real(1.75), to_triple(Real(1.75)), "(+,0,11" + zeros(fbits - 2) + ")");
+		nrOfFailedTests += CheckString(reportTestCases, "to_triple", Real(0), to_triple(Real(0)), "(+,exp=0," + to_string(emin - 1) + "," + zeros(fbits) + ")");
+		nrOfFailedTests += CheckString(reportTestCases, "to_triple", inf, to_triple(inf), "(+,exp=1, " + to_string(std::numeric_limits<Real>::max_exponent) + "," + zeros(fbits) + ")");
+		// color_print shows the same bits as to_binary, in color and with nibble markers
+		for (Real v : { Real(1.5), Real(1.75), Real(0), std::numeric_limits<Real>::denorm_min(), inf }) {
+			nrOfFailedTests += CheckString(reportTestCases, "color_print", v, strip_rendering(color_print(v)), strip_rendering(to_binary(v)));
+		}
+		return nrOfFailedTests;
+	}
+
+	// scale() at zero, denorm_min, inf and NaN: one convention for every type (user, #2203). Zero
+	// is one below denorm_min's scale, inf and NaN are max_exponent; a long double gave -1.
+	template<typename Real>
+	int VerifyScaleConvention(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		auto check = [&](const char* what, Real v, int expected) {
+			int got = scale(v);
+			if (got != expected) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: scale(" << what << ") = " << got << " expected " << expected << '\n';
+			}
+		};
+		constexpr int dminScale = std::numeric_limits<Real>::min_exponent - std::numeric_limits<Real>::digits;
+		check("0", Real(0), dminScale - 1);
+		check("-0", -Real(0), dminScale - 1);
+		check("denorm_min", std::numeric_limits<Real>::denorm_min(), dminScale);
+		check("min", std::numeric_limits<Real>::min(), std::numeric_limits<Real>::min_exponent - 1);
+		check("max", std::numeric_limits<Real>::max(), std::numeric_limits<Real>::max_exponent - 1);
+		check("inf", std::numeric_limits<Real>::infinity(), std::numeric_limits<Real>::max_exponent);
+		check("-inf", -std::numeric_limits<Real>::infinity(), std::numeric_limits<Real>::max_exponent);
+		check("nan", std::numeric_limits<Real>::quiet_NaN(), std::numeric_limits<Real>::max_exponent);
+		return nrOfFailedTests;
+	}
+
+#if LONG_DOUBLE_SUPPORT
+	// setFields(extractFields(v)) == v on every long double format, for values whose significand
+	// fits the 64 bits of the x87-shaped fields (#2203): IBM double-double gave 0 for 1.0L, 2 for
+	// 1.5L and 2.3e77 for -3.25L, because setFields wrote x87-shaped fields into its bit layout.
+	inline int VerifyLongDoubleSetFields(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		for (long double v : { 1.0l, 1.5l, -3.25l, 100.0l, std::ldexp(1.0l, -100), -std::ldexp(3.0l, 200), 0.0l, -0.0l,
+		                       std::numeric_limits<long double>::infinity(), -std::numeric_limits<long double>::infinity() }) {
+			bool s{ false };
+			std::uint64_t e{ 0 }, f{ 0 }, upper{ 0 };
+			extractFields(v, s, e, f, upper);
+			long double r{ 0.0l };
+			setFields(r, s, e, f);
+			if (!(r == v && std::signbit(r) == std::signbit(v))) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: setFields(extractFields(" << v << ")) = " << r << '\n';
+			}
+		}
+		long double r{ 0.0l };
+		bool s{ false };
+		std::uint64_t e{ 0 }, f{ 0 }, upper{ 0 };
+		extractFields(std::numeric_limits<long double>::quiet_NaN(), s, e, f, upper);
+		setFields(r, s, e, f);
+		if (!(r != r)) {
+			++nrOfFailedTests;
+			if (reportTestCases) std::cerr << "FAIL: setFields(extractFields(NaN)) = " << r << '\n';
+		}
+		return nrOfFailedTests;
+	}
+
+	// clang on POWER and RISC-V had no ieee754_parameter<long double>: the all-zero primary
+	// template took its place (#2203). This catches a missing specialization on any host.
+	static_assert(ieee754_parameter<long double>::bias != 0, "ieee754_parameter<long double> is the unspecialized primary template");
+	static_assert(ieee754_parameter<long double>::fbits != 0, "ieee754_parameter<long double> is the unspecialized primary template");
+#endif
+
+	// is_subnormal: +0 and -0 are not subnormal (#2203); integer_range does not negate INT_MIN
+	inline int VerifyAttributes(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+#if BIT_CAST_IS_CONSTEXPR
+		auto check = [&](const char* what, bool got, bool expected) {
+			if (got != expected) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: " << what << " = " << got << " expected " << expected << '\n';
+			}
+		};
+		check("is_subnormal(0.0)", is_subnormal(0.0), false);
+		check("is_subnormal(-0.0)", is_subnormal(-0.0), false);
+		check("is_subnormal(0.0f)", is_subnormal(0.0f), false);
+		check("is_subnormal(denorm_min)", is_subnormal(std::numeric_limits<double>::denorm_min()), true);
+		check("is_subnormal(float denorm_min)", is_subnormal(std::numeric_limits<float>::denorm_min()), true);
+		check("is_subnormal(min)", is_subnormal(std::numeric_limits<double>::min()), false);
+#endif
+		const std::string r = integer_range<int>();
+		if (r.find("[ -2147483648 ... -1 0 1 ... 2147483647 ]") == std::string::npos) {
+			++nrOfFailedTests;
+			if (reportTestCases) std::cerr << "FAIL: integer_range<int>() = " << r << '\n';
+		}
+		const std::string u = integer_range<unsigned char>();
+		if (u.find("[ 0 1 ... 255 ]") == std::string::npos) {
+			++nrOfFailedTests;
+			if (reportTestCases) std::cerr << "FAIL: integer_range<unsigned char>() = " << u << '\n';
+		}
+		return nrOfFailedTests;
+	}
+
+}} // namespace sw::universal
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
@@ -765,6 +913,20 @@ try {
 	std::cout << "\nField round-trip tests\n";
 	nrOfFailedTestCases += ReportTestResult(VerifyFieldRoundTrip<float>(reportTestCases), "float", "field round-trip");
 	nrOfFailedTestCases += ReportTestResult(VerifyFieldRoundTrip<double>(reportTestCases), "double", "field round-trip");
+
+	std::cout << "\nRenderings, scale() and attributes (#2203)\n";
+	nrOfFailedTestCases += ReportTestResult(VerifyRenderings<float>(reportTestCases), "float", "renderings");
+	nrOfFailedTestCases += ReportTestResult(VerifyRenderings<double>(reportTestCases), "double", "renderings");
+	nrOfFailedTestCases += ReportTestResult(VerifyScaleConvention<float>(reportTestCases), "float", "scale convention");
+	nrOfFailedTestCases += ReportTestResult(VerifyScaleConvention<double>(reportTestCases), "double", "scale convention");
+	nrOfFailedTestCases += ReportTestResult(VerifyAttributes(reportTestCases), "native", "attributes");
+#if LONG_DOUBLE_SUPPORT
+	nrOfFailedTestCases += ReportTestResult(VerifyRenderings<long double>(reportTestCases), "long double", "renderings");
+	nrOfFailedTestCases += ReportTestResult(VerifyScaleConvention<long double>(reportTestCases), "long double", "scale convention");
+	nrOfFailedTestCases += ReportTestResult(VerifyLongDoubleSetFields(reportTestCases), "long double", "setFields round-trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyCheckNaN<long double>(reportTestCases), "long double", "checkNaN");
+	nrOfFailedTestCases += ReportTestResult(VerifyCheckInf<long double>(reportTestCases), "long double", "checkInf");
+#endif
 
 #if LONG_DOUBLE_SUPPORT && !defined(LONG_DOUBLE_DOWNCAST)
 	// runs on every long double format, x87 and binary128 alike (#1399)

@@ -17,20 +17,6 @@
 
 namespace sw { namespace universal {
 
-// specialization for IEEE long double precision floats
-inline std::string to_base2_scientific(long double number) {
-	std::stringstream s;
-	long_double_decoder decoder;
-	decoder.ld = number;
-	s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
-	uint64_t mask = (uint64_t(1) << 63);
-	for (int i = 63; i >= 0; --i) {
-		s << ((decoder.parts.fraction & mask) ? '1' : '0');
-		mask >>= 1;
-	}
-	s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 16383);
-	return s.str();
-}
 
 inline std::string to_hex(long double number, bool nibbleMarker = false, bool hexPrefix = true) {
 	char hexChar[16] = {
@@ -127,58 +113,6 @@ inline std::string to_binary(long double number, bool bNibbleMarker = false) {
 	return s.str();
 }
 
-// return in triple form (+, scale, fraction)
-inline std::string to_triple(long double number) {
-	std::stringstream s;
-	long_double_decoder decoder;
-	decoder.ld = number;
-
-	// print sign bit
-	s << '(' << (decoder.parts.sign ? '-' : '+') << ',';
-
-	// exponent 
-	// the exponent value used in the arithmetic is the exponent shifted by a bias 
-	// for the extended-precision long double case, an exponent value of 16383 represents the actual zero 
-	// (i.e. for 2^(e - 16383) to be one, e must be 16383). 
-	// Exponents range from -16382 to +16383 because exponents of -16383 (all 0s) and +16384 (all 1s) are reserved for special numbers.
-	if (decoder.parts.exponent == 0) {
-		s << "exp=0,";
-	}
-	else if (decoder.parts.exponent == 0xFF) {
-		s << "exp=1, ";
-	}
-	int scale = int(decoder.parts.exponent) - 16383;
-	s << scale << ',';
-
-	// print fraction bits
-#if defined(UNIVERSAL_ARCH_POWER) || (LDBL_MANT_DIG == 113)   // binary128, whatever the architecture (#1399)
-	// POWER: 112 fraction bits (48 upper + 64 lower), implicit leading 1
-	{
-		uint64_t mask = (uint64_t(1) << 47);
-		for (int i = 47; i >= 0; --i) {
-			s << ((decoder.parts.upper & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-	}
-	{
-		uint64_t mask = (uint64_t(1) << 63);
-		for (int i = 63; i >= 0; --i) {
-			s << ((decoder.parts.fraction & mask) ? '1' : '0');
-			mask >>= 1;
-		}
-	}
-#else
-	s << (decoder.parts.bit63 ? '1' : '0');
-	uint64_t mask = (uint64_t(1) << 61);
-	for (int i = 61; i >= 0; --i) {
-		s << ((decoder.parts.fraction & mask) ? '1' : '0');
-		mask >>= 1;
-	}
-#endif
-
-	s << ')';
-	return s.str();
-}
 
 // generate a color coded binary string for a native double precision IEEE floating point
 inline std::string color_print(long double number) {
@@ -202,8 +136,8 @@ inline std::string color_print(long double number) {
 
 	// print exponent bits
 	{
-		uint64_t mask = 0x8000;
-		for (int i = 15; i >= 0; --i) {
+		uint64_t mask = 0x4000;   // the exponent field is 15 bits
+		for (int i = 14; i >= 0; --i) {
 			s << cyan << ((decoder.parts.exponent & mask) ? '1' : '0');
 			if (i > 0 && i % 4 == 0) s << cyan << '\'';
 			mask >>= 1;
@@ -232,9 +166,10 @@ inline std::string color_print(long double number) {
 		}
 	}
 #else
+	// the explicit integer bit, then the 63 fraction bits 62..0 (bit 62 was dropped, #2203)
 	s << magenta << (decoder.parts.bit63 ? '1' : '0');
-	uint64_t mask = (uint64_t(1) << 61);
-	for (int i = 61; i >= 0; --i) {
+	uint64_t mask = (uint64_t(1) << 62);
+	for (int i = 62; i >= 0; --i) {
 		s << magenta << ((decoder.parts.fraction & mask) ? '1' : '0');
 		if (i > 0 && i % 4 == 0) s << magenta << '\'';
 		mask >>= 1;
