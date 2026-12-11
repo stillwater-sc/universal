@@ -78,12 +78,16 @@ namespace detail {
 			if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
 				return S(static_cast<double>(v));
 			}
+			else if constexpr (std::is_same_v<T, bool>) {
+				return S(v ? 1.0 : 0.0);
+			}
 			else if constexpr (std::is_integral_v<T>) {
 				static_assert(sizeof(T) <= 8, "to_shadow: integers up to 64 bits");
-				using U = std::make_unsigned_t<T>;
+				// straight to 64 bits: a signed value converts modulo 2^64, so 0 - x is |x| even for
+				// the most negative value. Through a narrower unsigned type -1 became 2^64 - 2^32 + 1
 				const bool negative = (v < T(0));
-				const std::uint64_t mag = negative ? (std::uint64_t(0) - static_cast<std::uint64_t>(static_cast<U>(v)))
-				                                   : static_cast<std::uint64_t>(static_cast<U>(v));
+				const std::uint64_t bits = static_cast<std::uint64_t>(v);
+				const std::uint64_t mag = negative ? (std::uint64_t(0) - bits) : bits;
 				S acc = S(static_cast<double>(mag >> 32)) * S(4294967296.0);
 				acc += S(static_cast<double>(mag & 0xFFFFFFFFull));
 				return negative ? -acc : acc;
@@ -119,7 +123,9 @@ namespace detail {
 				const T m = std::frexp(rem, &e);
 				const double d = static_cast<double>(m);
 				acc += scaled(S(d), e);
-				rem = rem - std::ldexp(static_cast<T>(d), e);
+				// the residual of the mantissa, exact in T, scaled back: ldexp(T(d), e) itself can
+				// overflow, when d rounds up to 1.0 at LDBL_MAX's exponent
+				rem = std::ldexp(m - static_cast<T>(d), e);
 			}
 			return acc;
 		}

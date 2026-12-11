@@ -96,6 +96,26 @@ int verify_shadow_conversions() {
 		if (!(y.shadow() == -(dd(9007199254740992.0) + dd(3.0)))) fails += fail("TrackedShadow<double>(-(2^53 + 3)) shadow is exact");
 	}
 	{
+		// small signed integers and bool: -1 went through a 32-bit unsigned and became
+		// -(2^64 - 2^32 + 1); bool did not compile
+		TrackedShadow<double> m(-1);
+		if (!(m.shadow() == dd(-1.0))) fails += fail("TrackedShadow<double>(-1) shadow is -1");
+		TrackedShadow<double> t(true);
+		if (!(t.shadow() == dd(1.0))) fails += fail("TrackedShadow<double>(true) shadow is 1");
+		TrackedShadow<double> lo(std::numeric_limits<long long>::min());
+		if (!(lo.shadow() == dd(-9223372036854775808.0))) fails += fail("TrackedShadow<double>(LLONG_MIN) shadow is exact");
+	}
+	{
+		// a narrow exponent with a long fraction has subnormals below double's: cfloat<640,10>
+		// reaches 2^-1139, so a multi-double shadow lost 2^-1100
+		using C = cfloat<640, 10, std::uint32_t, true, false, false>;
+		static_assert(!detail::fits_double_range(10, 629), "cfloat<640,10> subnormals pass 2^-1074");
+		const C half_way(std::ldexp(1.0, -550));
+		TrackedShadow<C> a(half_way * half_way), b(C(std::ldexp(1.0, 100)));
+		TrackedShadow<C> p = a * b;
+		if (!p.is_exact() || p.error() != 0.0) fails += fail("cfloat<640,10> 2^-1100 * 2^100 is exact in its shadow");
+	}
+	{
 		// a native shadow still constructs at compile time
 		constexpr TrackedShadow<float> c(1.5f);
 		static_assert(c.value() == 1.5f && c.shadow() == 1.5, "constexpr TrackedShadow<float>");
