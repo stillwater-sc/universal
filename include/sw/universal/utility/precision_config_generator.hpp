@@ -54,7 +54,7 @@ struct MixedPrecisionConfig {
         , accumulator_type("float"), output_type("float")
         , accuracy_requirement(1e-7), energy_factor(1.0)
         , rationale("Default FP32 configuration")
-        , meets_accuracy(true), meets_energy_budget(true) {}
+        , meets_accuracy(false), meets_energy_budget(true) {}   // float's 1.2e-7 misses 1e-7
 };
 
 /// Generator for precision configuration code

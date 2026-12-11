@@ -244,14 +244,16 @@ public:
         // The smallest standard format with at least the exponent AND the fraction bits needed.
         // Each posit alternative covers at least the same scales: maxpos = 2^((nbits - 2) * 2^es).
         struct Format { int bits; int ebits; int fbits; const char* name; };
+        // Each cfloat is named with hasSubnormals = true: holds() counts on the subnormal binades,
+        // and cfloat<16,5> without the flag has none, so it would flush 2^-24 to zero.
         static constexpr Format formats[] = {
-            {   8,  4,   3, "cfloat<8,4> (e4m3) or posit<8,2>" },
-            {   8,  5,   2, "cfloat<8,5> (e5m2) or posit<8,3>" },
-            {  16,  5,  10, "half (cfloat<16,5>) or posit<16,1>" },
-            {  16,  8,   7, "bfloat16 (cfloat<16,8>) or posit<16,4>" },
-            {  32,  8,  23, "float (cfloat<32,8>) or posit<32,3>" },
-            {  64, 11,  52, "double (cfloat<64,11>) or posit<64,5>" },
-            { 128, 15, 112, "quad (cfloat<128,15>)" },
+            {   8,  4,   3, "cfloat<8,4,uint8_t,true> (e4m3) or posit<8,2>" },
+            {   8,  5,   2, "cfloat<8,5,uint8_t,true> (e5m2) or posit<8,3>" },
+            {  16,  5,  10, "half (cfloat<16,5,uint16_t,true>) or posit<16,1>" },
+            {  16,  8,   7, "bfloat16 (cfloat<16,8,uint16_t,true>) or posit<16,4>" },
+            {  32,  8,  23, "float (cfloat<32,8,uint32_t,true>) or posit<32,3>" },
+            {  64, 11,  52, "double (cfloat<64,11,uint32_t,true>) or posit<64,5>" },
+            { 128, 15, 112, "quad (cfloat<128,15,uint32_t,true>)" },
         };
         // A format holds the data when its binades reach the observed scales: up to 2^emax, and
         // down to its smallest subnormal 2^(emin - fbits), as each cfloat listed has subnormals.
@@ -265,10 +267,17 @@ public:
             if (holds(f) && f.fbits >= rec.min_fraction_bits) {
                 rec.recommended_bits = f.bits;
                 rec.type_suggestion = f.name;
+                // subnormals are needed when the data reaches below the CHOSEN format's normal
+                // range, not when the source type saw a subnormal: 2^-24 is a normal double but a
+                // subnormal half, and a double subnormal is a normal quad
+                const long long emin = 2 - (1ll << (f.ebits - 1));
+                rec.needs_subnormals = (scale_span > 0) && (min_scale_ < emin);
                 return rec;
             }
         }
-        // past binary128's exponent range: a cfloat with the exponent field it needs
+        // past binary128's exponent range: a cfloat with the exponent field it needs, whose normal
+        // binades hold every observed scale
+        rec.needs_subnormals = false;
         rec.recommended_bits = 1 + rec.min_exponent_bits + rec.min_fraction_bits;
         rec.type_suggestion = "cfloat<" + std::to_string(rec.recommended_bits) + "," + std::to_string(rec.min_exponent_bits) + ">";
         return rec;
