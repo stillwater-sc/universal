@@ -145,7 +145,8 @@ namespace sw { namespace universal {
 			auto cfg = gen.generateConfig();
 			nrOfFailedTests += check(cfg.compute_type == "sw::universal::posit<8,0>", "0.05 budget compute is the cheapest type, got " + cfg.compute_type, reportTestCases);
 			nrOfFailedTests += check(!cfg.meets_energy_budget, "0.05 budget is reported as unmet", reportTestCases);
-			nrOfFailedTests += check(cfg.input_type != "float", "0.05 budget input is not float, got " + cfg.input_type, reportTestCases);
+			// the input still meets its guard, 100x the 1e-7 accuracy: not posit<8,0> (0.125)
+			nrOfFailedTests += check(cfg.input_type != "sw::universal::posit<8,0>", "0.05 budget input meets the input accuracy guard, got " + cfg.input_type, reportTestCases);
 		}
 		{
 			// a default-constructed config is float, whose 1.2e-7 misses its own 1e-7 requirement
