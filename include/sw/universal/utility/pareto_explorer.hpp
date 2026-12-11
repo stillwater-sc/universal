@@ -534,8 +534,10 @@ public:
         double max_energy = 1.0;
         (void)min_acc; (void)max_acc;  // Used in normalization
 
+        // finite energies only: one infinite energy made max_energy infinite, and every finite
+        // point then normalized to x = 0 (#2203); a non-finite point is drawn at the right edge
         for (const auto& cfg : result.all_configs) {
-            max_energy = std::max(max_energy, cfg.energy_factor);
+            if (std::isfinite(cfg.energy_factor)) max_energy = std::max(max_energy, cfg.energy_factor);
         }
         max_energy *= 1.1;  // Add margin
 
@@ -592,7 +594,7 @@ public:
 
         double max_energy = 1.0, max_bw = 1.0;
         for (const auto& cfg : result.all_configs) {
-            max_energy = std::max(max_energy, cfg.energy_factor);
+            if (std::isfinite(cfg.energy_factor)) max_energy = std::max(max_energy, cfg.energy_factor);   // as in plotFrontier
             max_bw = std::max(max_bw, cfg.bandwidth_factor);
         }
         max_energy *= 1.1;

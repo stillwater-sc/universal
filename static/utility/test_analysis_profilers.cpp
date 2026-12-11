@@ -9,8 +9,10 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <set>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <universal/utility/pgo_energy.hpp>
@@ -92,6 +94,26 @@ namespace sw { namespace universal {
 			explorer.plotFrontier(os, 4, 0);   // width < 12 and height 0
 			nrOfFailedTests += check(!os.str().empty(), "plotFrontier renders", reportTestCases);
 		}
+		{
+			// one infinite energy: max_energy became inf and every finite point was drawn at x = 0
+			ParetoExplorer explorer;
+			explorer.addConfiguration(PrecisionConfig("unbounded", 16, 1e-4, std::numeric_limits<double>::infinity()));
+			auto markerColumns = [](const std::string& plot) {
+				std::set<std::size_t> cols;
+				std::istringstream in(plot);
+				std::string line;
+				while (std::getline(in, line)) {
+					if (line.size() < 6 || line[5] != '|') continue;   // a grid row: "High |", "     |", "Low  |"
+					for (std::size_t c = 6; c < line.size(); ++c) if (line[c] != ' ') cols.insert(c - 6);
+				}
+				return cols.size();
+			};
+			std::ostringstream f, b;
+			explorer.plotFrontier(f, 60, 20);
+			explorer.plotBandwidth(b, 60, 15);
+			nrOfFailedTests += check(markerColumns(f.str()) > 2, "plotFrontier spreads finite energies past an infinite one, columns " + std::to_string(markerColumns(f.str())), reportTestCases);
+			nrOfFailedTests += check(markerColumns(b.str()) > 2, "plotBandwidth spreads finite energies past an infinite one, columns " + std::to_string(markerColumns(b.str())), reportTestCases);
+		}
 		return nrOfFailedTests;
 	}
 
@@ -135,6 +157,27 @@ namespace sw { namespace universal {
 			if (pt.precision_name == "FP64") {
 				nrOfFailedTests += check(pt.relative_error > 0.0 && pt.relative_error < 2.3e-16,
 					"FP64 error is measured against dd: " + std::to_string(pt.relative_error), reportTestCases);
+			}
+		}
+		{
+			// a reduction whose exact result is 0: a nonzero result has no relative error to hide behind
+			Autotuner cancel;
+			cancel.enableTiming(false);
+			cancel.setAccuracyRequirement(1e-6);
+			const double A = std::ldexp(1.0, 54), B = 33554433.0;
+			std::vector<std::vector<double>> vecs{ { A, B, -A, -B } };
+			auto sum = [](const auto& v) {
+				using T = typename std::decay_t<decltype(v)>::value_type;
+				T s(0);
+				for (const auto& x : v) s += x;
+				return s;
+			};
+			auto r = cancel.tuneReduction("cancel", sum, vecs);
+			for (const auto& pt : r.all_points) {
+				// dd sums to 0 exactly; double gets -1 and float -2^25
+				if (pt.precision_name == "FP64" || pt.precision_name == "FP32") {
+					nrOfFailedTests += check(!pt.meets_accuracy && std::isinf(pt.relative_error), pt.precision_name + "'s nonzero sum against a zero reference fails, error " + std::to_string(pt.relative_error), reportTestCases);
+				}
 			}
 		}
 		return nrOfFailedTests;

@@ -59,8 +59,17 @@ namespace detail {
         if (diff < RefType(0)) diff = -diff;
         const double d = static_cast<double>(diff);
         double mag = std::abs(static_cast<double>(ref));
-        has_rel = mag > std::numeric_limits<double>::min();
-        rel_err = has_rel ? static_cast<double>(diff / (ref < RefType(0) ? -ref : ref)) : 0.0;
+        if (ref == RefType(0)) {
+            // a zero reference has no relative scale, but a nonzero result against it is wrong:
+            // {2^54, B, -2^54, -B} sums to 0 in dd and to -2^25 in float, which measured 0 error
+            // and met any accuracy requirement. An exact zero stays exact.
+            has_rel = true;
+            rel_err = (diff == RefType(0)) ? 0.0 : std::numeric_limits<double>::infinity();
+        }
+        else {
+            has_rel = mag > std::numeric_limits<double>::min();
+            rel_err = has_rel ? static_cast<double>(diff / (ref < RefType(0) ? -ref : ref)) : 0.0;
+        }
         const double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
         if (!(eps > 0.0)) { ulp_err = 0.0; return; }
         const double floorMag = static_cast<double>(std::numeric_limits<Real>::min());
