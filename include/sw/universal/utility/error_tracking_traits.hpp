@@ -111,12 +111,19 @@ namespace detail {
 	/// became 0 in them (CodeRabbit, #2216). A cfloat with one more exponent bit than the type,
 	/// so products of in-range values stay in range, and more than twice its digits. Only types
 	/// that convert to cfloat exactly (cfloat, long double) are given one.
+	///
+	/// cfloat stops at es = 20. A type at that width gets a shadow of the same width, with the
+	/// max-exponent binade enabled so it reaches as high as the type can; its longer fraction
+	/// reaches lower. That is enough for exact conversion, though products can leave its range.
 	template<int digits, int typeExponentBits>
 	struct wide_shadow {
-		static constexpr unsigned es = static_cast<unsigned>(typeExponentBits) + 1u;
+		static constexpr unsigned maxEs = 20u;
+		static constexpr unsigned es = (static_cast<unsigned>(typeExponentBits) + 1u <= maxEs)
+			? static_cast<unsigned>(typeExponentBits) + 1u : maxEs;
+		static constexpr bool capped = (static_cast<unsigned>(typeExponentBits) + 1u > maxEs);
 		static constexpr unsigned fbits = 2u * static_cast<unsigned>(digits) + 1u;
 		static constexpr unsigned nbits = ((1u + es + fbits + 31u) / 32u) * 32u;
-		using type = cfloat<nbits, es, std::uint32_t, true, false, false>;
+		using type = cfloat<nbits, es, std::uint32_t, true, capped, false>;
 	};
 
 	template<int digits, int typeExponentBits>
@@ -127,10 +134,13 @@ namespace detail {
 	/// both ends of the range: the top binade 2^(2^(e-1) - 1) within double's 2^1023, and the
 	/// smallest subnormal 2^(2 - 2^(e-1) - f) within double's 2^-1074. A narrow exponent with a
 	/// long fraction reaches below it: cfloat<640,10>'s subnormals go down to 2^-1139.
-	constexpr bool fits_double_range(int exponentBits, int fractionBits) noexcept {
+	/// With maxExpValues the all-ones exponent holds finite values, one binade higher:
+	/// cfloat<64,11,...,hasMaxExpValues> reaches 2^1024, past double.
+	constexpr bool fits_double_range(int exponentBits, int fractionBits, bool maxExpValues = false) noexcept {
 		if (exponentBits > 11) return false;
+		const long long emax = (1ll << (exponentBits - 1)) - 1 + (maxExpValues ? 1 : 0);
 		const long long emin = 2 - (1ll << (exponentBits - 1));
-		return emin - fractionBits >= -1074;
+		return emax <= 1023 && emin - fractionBits >= -1074;
 	}
 
 	/// numeric_limits<T>::digits where T specializes it, else double's
@@ -257,7 +267,7 @@ struct error_tracking_traits<cfloat<_nbits, es, bt, hasSubnormals, hasMaxExpValu
 	// a shadow more precise than the nbits - es significand bits, with the exponent range too:
 	// a multi-double within double's range, a wider cfloat past it
 	using shadow_type = std::conditional_t<
-		detail::fits_double_range(static_cast<int>(es), static_cast<int>(_nbits) - static_cast<int>(es) - 1),
+		detail::fits_double_range(static_cast<int>(es), static_cast<int>(_nbits) - static_cast<int>(es) - 1, hasMaxExpValues),
 		detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es)>,
 		detail::wide_shadow_t<static_cast<int>(_nbits) - static_cast<int>(es), static_cast<int>(es)>>;
 	static constexpr unsigned nbits = _nbits;

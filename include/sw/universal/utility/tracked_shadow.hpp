@@ -289,6 +289,10 @@ public:
 	double ulps_error() const noexcept {
 		const ShadowType v = detail::shadow_abs(detail::to_shadow<ShadowType>(value_));
 		if (v == ShadowType(0)) return 0.0;
+		// an integer's ulp is 1 (its epsilon() is 0, which made an exact value 0/0)
+		if constexpr (std::numeric_limits<T>::is_specialized && std::numeric_limits<T>::is_integer) {
+			return static_cast<double>(error_in_shadow());
+		}
 		// epsilon in the shadow type: through double, a cfloat epsilon below 2^-1074 became 0
 		ShadowType eps;
 		if constexpr (std::numeric_limits<T>::is_specialized) eps = detail::to_shadow<ShadowType>(std::numeric_limits<T>::epsilon());
