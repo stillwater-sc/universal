@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <universal/utility/decimal_to_binary.hpp>
 #include <universal/verification/test_reporters.hpp>
@@ -251,12 +252,20 @@ try {
 			check(buf);
 #if LDBL_MANT_DIG >= 64 && LDBL_MAX_EXP > 1024
 			// the midpoints need a format that reaches below 2^-1075 with bits to spare
+			// The neighbours of the midpoint in long double, one on each side: a fixed offset of
+			// 2^-1114 was below a 64-bit significand's ulp there and vanished (CodeRabbit, #2215).
 			const long double mid = std::ldexp(static_cast<long double>(m) + 0.5l, -1074);
-			const long double hair = std::ldexp(1.0l, -1074 - 40);
-			std::snprintf(buf, sizeof(buf), "%.40Lg", mid + hair);
-			check(buf);
-			std::snprintf(buf, sizeof(buf), "%.40Lg", mid - hair);
-			check(buf);
+			const long double below = std::nextafter(mid, 0.0l);
+			const long double above = std::nextafter(mid, std::numeric_limits<long double>::infinity());
+			char lo[64], hi[64];
+			std::snprintf(lo, sizeof(lo), "%.40Lg", below);
+			std::snprintf(hi, sizeof(hi), "%.40Lg", above);
+			if (std::string(lo) == std::string(hi)) {
+				++nrOfFailedTestCases;
+				std::cout << "  midpoint neighbours print alike: " << lo << '\n';
+			}
+			check(lo);
+			check(hi);
 #endif
 		}
 		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: subnormal distillation\n";
