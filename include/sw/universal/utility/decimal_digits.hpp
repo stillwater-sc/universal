@@ -20,9 +20,9 @@ namespace sw { namespace universal {
 //   digits10     = floor((digits - 1) * log10(2))
 //   max_digits10 = ceil(digits * log10(2)) + 1
 //
-// log10(2) is carried as the rational 301029995663981195 / 10^18. A single
-// `digits * numerator` would overflow int64_t almost immediately at that precision, so
-// the product is formed in two halves -- see split_floor below. That keeps every
+// log10(2) is carried as the rational 301029995663981195213738894 / 10^27. A single
+// `digits * numerator` would overflow int64_t at that precision, so the product is formed
+// limb by limb -- see split_floor below. That keeps every
 // intermediate inside int64_t for the whole range of `int`, and the result is the
 // exactly-rounded one for every width from 2 to INT_MAX. Verified exhaustively over
 // 2..400000 and by random sampling across the full range, against log10(2) computed to
@@ -36,30 +36,32 @@ namespace sw { namespace universal {
 
 namespace detail {
 
-	// log10(2) = 0.301029995663981195...  as num/10^18, split at 10^9 so that no
-	// intermediate exceeds int64_t.
-	constexpr std::int64_t log10_2_hi  = 301029995LL;        // high 9 digits of the numerator
-	constexpr std::int64_t log10_2_lo  = 663981195LL;        // low 9 digits
+	// log10(2) = 0.301029995663981195213738894...  as num/10^27, in three 9-digit limbs so that
+	// no intermediate exceeds int64_t. The constant was 18 digits (num/10^18) until #2203: its
+	// truncation error, 2.1e-19 per unit of k, reaches 1.5e-9 by k = 7.2e9, the largest k the
+	// exponent helpers below compute, and that is enough to land floor() one low when
+	// k * log10(2) sits that close below an integer: max_exponent10(3501739887) gave 1054128742
+	// (exactly 1054128743). 27 digits leave an error below 1e-17 at k = 7.2e9, smaller than the
+	// distance of k * log10(2) from the nearest integer for every k up to there.
+	constexpr std::int64_t log10_2_hi  = 301029995LL;        // digits 1-9 of the numerator
+	constexpr std::int64_t log10_2_mid = 663981195LL;        // digits 10-18
+	constexpr std::int64_t log10_2_lo  = 213738894LL;        // digits 19-27
 	constexpr std::int64_t split_scale = 1000000000LL;       // 10^9
-	constexpr std::int64_t full_scale  = 1000000000000000000LL;  // 10^18
 
-	// floor(k * log10(2)) together with the remainder, so a caller can round up without
-	// recomputing. Writing k*num directly would overflow; instead
-	//     k*num/10^18 = (k*hi)/10^9 + (k*lo)/10^18
-	// and carrying the remainder of the first division into the second keeps it exact.
-	// Bounds at k = INT_MAX: k*hi <= 6.5e17 and r*10^9 + k*lo <= 2.5e18, both inside
-	// int64_t's 9.2e18.
+	// floor(k * log10(2)) together with whether a remainder is left, so a caller can round up
+	// without recomputing. Long multiplication in base 10^9, low limb first: at k = 7.2e9 each
+	// k * limb is at most 2.2e18, and adding a carry keeps it inside int64_t's 9.2e18.
 	struct scaled_log10 {
 		std::int64_t quotient;
-		std::int64_t remainder;   // over full_scale
+		std::int64_t remainder;   // nonzero when k * num / 10^27 is not an integer
 	};
 
 	constexpr scaled_log10 split_floor(std::int64_t k) noexcept {
-		const std::int64_t khi = k * log10_2_hi;
-		const std::int64_t q1  = khi / split_scale;
-		const std::int64_t r1  = khi % split_scale;
-		const std::int64_t rest = r1 * split_scale + k * log10_2_lo;
-		return { q1 + rest / full_scale, rest % full_scale };
+		const std::int64_t a0 = k * log10_2_lo;
+		const std::int64_t a1 = k * log10_2_mid + a0 / split_scale;
+		const std::int64_t a2 = k * log10_2_hi  + a1 / split_scale;
+		const std::int64_t rem = (a2 % split_scale) | (a1 % split_scale) | (a0 % split_scale);
+		return { a2 / split_scale, rem };
 	}
 
 } // namespace detail

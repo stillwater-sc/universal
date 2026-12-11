@@ -20,6 +20,7 @@
 //     #include <universal/native/manipulators_core.hpp>   // field extraction only
 #include <cstdint>       // std::uint16_t / uint32_t / uint64_t
 #include <cmath>         // frexpl, on the long double path of scale()
+#include <limits>        // the zero/inf/NaN convention of scale()
 #include <type_traits>   // std::enable_if / std::is_floating_point
 #include <universal/utility/bit_cast.hpp>
 #include <universal/utility/find_msb.hpp>
@@ -95,19 +96,31 @@ namespace sw { namespace universal {
 		return (v < Real(0.0));
 	}
 
+	// the binary scale of v: floor(log2|v|) for a finite nonzero v, subnormals included. The
+	// convention for the rest is the encoding's, the same for every type (user, #2203): zero is
+	// one below the scale of denorm_min, min_exponent - digits - 1 (double -1075, float -150), and
+	// inf and NaN are max_exponent, one above the scale of max (double 1024, float 128). A long
+	// double gave -1 for all three. Callers do arithmetic on the result (dd scale(hi) - 53), which
+	// these finite values keep free of overflow. There is no half-precision branch: there is no
+	// ieee754_parameter<_Float16>, and the one that was here did not compile (#2203).
 	template<typename Real, typename = typename ::std::enable_if<::std::is_floating_point<Real>::value, Real>::type>
     BIT_CAST_CONSTEXPR int scale(Real v) noexcept {
 	    int _e{0};
-	    if constexpr (sizeof(Real) == 2) {  // half precision floating-point
-		    _e = internal::_extractExponent<std::uint16_t>(v);
-	    } else if constexpr (sizeof(Real) == 4) {  // single precision floating-point
+	    if constexpr (sizeof(Real) == 4) {  // single precision floating-point
 		    _e = internal::_extractExponent<std::uint32_t>(v);
-	    } else if constexpr (sizeof(Real) == 8) {  // double precision floating-point
+	    } else if constexpr (sizeof(Real) == 8) {  // double precision floating-point, or a long double that is double
 		    _e = internal::_extractExponent<std::uint64_t>(v);
-	    } else if constexpr (sizeof(Real) == 16) {  // long double precision floating-point
-		    // long double frac = frexpl(v, &_e);
-		    frexpl(v, &_e);
-		    _e -= 1;
+	    } else {  // long double: x87, binary128 or double-double, read from the value
+		    if (v != v || v == std::numeric_limits<Real>::infinity() || v == -std::numeric_limits<Real>::infinity()) {
+			    _e = std::numeric_limits<Real>::max_exponent;
+		    }
+		    else if (v == Real(0)) {
+			    _e = std::numeric_limits<Real>::min_exponent - std::numeric_limits<Real>::digits - 1;
+		    }
+		    else {
+			    frexpl(v, &_e);
+			    _e -= 1;
+		    }
 	    }
 	    return _e;
     }
@@ -122,10 +135,7 @@ namespace sw { namespace universal {
 	>
     unsigned long long fractionBits(Real v) noexcept {
 		std::uint64_t _f{ 0 };
-		if constexpr (sizeof(Real) == 2) { // half precision floating-point
-		    _f = internal::_extractFraction<std::uint16_t>(v);
-		}
-		else if constexpr (sizeof(Real) == 4) { // single precision floating-point
+		if constexpr (sizeof(Real) == 4) { // single precision floating-point
 		    _f = internal::_extractFraction<std::uint32_t>(v);
 		}
 		else if constexpr (sizeof(Real) == 8) { // double precision floating-point
@@ -143,11 +153,7 @@ namespace sw { namespace universal {
     Real fraction(Real v) noexcept {
 		Real          r{ 0 };
 		std::uint64_t fractionbits{ 0 };
-		if constexpr (sizeof(Real) == 2) { // half precision floating-point
-		    fractionbits = internal::_extractFraction<std::uint16_t>(v);
-		    r            = Real(fractionbits) / Real(1u << 10);
-		}
-		else if constexpr (sizeof(Real) == 4) { // single precision floating-point
+		if constexpr (sizeof(Real) == 4) { // single precision floating-point
 		    fractionbits = internal::_extractFraction<std::uint32_t>(v);
 			r            = Real(fractionbits) / Real(1ul << 23);
 		}
@@ -167,11 +173,7 @@ namespace sw { namespace universal {
     Real significand(Real v) noexcept {
 	    Real          r{0};
 	    std::uint64_t significantbits{0};
-	    if constexpr (sizeof(Real) == 2) {  // half precision floating-point
-		    significantbits = internal::_extractSignificand<std::uint16_t>(v);
-		    r               = Real(significantbits) / Real(1u << 10);
-	    }
-	    else if constexpr (sizeof(Real) == 4) {  // single precision floating-point
+	    if constexpr (sizeof(Real) == 4) {  // single precision floating-point
 		    significantbits = internal::_extractSignificand<std::uint32_t>(v);
 		    r               = Real(significantbits) / Real(1ul << 23);
 	    } 
@@ -191,10 +193,7 @@ namespace sw { namespace universal {
 	>
     std::uint64_t significandBits(Real v) noexcept {
 	    std::uint64_t significantbits{0};
-		if constexpr (sizeof(Real) == 2) { // half precision floating-point
-		    significantbits = internal::_extractSignificand<std::uint16_t>(v);
-		}
-		else if constexpr (sizeof(Real) == 4) { // single precision floating-point
+		if constexpr (sizeof(Real) == 4) { // single precision floating-point
 		    significantbits = internal::_extractSignificand<std::uint32_t>(v);
 		}
 		else if constexpr (sizeof(Real) == 8) { // double precision floating-point

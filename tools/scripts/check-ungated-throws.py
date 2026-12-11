@@ -21,6 +21,9 @@
 #   tools/scripts/check-ungated-throws.py              # scan the library headers
 #   tools/scripts/check-ungated-throws.py file ...     # scan specific headers
 #
+# It also checks that every *_THROW_* switch a header defaults to 0 has its #error line in
+# utility/exceptions_check.hpp (#2203).
+#
 # Exits 1 and lists each ungated site. Wired into CI next to check-ascii
 # (.github/workflows/ascii-guard.yml).
 
@@ -112,6 +115,28 @@ def scan(path):
     return sites
 
 
+SWITCH_DEFAULT = re.compile(r"#\s*define\s+([A-Z0-9_]+_THROW_(?:ARITHMETIC_EXCEPTION|DIVIDE_BY_ZERO))\s+0\b")
+CHECK_HEADER = "include/sw/universal/utility/exceptions_check.hpp"
+
+
+def unchecked_switches(files):
+    """Switches a header defaults to 0 that exceptions_check.hpp does not reject.
+
+    A switch missing there builds without complaint when set to 1 under -fno-exceptions, and the
+    first x / 0 aborts instead of the build stopping at an #error that names it
+    (BLOCKDIGIT_THROW_ARITHMETIC_EXCEPTION was, #2203).
+    """
+    with open(CHECK_HEADER, encoding="utf-8", errors="replace") as f:
+        checked = f.read()
+    missing = {}
+    for path in files:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for name in SWITCH_DEFAULT.findall(f.read()):
+                if f"defined({name})" not in checked:
+                    missing.setdefault(name, path)
+    return missing
+
+
 def main(argv):
     if len(argv) > 1:
         files = argv[1:]
@@ -127,9 +152,13 @@ def main(argv):
         for number, keyword, line in scan(path):
             print(f"{path}:{number}: ungated '{keyword}': {line}")
             failures += 1
+    if len(argv) <= 1:
+        for name, path in sorted(unchecked_switches(files).items()):
+            print(f"{path}: {name} is not rejected by {CHECK_HEADER} in a build without exceptions")
+            failures += 1
     if failures:
-        print(f"\n{failures} ungated throw/try/catch site(s). Gate each behind an exception macro, "
-              "or call throw_or_abort() from <universal/utility/exceptions.hpp> (#1925).")
+        print(f"\n{failures} problem(s). Gate each throw/try/catch behind an exception macro, "
+              "or call throw_or_abort() from <universal/utility/exceptions.hpp> (#1925); add each switch to exceptions_check.hpp.")
         return 1
     print(f"check-ungated-throws: {len(files)} headers, every throw is gated")
     return 0
