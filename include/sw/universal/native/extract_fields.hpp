@@ -210,17 +210,18 @@ namespace sw { namespace universal {
 	}
 
 #if LONG_DOUBLE_SUPPORT
-// Clang bit_cast<> can't deal with long double
-#define LONG_DOUBLE_DOWNCAST
+// No LONG_DOUBLE_DOWNCAST here any more: it told the tests that the long double fields went
+// through double on this path, which they no longer do, so the round-trip tests run (#2203).
 #if (LDBL_MANT_DIG != 64) && (LDBL_MANT_DIG != 53)  // binary128, double-double: x87-shaped fields (#1515)
 	inline void extractFields(long double value, bool& s, uint64_t& rawExponentBits, uint64_t& lowerBits, uint64_t& upperBits) noexcept {
 		extractLongDoubleFields(value, s, rawExponentBits, lowerBits, upperBits);
 	}
-#elif defined(LONG_DOUBLE_DOWNCAST)
+#elif LDBL_MANT_DIG == 53  // long double is double: double's fields are its own
 	inline void extractFields(long double value, bool& s, uint64_t& rawExponentBits, uint64_t& lowerBits, uint64_t& upperBits) noexcept {
 		extractFields(double(value), s, rawExponentBits, lowerBits, upperBits);
 	}
-#else
+#else  // x87: read the bits. This went through double too, which handed out double-shaped fields
+       // that ieee754_parameter<long double> and setFields read as x87's (#2203).
 	// specialization to extract fields from a long double
 	inline void extractFields(long double value, bool& s, uint64_t& rawExponentBits, uint64_t& lowerBits, uint64_t& upperBits) noexcept {
 		long_double_decoder decoder;
@@ -230,7 +231,7 @@ namespace sw { namespace universal {
 		lowerBits = decoder.parts.fraction;
 		upperBits = 0;   // no fraction bits above the low word in this format
 	}
-#endif // LONG_DOUBLE_DOWNCAST
+#endif // LDBL_MANT_DIG
 #endif // LONG_DOUBLE_SUPPORT
 #endif // BIT_CAST_IS_CONSTEXPR
 

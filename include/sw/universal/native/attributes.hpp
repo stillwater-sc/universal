@@ -8,6 +8,9 @@
 #include <sstream>
 #include <string>
 #include <iomanip>
+#include <limits>
+#include <type_traits>
+#include <universal/native/integer_type_tag.hpp>   // type_tag(IntegralType)
 
 namespace sw { namespace universal {
 
@@ -33,18 +36,25 @@ namespace sw { namespace universal {
 	}
 	*/
 
-	// TODO: how to filter/specialize signed/unsigned
+	// the range of an integer type, in the form ieee754_range uses: [ lowest ... -1 0 1 ... max ],
+	// where -1 and 1 are the integer analogues of -minpos and minpos. It used to print -min(),
+	// which negates INT_MIN (UB, and the output showed lowest twice), and through ieee754.hpp it
+	// did not compile, for want of type_tag(IntegralType) (#2203). The values print as integers,
+	// char types included.
 	template<typename IntegralType,
 		std::enable_if_t< std::is_integral<IntegralType>::value, bool> = true
 	>
 	std::string integer_range() {
+		using Wide = std::conditional_t<std::is_signed<IntegralType>::value, long long, unsigned long long>;
 		std::stringstream s;
-		s << std::setw(80) << type_tag(IntegralType()) << " : [ "
-			<< std::numeric_limits<IntegralType>::lowest() << " ... "
-			<< -std::numeric_limits<IntegralType>::min() << " "
-			<< "0 "
-			<< std::numeric_limits<IntegralType>::min() << " ... "
-			<< std::numeric_limits<IntegralType>::max() << " ]";
+		s << std::setw(80) << type_tag(IntegralType()) << " : [ ";
+		if constexpr (std::is_signed<IntegralType>::value) {
+			s << static_cast<Wide>(std::numeric_limits<IntegralType>::lowest()) << " ... -1 0 1 ... ";
+		}
+		else {
+			s << "0 1 ... ";
+		}
+		s << static_cast<Wide>(std::numeric_limits<IntegralType>::max()) << " ]";
 		return s.str();
 	}
 
@@ -75,15 +85,18 @@ namespace sw { namespace universal {
 
 #if BIT_CAST_IS_CONSTEXPR
 // sw::bit_cast is provided by <universal/utility/bit_cast.hpp>
+	// a zero exponent field with a nonzero fraction: +0 and -0 are not subnormal (#2203)
 	inline bool is_subnormal(float value) {
 		uint32_t bc = sw::bit_cast<uint32_t>(value);
 		uint32_t exponent = (ieee754_parameter<float>::emask & bc) >> ieee754_parameter<float>::fbits;
-		return (exponent == 0);
+		uint32_t fraction = static_cast<uint32_t>(ieee754_parameter<float>::fmask) & bc;
+		return (exponent == 0) && (fraction != 0);
 	}
 	inline bool is_subnormal(double value) {
 		uint64_t bc = sw::bit_cast<uint64_t>(value);
 		uint64_t exponent = (ieee754_parameter<double>::emask & bc) >> ieee754_parameter<double>::fbits;
-		return (exponent == 0);
+		uint64_t fraction = ieee754_parameter<double>::fmask & bc;
+		return (exponent == 0) && (fraction != 0);
 	}
 #endif
 

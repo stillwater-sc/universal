@@ -95,7 +95,7 @@ inline std::string to_triple(double number) {
 	if (decoder.parts.exponent == 0) {
 		s << "exp=0,";
 	}
-	else if (decoder.parts.exponent == 0xFF) {
+	else if (decoder.parts.exponent == 0x7FF) {   // all ones: inf or NaN (it tested float's 0xFF, #2203)
 		s << "exp=1, ";
 	}
 	int scale = int(decoder.parts.exponent) - 1023;
@@ -112,18 +112,27 @@ inline std::string to_triple(double number) {
 	return s.str();
 }
 
-// specialization for IEEE double precision floats
+// specialization for IEEE double precision floats: +1.f e+scale for a normal value, +0.f e-1022
+// for a subnormal (the format's denormal form: there is no implicit 1), +0.0...0e+0 for zero, and
+// +inf / nan for the non-finite values. Zero printed as +1.000...e-1023 and a subnormal with an
+// implicit 1 (#2203).
 inline std::string to_base2_scientific(double number) {
 	std::stringstream s;
 	double_decoder decoder;
 	decoder.d = number;
-	s << (decoder.parts.sign == 1 ? "-" : "+") << "1.";
+	const bool allOnes = (decoder.parts.exponent == 0x7FF);
+	if (allOnes && decoder.parts.fraction != 0) return "nan";
+	s << (decoder.parts.sign == 1 ? "-" : "+");
+	if (allOnes) { s << "inf"; return s.str(); }
+	const bool denormal = (decoder.parts.exponent == 0);
+	s << (denormal ? "0." : "1.");
 	uint64_t mask = (uint64_t(1) << 51);
 	for (int i = 51; i >= 0; --i) {
 		s << ((decoder.parts.fraction & mask) ? '1' : '0');
 		mask >>= 1;
-	} 
-	s << "e" << std::showpos << (static_cast<int>(decoder.parts.exponent) - 1023);
+	}
+	if (denormal && decoder.parts.fraction == 0) s << "e+0";
+	else s << "e" << std::showpos << (denormal ? -1022 : static_cast<int>(decoder.parts.exponent) - 1023);
 	return s.str();
 }
 
