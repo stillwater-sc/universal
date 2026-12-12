@@ -84,6 +84,11 @@ namespace sw::universal {
 		    check({ maxd, 0x1p1023, -0x1p1023, 0x1p970 }, std::numeric_limits<double>::infinity(), "max + 2^970 (a tie) is inf");
 		    check({ maxd, 0x1p970, -dmin, 0.0 }, maxd, "max + 2^970 - denorm_min is below the tie: max");
 		    check({ -maxd, -0x1p970, 0.0, 0.0 }, -std::numeric_limits<double>::infinity(), "-(max + 2^970) is -inf");
+		    // the low part's size matters, not only its sign: -16 dmin + dmin leaves the sum below the tie
+		    check({ maxd, 0x1p970, -16 * dmin, dmin }, maxd, "max + 2^970 - 15 dmin is below the tie: max");
+		    check({ maxd, 0x1p970, -16 * dmin, 17 * dmin }, std::numeric_limits<double>::infinity(), "max + 2^970 + dmin is above the tie: inf");
+		    check({ -maxd, -0x1p970, 16 * dmin, -dmin }, -maxd, "-(max + 2^970 - 15 dmin) is -max");
+		    check({ maxd, -0x1p970, 0x1p1023, -0x1p1023 - 0x1p971 }, maxd - 0x1p971, "{max, -2^970, ...}: the tie below max, to even");
 		    check({ 0x1p1023, 0x1p1023, -0x1p1022, 0.0 }, 0x1p1023 + 0x1p1022, "{2^1023, 2^1023, -2^1022} is 1.5 * 2^1023");
 	    }
 	    // an infinity decides the sum: the finite components must not overflow to the other infinity first
@@ -116,9 +121,31 @@ namespace sw::universal {
 			    if (got != reference) { ++mismatches; break; }
 		    } while (std::next_permutation(q.begin(), q.end()));
 	    }
+	    // near overflow, with tails down to a few units of 2^-1074: some orders of the same components
+	    // overflow a partial sum and some do not, so the scaled path must agree with the plain one
+	    {
+		    const double maxd = (std::numeric_limits<double>::max)();
+		    const double dmin = std::numeric_limits<double>::denorm_min();
+		    std::uniform_int_distribution<int> small(-20, 20);
+		    for (int i = 0; i < 3000; ++i) {
+			    std::array<double, 4> c{};
+			    const double sgn = (rng() & 1) ? 1.0 : -1.0;
+			    c[0] = sgn * ((rng() & 1) ? maxd : 0x1p1023);
+			    c[1] = -sgn * 0x1p1023;
+			    c[2] = sgn * std::ldexp(1.0, 968 + int(rng() % 4)) * ((rng() & 1) ? 1.0 : -1.0);
+			    c[3] = small(rng) * dmin;
+			    std::array<double, 4> q = c;
+			    std::sort(q.begin(), q.end());
+			    const double reference = floatcascade<4>(q).to_double();
+			    do {
+				    const double got = floatcascade<4>(q).to_double();
+				    if (got != reference) { ++mismatches; break; }
+			    } while (std::next_permutation(q.begin(), q.end()));
+		    }
+	    }
 	    if (mismatches > 0) {
 		    nrTestFailures += mismatches;
-		    if (reportTestCases) std::cerr << "FAIL: floatcascade<4>::to_double depends on the order of the components in " << mismatches << " of 5000 cases\n";
+		    if (reportTestCases) std::cerr << "FAIL: floatcascade<4>::to_double depends on the order of the components in " << mismatches << " of 8000 cases\n";
 	    }
 	    return nrTestFailures;
     }

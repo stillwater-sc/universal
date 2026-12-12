@@ -202,16 +202,54 @@ public:
                 exact_partials(u, nu, q, nq);
                 return round_partials(q, nq);
             }
-            // the sum is above 2^1022: L lies far below its last place and only breaks a tie by its sign
-            double t[N + 1]{};
-            size_t nt = 0;
-            for (size_t k = 0; k < nh; ++k) t[nt++] = H[k];
-            if (L != 0.0) t[nt++] = (L > 0.0) ? std::numeric_limits<double>::denorm_min() : -std::numeric_limits<double>::denorm_min();
-            double q[N + 1]{};
-            size_t nq = 0;
-            exact_partials(t, nt, q, nq);
-            return round_partials(q, nq) * 16.0;   // exact scaling; a result at or past 2^1024 rounds to infinity
+            // the sum is in the top binades: r = RN(H) is the answer unless L / 16 carries H + L / 16
+            // across the midpoint next to r, which it can only do when H lies within a few units of
+            // 2^-1074 of it. H's partials reach down to those units, so the sign of L alone does not
+            // decide: the exact distance from H to each midpoint does
+            double r = round_partials(H, nh);
+            if (L != 0.0) {
+                for (int side = 1; side >= -1; side -= 2) {
+                    const double neighbor = step_toward(r, side);
+                    const double half = (neighbor - r) * 0.5;       // exact: half an ulp, a power of two
+                    double d[N + 2]{};
+                    size_t nd = 0;
+                    for (size_t k = 0; k < nh; ++k) d[nd++] = H[k];
+                    d[nd++] = -r;
+                    d[nd++] = -half;
+                    double dp[N + 2]{};
+                    size_t ndp = 0;
+                    exact_partials(d, nd, dp, ndp);                  // D = H - midpoint, exact
+                    double sign = round_partials(dp, ndp);           // RN(D): D's sign, and its size
+                    if (sign < 0x1p-1000 && sign > -0x1p-1000) {
+                        // D is small: 16 * D + L is exact, and its sign is that of H + L / 16 - midpoint
+                        double w[N + 3]{};
+                        size_t nw = 0;
+                        for (size_t k = 0; k < ndp; ++k) w[nw++] = dp[k] * 16.0;
+                        w[nw++] = L;
+                        double wp[N + 3]{};
+                        size_t nwp = 0;
+                        exact_partials(w, nw, wp, nwp);
+                        sign = round_partials(wp, nwp);
+                    }
+                    // past the midpoint toward the neighbor: the neighbor; on it: the even one of the two
+                    const bool past = (side > 0) ? (sign > 0.0) : (sign < 0.0);
+                    if (past) { r = neighbor; break; }
+                    if (sign == 0.0) {
+                        if ((sw::bit_cast<std::uint64_t>(r) & 1u) != 0u) r = neighbor;
+                        break;
+                    }
+                }
+            }
+            return r * 16.0;   // exact scaling; a result at or past 2^1024 rounds to infinity
         }
+    }
+
+    // the next double after a finite nonzero x, toward +inf for side > 0 and toward -inf otherwise
+    static constexpr double step_toward(double x, int side) {
+        std::uint64_t bits = sw::bit_cast<std::uint64_t>(x);
+        const bool away = ((x > 0.0) == (side > 0));
+        bits = away ? bits + 1u : bits - 1u;
+        return sw::bit_cast<double>(bits);
     }
 
     // the exact sum of n finite doubles as nonoverlapping partials p[0..np), in increasing magnitude
