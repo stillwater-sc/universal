@@ -8,6 +8,7 @@
 #include <limits>
 #include <universal/number/qd_cascade/qd_cascade.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/multidouble_api_checks.hpp>
 #include <universal/verification/test_suite_arithmetic.hpp>
 #include <universal/verification/test_suite_randoms.hpp>
 
@@ -236,7 +237,7 @@ namespace sw {
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -262,13 +263,7 @@ try {
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
-#if MANUAL_TESTING
-
-// 100 digits of pi/3
-// 1.0471975511965977461542144610931676280657231331250352736583148641026054687620696662093449417807056893
-	// we need 64 digits of precision in the strings
-
-	std::cout << "verifying constants\n"; 
+	// the stored constants and their decimal digits, shared by both branches
 	struct constant_kv {
 		std::string name;
 		std::string digits;
@@ -305,6 +300,14 @@ try {
 		{ "qdc_sqrt2"    , "1.4142135623730950488016887242096980785696718753769480731766797380", qdc_sqrt2 },
 		{ "qdc_1_sqrt2", "7.0710678118654752440084436210484903928483593768847403658833986899e-01", qdc_1_sqrt2 },
 	};
+
+#if MANUAL_TESTING
+
+// 100 digits of pi/3
+// 1.0471975511965977461542144610931676280657231331250352736583148641026054687620696662093449417807056893
+	// we need 64 digits of precision in the strings
+
+	std::cout << "verifying constants\n"; 
 
 	/*
 	 * 
@@ -350,7 +353,12 @@ qd_1_sqrt2      : 7.07106781186547524400844362104849e-01 vs 7.071067811865475244
 #else  // !MANUAL_TESTING
 
 #if REGRESSION_LEVEL_1
-
+	{
+		using namespace sw::universal::multidouble_verification;
+		nrOfFailedTestCases += ReportTestResult(VerifyScientificParse<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade", "scientific notation");
+		nrOfFailedTestCases += ReportTestResult(VerifyDigitTable<qd_cascade>("qd_cascade", constant_symbol_table, 0.25, reportTestCases), "qd_cascade", "constant digits");
+		nrOfFailedTestCases += ReportTestResult(VerifyConstructions<qd_cascade>("qd_cascade", qdc_pi_4, reportTestCases), "qd_cascade", "1/3 and 2/sqrt(pi)");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

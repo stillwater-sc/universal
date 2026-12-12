@@ -6,6 +6,9 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <cmath>
+#include <limits>
+
 namespace sw { namespace universal {
 
 	/*
@@ -24,16 +27,21 @@ namespace sw { namespace universal {
 		- And math_errhandling has MATH_ERRNO set: the global variable errno is set to ERANGE.
 		- And math_errhandling has MATH_ERREXCEPT set: FE_OVERFLOW is raised.
 		*/
-inline dd_cascade nextafter(const dd_cascade& x, const dd_cascade& target) {
-		double hi{ x.high() };
-		double lo;
-		if (x < target) {
-			lo = std::nextafter(x.low(), +INFINITY);
-		}
-		else {
-			lo = std::nextafter(x.low(), -INFINITY);
-		}
-	    return dd_cascade(hi, lo);
+	// The next value after x toward target, by one unit in the last place of x's last limb: the
+	// smallest step of the expansion's tail at x. Equal operands give target and a NaN gives NaN
+	// (C99 nextafter); a zero steps its leading limb, and an infinity steps to the finite extreme.
+	// It stepped x down for x == target and for a NaN target (#2205).
+	inline dd_cascade nextafter(const dd_cascade& x, const dd_cascade& target) {
+		if (x.isnan() || target.isnan()) return dd_cascade(std::numeric_limits<double>::quiet_NaN());
+		if (x == target) return target;
+		const double dir = (x < target) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
+		if (x.iszero()) return dd_cascade(std::nextafter(0.0, dir));
+		if (x.isinf()) return (dir > 0.0) ? std::numeric_limits<dd_cascade>::lowest() : (std::numeric_limits<dd_cascade>::max)();
+		// step the low limb, then renormalize: |high| >= |low| keeps fast two-sum exact
+		const double hi = x.high();
+		const double lo = std::nextafter(x.low(), dir);
+		const double s = hi + lo;
+		return dd_cascade(s, lo - (s - hi));
 	}
 		
 	/* TODO

@@ -135,7 +135,10 @@ public:
 
 
 
-    // Conversion to double (estimate)
+    // Conversion to double, rounded once to nearest. The tail below the leading component is summed
+    // with round-to-odd, which keeps a sticky bit far below the leading component's last place, so
+    // the final addition rounds the exact value. Adding the components in plain double rounded the
+    // tail first: {1, 2^-53, 2^-200} lies above the tie at 1 + 2^-53 and went to 1 (#2205).
     constexpr double to_double() const {
         // a zero converts from its leading component, so -0 stays -0: (-0) + (+0) is +0 (#2107)
         if (e[0] == 0.0) {
@@ -143,42 +146,27 @@ public:
             for (size_t i = 1; i < N; ++i) allZero = allZero && (e[i] == 0.0);
             if (allZero) return e[0];
         }
-        double sum{ 0 };
         if constexpr (1 == N) {
-            sum = e[0];
-        }
-        else if constexpr (2 == N) {
-            sum = e[0] + e[1];
-        }
-        else if constexpr (3 == N) {
-            sum  = e[2] + e[1];
-            sum += e[0];
-        }
-        else if constexpr (4 == N) {
-            double l = e[3] + e[2];
-            double r = e[1] + e[0];
-			sum = l + r;
-        }
-        else if constexpr (5 == N) {
-            double l = e[4] + e[3] + e[2];
-            double r = e[1] + e[0];
-            sum = l + r;
-        }
-        else if constexpr (6 == N) {
-            double p1 = e[5] + e[4];
-            double p2 = e[3] + e[2];
-			p2 += p1;
-            p1 = e[1] + e[0];
-            sum = p1 + p2;
+            return e[0];
         }
         else {
-            // general case
-			sum = e[N - 1] + e[N - 2];
-            for (size_t i = 2; i < N; ++i) {
-                sum += e[N - 1 - i];
+            double tail = e[N - 1];
+            for (size_t k = N - 1; k-- > 1;) {
+                double err{ 0.0 };
+                double t = sw::universal::two_sum(e[k], tail, err);
+                // round to odd: an inexact sum with an even last bit moves one unit toward the residual
+                if (err != 0.0) {   // two_sum leaves no residual for a non-finite sum
+                    std::uint64_t bits = sw::bit_cast<std::uint64_t>(t);
+                    if ((bits & 1u) == 0u) {
+                        const bool away = ((t > 0.0) == (err > 0.0));
+                        bits = away ? bits + 1u : bits - 1u;
+                        t = sw::bit_cast<double>(bits);
+                    }
+                }
+                tail = t;
             }
+            return e[0] + tail;
         }
-        return sum;
     }
 
     // Basic properties

@@ -7,6 +7,9 @@
 #include <universal/utility/directives.hpp>
 #include <iostream>
 #include <sstream>
+#include <array>
+#include <cmath>
+#include <random>
 
 #include <universal/internal/floatcascade/floatcascade.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -19,24 +22,72 @@ namespace sw::universal {
 	    return ss.str();
     }
 
+    // to_double rounds the expansion's exact value once, to nearest even. The tail decides a tie of
+    // the leading pair: plain double addition rounded the tail first, so {1, 2^-53, 2^-200} went to
+    // 1 instead of 1 + 2^-52 (#2205; these were empty stubs)
     template<size_t N>
     int ValidateSpecialRoundingCases(bool reportTestCases) {
+	    static_assert(N >= 3, "a tie needs a tail below the leading pair");
 	    int nrTestFailures = 0;
-
+	    const double half = 0x1p-53;   // half an ulp of 1
+	    auto check = [&](const std::array<double, N>& c, double expected, const char* what) {
+		    const floatcascade<N> v(c);
+		    const double got = v.to_double();
+		    if (got != expected) {
+			    ++nrTestFailures;
+			    if (reportTestCases) std::cerr << "FAIL: floatcascade<" << N << "> " << what << ": " << got << " expected " << expected << '\n';
+		    }
+	    };
+	    std::array<double, N> c{};
+	    c[0] = 1.0; c[1] = half;                        check(c, 1.0, "1 + 2^-53 is a tie, to even");
+	    c[N - 1] = 0x1p-200;                            check(c, 1.0 + 0x1p-52, "1 + 2^-53 + 2^-200 is above the tie");
+	    c[N - 1] = -0x1p-200;                           check(c, 1.0, "1 + 2^-53 - 2^-200 is below the tie");
+	    c = {}; c[0] = 1.0 + 0x1p-52; c[1] = half;      check(c, 1.0 + 0x1p-51, "(1 + 2^-52) + 2^-53 is a tie, to even");
+	    c[N - 1] = -0x1p-300;                           check(c, 1.0 + 0x1p-52, "(1 + 2^-52) + 2^-53 - 2^-300 is below the tie");
+	    c = {}; c[0] = -1.0; c[1] = -half; c[N - 1] = -0x1p-150; check(c, -1.0 - 0x1p-52, "-(1 + 2^-53 + 2^-150) is below the tie");
+	    c = {}; c[0] = -0.0;                            check(c, -0.0, "-0 stays -0");
 	    return nrTestFailures;
     }
 
+    // random expansions whose exact value is known: e0 + e1 rounds once, and a tail that is not a tie
+    // with a smaller third component cannot move it, so the reference is the double sum of the first
+    // two when that sum is exact or not a tie; a tie is decided by the sign of the third
     template<size_t N>
     int ValidateRounding(bool reportTestCases) {
 	    int nrTestFailures = 0;
-
+	    std::mt19937_64 rng(2205);
+	    std::uniform_real_distribution<double> mant(1.0, 2.0);
+	    std::uniform_int_distribution<int> expo(-60, 60);
+	    for (int i = 0; i < 20000; ++i) {
+		    const double e0 = std::ldexp(mant(rng), expo(rng));
+		    const int u = std::ilogb(e0) - 52;                          // e0's last place
+		    // e1 at most half an ulp of e0, often exactly half (a tie)
+		    const double e1 = (i % 3 == 0) ? std::ldexp((rng() & 1) ? 1.0 : -1.0, u - 1)
+		                                   : std::ldexp(mant(rng) - 1.0, u - 1) * ((rng() & 1) ? 1.0 : -1.0);
+		    std::array<double, N> c{};
+		    c[0] = e0; c[1] = e1;
+		    const double third = (N > 2) ? std::ldexp(mant(rng), u - 60) * ((rng() & 1) ? 1.0 : -1.0) : 0.0;
+		    if constexpr (N > 2) c[2] = third;
+		    double expected = e0 + e1;
+		    const bool tie = (std::abs(e1) == std::ldexp(1.0, u - 1));
+		    if (tie && N > 2) {
+			    // the third component breaks the tie: away from e0 when it has e1's sign
+			    const double up = std::nextafter(e0, (e1 > 0.0) ? INFINITY : -INFINITY);
+			    expected = ((third > 0.0) == (e1 > 0.0)) ? up : e0;
+		    }
+		    const double got = floatcascade<N>(c).to_double();
+		    if (got != expected) {
+			    ++nrTestFailures;
+			    if (reportTestCases && nrTestFailures < 10) std::cerr << "FAIL: floatcascade<" << N << ">(" << e0 << ", " << e1 << ", " << third << ") = " << got << " expected " << expected << '\n';
+		    }
+	    }
 	    return nrTestFailures;
     }
 
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -70,15 +121,19 @@ try {
 	//     ...
 
 
-	nrOfFailedTestCases = ReportTestResult(ValidateSpecialRoundingCases<2>(reportTestCases), test_tag, "special rounding cases");
+	nrOfFailedTestCases += ReportTestResult(ValidateSpecialRoundingCases<3>(reportTestCases), test_tag, "special rounding cases");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
 
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases = ReportTestResult(ValidateSpecialRoundingCases<2>(reportTestCases), test_tag, "special rounding cases");
-	nrOfFailedTestCases = ReportTestResult(ValidateRounding<2>(reportTestCases), test_tag, "arithmetic rounding cases");
+	nrOfFailedTestCases += ReportTestResult(ValidateSpecialRoundingCases<3>(reportTestCases), test_tag, "to_double ties, 3 components");
+	nrOfFailedTestCases += ReportTestResult(ValidateSpecialRoundingCases<4>(reportTestCases), test_tag, "to_double ties, 4 components");
+	nrOfFailedTestCases += ReportTestResult(ValidateSpecialRoundingCases<5>(reportTestCases), test_tag, "to_double ties, 5 components");
+	nrOfFailedTestCases += ReportTestResult(ValidateRounding<2>(reportTestCases), test_tag, "to_double of random pairs");
+	nrOfFailedTestCases += ReportTestResult(ValidateRounding<3>(reportTestCases), test_tag, "to_double of random triples");
+	nrOfFailedTestCases += ReportTestResult(ValidateRounding<4>(reportTestCases), test_tag, "to_double of random quadruples");
 
 #endif
 

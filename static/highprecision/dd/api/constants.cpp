@@ -8,6 +8,7 @@
 #include <limits>
 #include <universal/number/dd/dd.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/multidouble_api_checks.hpp>
 #include <universal/verification/test_suite_arithmetic.hpp>
 #include <universal/verification/test_suite_randoms.hpp>
 
@@ -163,7 +164,7 @@ namespace sw {
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -188,6 +189,38 @@ try {
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+	// the stored constants and their decimal digits, shared by both branches
+	struct constant_kv {
+		std::string name;
+		std::string digits;
+		dd value;
+	} constant_symbol_table[] = {
+		{ "dd_2pi", "6.283185307179586476925286766559005768", dd_2pi },
+		{ "dd_pi" , "3.141592653589793238462643383279502884", dd_pi },
+		{ "dd_pi2", "1.570796326794896619231321691639751442", dd_pi_2 },
+		{ "dd_pi4", "0.785398163397448309615660845819875721", dd_pi_4 },
+
+		{ "dd_e"  , "2.718281828459045235360287471352662498", dd_e },
+
+		{ "dd_ln2", "0.693147180559945309417232121458176568", dd_ln2 },
+		{ "dd_ln10", "2.302585092994045684017991454684364208", dd_ln10 },
+
+		{ "dd_lge", "1.442695040888963407359924681001892137", dd_lge },
+		{ "dd_lg10", "3.321928094887362347870319429489390176", dd_lg10 },
+
+		{ "dd_log2", "0.693147180559945309417232121458176568", dd_log2 },   // dd_log2 is ln(2), as dd_ln2 (multidouble_constant_tables.hpp)
+		{ "dd_loge", "0.434294481903251827651128918916605082", dd_loge },
+
+		{ "dd_sqrt2", "1.414213562373095048801688724209698079", dd_sqrt2 },
+		{ "dd_sqrt3", "1.732050807568877293527446341505872367", dd_sqrt3 },
+		{ "dd_sqrt5", "2.236067977499789696409173668731276235", dd_sqrt5 },
+
+		{ "dd_1_pi", "0.318309886183790671537767526745028724", dd_1_pi },
+		{ "dd_2_pi", "0.636619772367581343075535053490057448", dd_2_pi },
+		{ "dd_1_e", "0.367879441171442321595523770161460867", dd_1_e },
+		{ "dd_1_sqrt2", "0.707106781186547524400844362104849039", dd_1_sqrt2 },
+	};
 
 #if MANUAL_TESTING
 
@@ -248,36 +281,6 @@ try {
 	VerifyParse("12.5e200");
 
 	std::cout << "verifying constants\n";
-	struct constant_kv {
-		std::string name;
-		std::string digits;
-		dd value;
-	} constant_symbol_table[] = {
-		{ "dd_2pi", "6.283185307179586476925286766559005768", dd_2pi },
-		{ "dd_pi" , "3.141592653589793238462643383279502884", dd_pi },
-		{ "dd_pi2", "1.570796326794896619231321691639751442", dd_pi_2 },
-		{ "dd_pi4", "0.785398163397448309615660845819875721", dd_pi_4 },
-
-		{ "dd_e"  , "2.718281828459045235360287471352662498", dd_e },
-
-		{ "dd_ln2", "0.693147180559945309417232121458176568", dd_ln2 },
-		{ "dd_ln10", "2.302585092994045684017991454684364208", dd_ln10 },
-
-		{ "dd_lge", "1.442695040888963407359924681001892137", dd_lge },
-		{ "dd_lg10", "3.321928094887362347870319429489390176", dd_lg10 },
-
-		{ "dd_log2", "0.301029995663981195213738894724493027", dd_log2 },
-		{ "dd_loge", "0.434294481903251827651128918916605082", dd_loge },
-
-		{ "dd_sqrt2", "1.414213562373095048801688724209698079", dd_sqrt2 },
-		{ "dd_sqrt3", "1.732050807568877293527446341505872367", dd_sqrt3 },
-		{ "dd_sqrt5", "2.236067977499789696409173668731276235", dd_sqrt5 },
-
-		{ "dd_1_pi", "0.318309886183790671537767526745028724", dd_1_pi },
-		{ "dd_2_pi", "0.636619772367581343075535053490057448", dd_2_pi },
-		{ "dd_1_e", "0.367879441171442321595523770161460867", dd_1_e },
-		{ "dd_1_sqrt2", "0.707106781186547524400844362104849039", dd_1_sqrt2 },
-	};
 
 	//constexpr long double SQRT_2 = 1.41421356237309504880168872420969807856967187537694L;
 	//constexpr long double SQRT_3 = 1.73205080756887729352744634150587236694280525381038L;
@@ -351,7 +354,12 @@ dd_1_sqrt2      : 7.07106781186547524400844284283272e-01 vs 7.071067811865475244
 #else  // !MANUAL_TESTING
 
 #if REGRESSION_LEVEL_1
-
+	{
+		using namespace sw::universal::multidouble_verification;
+		nrOfFailedTestCases += ReportTestResult(VerifyScientificParse<dd>("dd", reportTestCases), "dd", "scientific notation");
+		nrOfFailedTestCases += ReportTestResult(VerifyDigitTable<dd>("dd", constant_symbol_table, 0.0, reportTestCases), "dd", "constant digits");
+		nrOfFailedTestCases += ReportTestResult(VerifyConstructions<dd>("dd", dd_pi_4, reportTestCases), "dd", "1/3 and 2/sqrt(pi)");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2
