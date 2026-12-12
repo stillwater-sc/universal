@@ -60,6 +60,9 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-11**: [Analysis and Error-Tracking Utilities (QA sweep #2201, tracking issue #2203)](./2026-12-11_analysis_error_tracking.md)
+  - Status: Complete -- 8 PRs merged (#2214-#2221)
+  - Focus: Resolve #2203 in seven PRs, one subsystem each: native long double, distill, error-tracking traits and shadows, recommenders, profilers, TrackedBounded/TrackedExact, and the remaining trackers with ubox_trace. #2221 repairs a test that two of them broke together on main.
 - **2026-12-10**: [Quire, Mixed-Type Conversion and Integer Comparison Exactness (QA sweep #2201)](./2026-12-10_quire_convert_exactness.md)
 - **2026-12-09**: [hfloat Wide-Exponent Arithmetic, the cfloat Exact-Reference Sanitizer Time, and blockbinary's Right Shift](./2026-12-09_hfloat_wide_exponent_and_sanitizer_time.md)
   - Status: Complete -- 3 PRs merged, #2192, #2185 and #2198 closed
@@ -339,4 +342,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-10
+**Last Updated:** 2026-12-11
