@@ -240,7 +240,10 @@ public:
                     }
                 }
             }
-            return r * 16.0;   // exact scaling; a result at or past 2^1024 rounds to infinity
+            // exact scaling; a result at or past 2^1024 rounds to infinity, returned without overflowing
+            if (r >= 0x1p1020) return inf;
+            if (r <= -0x1p1020) return -inf;
+            return r * 16.0;
         }
     }
 
@@ -265,14 +268,19 @@ public:
             for (size_t j = 0; j < np; ++j) {
                 double y = p[j];
                 if (magnitude(x) < magnitude(y)) { const double t = x; x = y; y = t; }
+                // decide before adding: an overflow is not a constant expression. Two values below 2^1023
+                // sum to at most max, so only a larger one of the same sign can overflow
+                if (magnitude(x) >= 0x1p1023 && y != 0.0 && ((x > 0.0) == (y > 0.0))) return false;
                 double lo{ 0.0 };
                 const double hi = sw::universal::quick_two_sum(x, y, lo);
                 if (hi == inf || hi == -inf) return false;
                 if (lo != 0.0) p[i++] = lo;
                 x = hi;
             }
-            p[i] = x;
-            np = i + 1;
+            // a zero partial is dropped: the top partial is then zero only when the whole sum is,
+            // and the cancellation of {-2^1023, 2^1023} cannot hide the partials below it
+            if (x != 0.0) p[i++] = x;
+            np = i;
         }
         if (np == 0) { p[0] = 0.0; np = 1; }
         return true;

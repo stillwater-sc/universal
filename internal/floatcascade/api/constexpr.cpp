@@ -9,6 +9,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <limits>
 
 #include <universal/internal/floatcascade/floatcascade.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -32,6 +33,15 @@ namespace sw { namespace universal {
 		              "to_double rounds once at compile time: the tail breaks the tie");
 		static_assert(std::bit_cast<std::uint64_t>(floatcascade<2>(-0.0).to_double()) == 0x8000'0000'0000'0000ull,
 		              "-0 converts to -0");
+
+		// a partial sum that would overflow takes the scaled path before it adds: an overflow is not a
+		// constant expression
+		static_assert(floatcascade<3>(std::array<double, 3>{ 0x1p1023, 0x1p1023, -0x1p1023 }).to_double() == 0x1p1023,
+		              "{2^1023, 2^1023, -2^1023} converts at compile time");
+		static_assert(floatcascade<4>(std::array<double, 4>{ 0x1p1023, 0x1p1023, -0x1p1023, -0x1p1023 }).to_double() == 0.0,
+		              "{2^1023, 2^1023, -2^1023, -2^1023} is 0 at compile time");
+		static_assert(floatcascade<2>(std::array<double, 2>{ 0x1p1023, 0x1p1023 }).to_double() == std::numeric_limits<double>::infinity(),
+		              "{2^1023, 2^1023} is inf at compile time");
 
 		constexpr bool twoSumExact = [] {
 			double x{}, y{};
