@@ -135,10 +135,11 @@ public:
 
 
 
-    // Conversion to double, rounded once to nearest. The tail below the leading component is summed
-    // with round-to-odd, which keeps a sticky bit far below the leading component's last place, so
-    // the final addition rounds the exact value. Adding the components in plain double rounded the
-    // tail first: {1, 2^-53, 2^-200} lies above the tie at 1 + 2^-53 and went to 1 (#2205).
+    // Conversion to double: the exact sum of the components, rounded once to nearest even, for any
+    // components, ordered or not. The components are first made into exact nonoverlapping partials,
+    // which are then summed from the largest with the half-way correction of Shewchuk's msum (as in
+    // Python's math.fsum). Adding the components in plain double rounded the tail first, so
+    // {1, 2^-53, 2^-200} went to 1 instead of 1 + 2^-52 (#2205).
     constexpr double to_double() const {
         // a zero converts from its leading component, so -0 stays -0: (-0) + (+0) is +0 (#2107)
         if (e[0] == 0.0) {
@@ -150,22 +151,49 @@ public:
             return e[0];
         }
         else {
-            double tail = e[N - 1];
-            for (size_t k = N - 1; k-- > 1;) {
-                double err{ 0.0 };
-                double t = sw::universal::two_sum(e[k], tail, err);
-                // round to odd: an inexact sum with an even last bit moves one unit toward the residual
-                if (err != 0.0) {   // two_sum leaves no residual for a non-finite sum
-                    std::uint64_t bits = sw::bit_cast<std::uint64_t>(t);
-                    if ((bits & 1u) == 0u) {
-                        const bool away = ((t > 0.0) == (err > 0.0));
-                        bits = away ? bits + 1u : bits - 1u;
-                        t = sw::bit_cast<double>(bits);
-                    }
-                }
-                tail = t;
+            constexpr double inf = std::numeric_limits<double>::infinity();
+            bool finite = true;
+            for (size_t k = 0; k < N; ++k) finite = finite && (e[k] == e[k]) && (e[k] != inf) && (e[k] != -inf);
+            if (!finite) {   // an infinity or a NaN decides the result: plain addition gives it
+                double sum = e[0];
+                for (size_t k = 1; k < N; ++k) sum += e[k];
+                return sum;
             }
-            return e[0] + tail;
+            auto magnitude = [](double v) { return v < 0.0 ? -v : v; };
+            // exact nonoverlapping partials, in increasing magnitude: their sum is the components' sum
+            double p[N]{};
+            size_t n = 0;
+            for (size_t k = 0; k < N; ++k) {
+                double x = e[k];
+                size_t i = 0;
+                for (size_t j = 0; j < n; ++j) {
+                    double y = p[j];
+                    if (magnitude(x) < magnitude(y)) { const double t = x; x = y; y = t; }
+                    double lo{ 0.0 };
+                    const double hi = sw::universal::quick_two_sum(x, y, lo);
+                    if (lo != 0.0) p[i++] = lo;
+                    x = hi;
+                }
+                p[i] = x;
+                n = i + 1;
+            }
+            // sum from the largest partial down, until a sum is inexact
+            size_t k = n - 1;
+            double hi = p[k];
+            double lo = 0.0;
+            while (k > 0) {
+                const double x = hi;
+                const double y = p[--k];
+                hi = sw::universal::quick_two_sum(x, y, lo);
+                if (lo != 0.0) break;
+            }
+            // a residual of exactly half an ulp is a tie only if nothing below it pulls the same way
+            if (k > 0 && ((lo < 0.0 && p[k - 1] < 0.0) || (lo > 0.0 && p[k - 1] > 0.0))) {
+                const double y = lo * 2.0;
+                const double x = hi + y;
+                if (y == x - hi) hi = x;
+            }
+            return hi;
         }
     }
 

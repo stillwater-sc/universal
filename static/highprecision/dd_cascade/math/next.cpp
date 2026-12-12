@@ -43,7 +43,10 @@ int VerifyNextAfter(bool reportTestCases) {
 	const double inf = std::numeric_limits<double>::infinity();
 	const Real up(inf), down(-inf);
 	const Real values[] = { Real(1.0), Real(-1.0), Real(0.1), Real(3.0) / Real(7.0), Real(1.0e300), Real(-2.5e-300),
-	                        Real(1.0) + Real(std::ldexp(1.0, -80)), Real(-1024.0) - Real(std::ldexp(1.0, -70)) };
+	                        Real(1.0) + Real(std::ldexp(1.0, -80)), Real(-1024.0) - Real(std::ldexp(1.0, -70)),
+	                        // a low limb of half an ulp of the high one: the step carries into the high limb
+	                        Real(1.0) + Real(std::ldexp(1.0, -53)), Real(-1.0) - Real(std::ldexp(1.0, -53)),
+	                        Real(1.0 + std::ldexp(1.0, -52)) + Real(std::ldexp(1.0, -53)) };
 	for (const Real& x : values) {
 		const Real a = nextafter(x, up), b = nextafter(x, down);
 		if (!(a > x)) fail("nextafter(x, +inf) is not above x", x);

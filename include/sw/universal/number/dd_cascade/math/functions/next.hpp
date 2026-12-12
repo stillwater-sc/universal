@@ -38,11 +38,19 @@ namespace sw { namespace universal {
 		if (x.iszero()) return dd_cascade(std::nextafter(0.0, dir));
 		if (x.isinf()) return (dir > 0.0) ? std::numeric_limits<dd_cascade>::lowest() : (std::numeric_limits<dd_cascade>::max)();
 		// step the low limb, then renormalize: |high| >= |low| keeps fast two-sum exact
-		const double hi = x.high();
-		const double lo = std::nextafter(x.low(), dir);
-		const double s = hi + lo;
-		if (!std::isfinite(s)) return dd_cascade(s);   // a step past max(): the infinity alone, not (inf, -inf)
-		return dd_cascade(s, lo - (s - hi));
+		auto step = [](double hi, double lo) {
+			const double s = hi + lo;
+			if (!std::isfinite(s)) return dd_cascade(s);   // a step past max(): the infinity alone, not (inf, -inf)
+			return dd_cascade(s, lo - (s - hi));
+		};
+		const dd_cascade next = step(x.high(), std::nextafter(x.low(), dir));
+		if (next.isinf()) return next;
+		// a carry into the high limb can leave the low limb in a finer binade: (1, 2^-53) stepped up
+		// is (1 + 2^-52, -2^-53 + 2^-105), and (1 + 2^-52, -2^-53 + 2^-106) lies between the two.
+		// One unit of the new low limb back toward x finds it (#2205)
+		const dd_cascade closer = step(next.high(), std::nextafter(next.low(), -dir));
+		const bool between = (dir > 0.0) ? (x < closer && closer < next) : (next < closer && closer < x);
+		return between ? closer : next;
 	}
 		
 	/* TODO

@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <iostream>
 #include <sstream>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <random>
@@ -47,6 +48,47 @@ namespace sw::universal {
 	    c[N - 1] = -0x1p-300;                           check(c, 1.0 + 0x1p-52, "(1 + 2^-52) + 2^-53 - 2^-300 is below the tie");
 	    c = {}; c[0] = -1.0; c[1] = -half; c[N - 1] = -0x1p-150; check(c, -1.0 - 0x1p-52, "-(1 + 2^-53 + 2^-150) is below the tie");
 	    c = {}; c[0] = -0.0;                            check(c, -0.0, "-0 stays -0");
+	    return nrTestFailures;
+    }
+
+    // the components need not be ordered or nonoverlapping: to_double rounds their exact sum. Summing
+    // the tail with round-to-odd assumed ordered limbs, so {1, -1, 2^-54, 0} converted to 2^-53 (#2205)
+    int ValidateUnorderedComponents(bool reportTestCases) {
+	    int nrTestFailures = 0;
+	    auto check = [&](const std::array<double, 4>& c, double expected, const char* what) {
+		    const double got = floatcascade<4>(c).to_double();
+		    if (got != expected || std::signbit(got) != std::signbit(expected)) {
+			    ++nrTestFailures;
+			    if (reportTestCases) std::cerr << "FAIL: floatcascade<4> " << what << ": " << got << " expected " << expected << '\n';
+		    }
+	    };
+	    check({ 1.0, -1.0, 0x1p-54, 0.0 }, 0x1p-54, "{1, -1, 2^-54} cancels to 2^-54");
+	    check({ 1e16, 1.0, -1e16, 0x1p-60 }, 1.0, "{1e16, 1, -1e16, 2^-60} is 1 + 2^-60");
+	    check({ 1.0, 1.0, 0x1p-52, 0.0 }, 2.0, "{1, 1, 2^-52} is a tie at 2, to even");
+	    check({ 1.0, 1.0, 0x1p-52, 0x1p-300 }, 2.0 + 0x1p-51, "{1, 1, 2^-52, 2^-300} is above the tie");
+	    check({ 0x1p-200, 0x1p-53, 0.0, 1.0 }, 1.0 + 0x1p-52, "ascending {2^-200, 2^-53, 0, 1} is above the tie");
+
+	    // the sum does not depend on the order of the components
+	    std::mt19937_64 rng(2205);
+	    std::uniform_real_distribution<double> mant(-2.0, 2.0);
+	    std::uniform_int_distribution<int> expo(-60, 0);
+	    int mismatches = 0;
+	    for (int i = 0; i < 5000; ++i) {
+		    std::array<double, 4> c{};
+		    for (double& v : c) v = std::ldexp(mant(rng), expo(rng));
+		    if (i % 2 == 0) c[1] = -c[0] + std::ldexp(mant(rng), expo(rng) - 50);   // near-cancellation
+		    std::array<double, 4> q = c;
+		    std::sort(q.begin(), q.end());
+		    const double reference = floatcascade<4>(q).to_double();
+		    do {
+			    const double got = floatcascade<4>(q).to_double();
+			    if (got != reference) { ++mismatches; break; }
+		    } while (std::next_permutation(q.begin(), q.end()));
+	    }
+	    if (mismatches > 0) {
+		    nrTestFailures += mismatches;
+		    if (reportTestCases) std::cerr << "FAIL: floatcascade<4>::to_double depends on the order of the components in " << mismatches << " of 5000 cases\n";
+	    }
 	    return nrTestFailures;
     }
 
@@ -135,6 +177,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(ValidateRounding<2>(reportTestCases), test_tag, "to_double of random pairs");
 	nrOfFailedTestCases += ReportTestResult(ValidateRounding<3>(reportTestCases), test_tag, "to_double of random triples");
 	nrOfFailedTestCases += ReportTestResult(ValidateRounding<4>(reportTestCases), test_tag, "to_double of random quadruples");
+	nrOfFailedTestCases += ReportTestResult(ValidateUnorderedComponents(reportTestCases), test_tag, "to_double of unordered components");
 
 #endif
 
