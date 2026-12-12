@@ -109,13 +109,22 @@ inline void tracked_split(T a, T& hi, T& lo) {
 	}
 }
 
-/// Dekker's product residual: a * b - p, exact for one binary format
+/// Dekker's product residual: a * b - p, exact for one binary format. The operands are scaled,
+/// exactly, into [1, 2) first: splitting max() rescaled its high part past max(), and
+/// 0 * max() got a NaN residual (0 * inf) for an exact zero product.
 template<typename T>
 inline T tracked_dekker_residual(T a, T b, T p) {
+	if (a == T(0) || b == T(0)) return T(0);
+	const int ea = std::ilogb(a);
+	const int eb = std::ilogb(b);
+	const T as = std::scalbn(a, -ea);
+	const T bs = std::scalbn(b, -eb);
+	const T ps = std::scalbn(p, -(ea + eb));
 	T a_hi, a_lo, b_hi, b_lo;
-	tracked_split(a, a_hi, a_lo);
-	tracked_split(b, b_hi, b_lo);
-	return ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;
+	tracked_split(as, a_hi, a_lo);
+	tracked_split(bs, b_hi, b_lo);
+	const T rs = ((a_hi * b_hi - ps) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;
+	return std::scalbn(rs, ea + eb);
 }
 
 /// long double products use fma, except on MinGW, whose CRT fmal is not correctly rounded
@@ -381,12 +390,14 @@ public:
 		T err;
 		T prod = detail::tracked_two_prod(value_, rhs.value_, err);
 
-		// Error propagation in multiplication
-		double a = static_cast<double>(value_);
-		double b = static_cast<double>(rhs.value_);
-		double prop_error = std::abs(a) * rhs.cumulative_error_ +
-		                    std::abs(b) * cumulative_error_;
-		double total_error = prop_error + std::abs(static_cast<double>(err));
+		// Error propagation: |a| eb + |b| ea, in common_type<T, double> and only for a nonzero
+		// error: a long double of 2^2000 narrowed to inf in double, and inf * 0 made an exact
+		// product's error NaN
+		using P = std::common_type_t<T, double>;
+		P prop = P(0);
+		if (rhs.cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(value_)) * static_cast<P>(rhs.cumulative_error_);
+		if (cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(rhs.value_)) * static_cast<P>(cumulative_error_);
+		double total_error = static_cast<double>(prop) + std::abs(static_cast<double>(err));
 
 		return TrackedExact(prod, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);
@@ -397,8 +408,8 @@ public:
 		return *this * TrackedExact(rhs);
 	}
 
-	/// Division with exact error tracking
-	/// Division is computed as a * (1/b), tracking the error in reciprocal
+	/// Division with exact error tracking: q = a / b correctly rounded, its rounding error from
+	/// the exact residual a - q*b, and the operands' errors propagated
 	/// Note: Division doesn't cause absorption, but propagates absorption count
 	TrackedExact operator/(const TrackedExact& rhs) const {
 		if (rhs.value_ == T(0)) {

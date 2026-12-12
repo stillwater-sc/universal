@@ -615,6 +615,30 @@ namespace {
 			fails += expect_true(!u.is_exact(), "denorm_min / 2 is not exact", reportTestCases);
 			TrackedExact<double> v = TrackedExact<double>(2.0 * dmin) / TrackedExact<double>(2.0);
 			fails += expect_true(v.value() == dmin && v.is_exact(), "2 denorm_min / 2 is exact", reportTestCases);
+			// an exact zero product of max(): Dekker's split rescaled max()'s high part past max(),
+			// and 0 * inf gave a NaN residual (any target without FMA, and MinGW's long double)
+			{
+				double r = 1.0;
+				detail::tracked_two_prod(0.0, maxd, r);
+				fails += expect_true(r == 0.0, "two_prod(0, max) has residual 0", reportTestCases);
+				fails += expect_true(detail::tracked_dekker_residual(0.0, maxd, 0.0) == 0.0, "Dekker residual of 0 * max is 0", reportTestCases);
+				const double h = std::ldexp(1.0, 1000);
+				const double ph = h * 1.5;
+				fails += expect_true(detail::tracked_dekker_residual(h, 1.5, ph) == 0.0, "Dekker residual of 2^1000 * 1.5 is 0", reportTestCases);
+				const double third = 1.0 / 3.0, big = maxd / 4.0;
+				const double pb = big * third;
+				fails += expect_true(detail::tracked_dekker_residual(big, third, pb) == std::fma(big, third, -pb), "Dekker residual near max matches fma", reportTestCases);
+				const long double ldmax = std::numeric_limits<long double>::max();
+				fails += expect_true(detail::tracked_dekker_residual(0.0L, ldmax, 0.0L) == 0.0L, "long double Dekker residual of 0 * max is 0", reportTestCases);
+				TrackedExact<double> z = TrackedExact<double>(0.0) * TrackedExact<double>(maxd);
+				fails += expect_true(z.is_exact(), "0 * max is exact", reportTestCases);
+			}
+			if constexpr (std::numeric_limits<long double>::max_exponent > 1024) {
+				// propagation in long double: 2^2000 narrowed to inf in double, and inf * 0 = NaN
+				using L = long double;
+				TrackedExact<L> p2 = TrackedExact<L>(std::ldexp(L(1), 2000)) * TrackedExact<L>(L(2));
+				fails += expect_true(p2.is_exact(), "2^2000 * 2 in long double is exact", reportTestCases);
+			}
 			// an infinite operand propagates without inventing an error
 			TrackedExact<double> i = TrackedExact<double>(std::numeric_limits<double>::infinity()) + TrackedExact<double>(1.0);
 			fails += expect_true(i.is_exact(), "inf + 1 propagates", reportTestCases);
