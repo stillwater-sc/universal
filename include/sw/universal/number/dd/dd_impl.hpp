@@ -32,6 +32,7 @@
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
 #include <universal/numerics/range_limit_add.hpp>   // add_at_range_limit (#1891)
+#include <universal/numerics/integer_split.hpp>   // exact 64-bit integers (#2205)
 #include <universal/number/shared/nan_encoding.hpp>
 #include <universal/number/shared/infinite_encoding.hpp>
 #include <universal/number/shared/specific_value_encoding.hpp>
@@ -882,13 +883,15 @@ protected:
 
 	// HELPER methods
 
+	// every 64-bit integer exactly, in two limbs: dd(2^53 + 1) was 2^53 (#2205)
 	constexpr dd& convert_signed(int64_t v) noexcept {
 		if (0 == v) {
 			setzero();
 		}
 		else {
-			hi = static_cast<double>(v);
-			lo = 0.0;
+			const integer_split_limbs r = split_signed_integer(v);
+			hi = r.high;
+			lo = r.low;
 		}
 		return *this;
 	}
@@ -898,8 +901,9 @@ protected:
 			setzero();
 		}
 		else {
-			hi = static_cast<double>(v);
-			lo = 0.0;
+			const integer_split_limbs r = split_unsigned_integer(v);
+			hi = r.high;
+			lo = r.low;
 		}
 		return *this;
 	}

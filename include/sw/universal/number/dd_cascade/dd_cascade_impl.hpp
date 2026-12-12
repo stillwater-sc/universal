@@ -18,6 +18,7 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include <universal/numerics/integer_split.hpp>   // exact 64-bit integers (#2205)
 #include <universal/utility/bit_cast.hpp>
 #include <universal/internal/floatcascade/floatcascade.hpp>   // the arithmetic substrate; its text and
                                                               // stream layers are separate headers now (#1334)
@@ -135,13 +136,13 @@ public:
     constexpr dd_cascade(signed char iv)         noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
     constexpr dd_cascade(short iv)               noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
     constexpr dd_cascade(int iv)                 noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
-    constexpr dd_cascade(long iv)                noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
-    constexpr dd_cascade(long long iv)           noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
+    constexpr dd_cascade(long iv)                noexcept : cascade{} { convert_signed(iv); }   // exact past 2^53 (#2205)
+    constexpr dd_cascade(long long iv)           noexcept : cascade{} { convert_signed(iv); }   // exact past 2^53 (#2205)
     constexpr dd_cascade(char iv)                noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
     constexpr dd_cascade(unsigned short iv)      noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
     constexpr dd_cascade(unsigned int iv)        noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
-    constexpr dd_cascade(unsigned long iv)       noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
-    constexpr dd_cascade(unsigned long long iv)  noexcept : cascade{} { cascade[0] = static_cast<double>(iv); }
+    constexpr dd_cascade(unsigned long iv)       noexcept : cascade{} { convert_unsigned(iv); }   // exact past 2^53 (#2205)
+    constexpr dd_cascade(unsigned long long iv)  noexcept : cascade{} { convert_unsigned(iv); }   // exact past 2^53 (#2205)
 
     // assignment operators for native types
     constexpr dd_cascade& operator=(signed char rhs)        noexcept { return convert_signed(rhs); }
@@ -568,12 +569,18 @@ protected:
     // HELPER methods
 
     constexpr dd_cascade& convert_signed(int64_t v) noexcept {
-        cascade.set(static_cast<double>(v));
+        // every 64-bit integer exactly, in two limbs: double(v) alone dropped the low bits (#2205)
+        const integer_split_limbs r = split_signed_integer(v);
+        cascade.set(r.high);
+        cascade[1] = r.low;
         return *this;
     }
 
     constexpr dd_cascade& convert_unsigned(uint64_t v) noexcept {
-        cascade.set(static_cast<double>(v));
+        // every 64-bit integer exactly, in two limbs: double(v) alone dropped the low bits (#2205)
+        const integer_split_limbs r = split_unsigned_integer(v);
+        cascade.set(r.high);
+        cascade[1] = r.low;
         return *this;
     }
 

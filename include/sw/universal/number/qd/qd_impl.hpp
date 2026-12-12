@@ -48,6 +48,7 @@
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
 #include <universal/numerics/range_limit_add.hpp>   // add_at_range_limit (#1891)
+#include <universal/numerics/integer_split.hpp>   // exact 64-bit integers (#2205)
 #include <universal/number/shared/nan_encoding.hpp>
 #include <universal/number/shared/infinite_encoding.hpp>
 #include <universal/number/shared/specific_value_encoding.hpp>
@@ -1114,8 +1115,10 @@ protected:
 			setzero();
 		}
 		else {
-			x[0] = static_cast<double>(v);
-			x[1] = static_cast<double>(v - static_cast<int64_t>(x[0]));
+			// exact in two limbs; v - int64_t(x[0]) overflowed when x[0] rounded up to 2^63 (#2205)
+			const integer_split_limbs r = split_signed_integer(v);
+			x[0] = r.high;
+			x[1] = r.low;
 			x[2] = 0.0;   // isone() reads every limb (#2204)
 			x[3] = 0.0;
 		}
@@ -1127,8 +1130,10 @@ protected:
 			setzero();
 		}
 		else {
-			x[0] = static_cast<double>(v);
-			x[1] = static_cast<double>(v - static_cast<uint64_t>(x[0]));  // difference is always positive
+			// exact in two limbs; uint64_t(x[0]) was undefined when x[0] rounded up to 2^64 (#2205)
+			const integer_split_limbs r = split_unsigned_integer(v);
+			x[0] = r.high;
+			x[1] = r.low;
 			x[2] = 0.0;   // isone() reads every limb (#2204)
 			x[3] = 0.0;
 		}
