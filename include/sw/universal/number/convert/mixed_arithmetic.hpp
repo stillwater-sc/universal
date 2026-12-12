@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <universal/traits/cross_type_traits.hpp>
 #include <universal/number/convert/universal_convert.hpp>
 #include <universal/number/convert/exact_intermediate.hpp>   // the blocktriple intermediate (#2209)
@@ -68,13 +69,26 @@ namespace detail {
 		else return false;
 	}
 
+	// significand bits below the leading one: precision_bits_v reads fbits, the fraction alone for a
+	// fixed-point type, so fixpnt<64,16> counted 16 and its 63-bit values took the double route
+	// (CodeRabbit on #2209); numeric_limits<T>::digits - 1 counts its integer bits as well
+	template<typename T>
+	inline constexpr unsigned significand_bits_v = [] {
+		unsigned b = precision_bits_v<T>;
+		if constexpr (has_limits_v<T>) {
+			constexpr int d = std::numeric_limits<T>::digits - 1;
+			if (d > 0 && static_cast<unsigned>(d) > b) b = static_cast<unsigned>(d);
+		}
+		return b;
+	}();
+
 	// both types fit a double by range and precision. For a binary type every value is then a double, so
 	// comparisons are exact in double; an lns value 2^(m / 2^rbits) is not, and its comparisons take
 	// the exponent domain first (mixed_compare, CodeRabbit on #2209)
 	template<typename T1, typename T2>
 	inline constexpr bool exact_in_double_v =
 		fits_double_range_v<T1> && fits_double_range_v<T2> &&
-		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u;
+		significand_bits_v<T1> <= 52u && significand_bits_v<T2> <= 52u;
 
 	// the arithmetic operators compute in double when every value of both is a double, or when one is
 	// an exact type and both lie inside double's range: an exact promoted type would truncate the
@@ -102,7 +116,7 @@ namespace detail {
 	// or underflows it, or a zero divisor (the type's own division signals it) takes the promoted type.
 	template<typename T1, typename T2, typename R>
 	inline constexpr bool narrow_values_v =
-		precision_bits_v<T1> <= 52u && precision_bits_v<T2> <= 52u && precision_bits_v<R> <= 50u;
+		significand_bits_v<T1> <= 52u && significand_bits_v<T2> <= 52u && significand_bits_v<R> <= 50u;
 
 	// whether v is exactly the double d; an infinity only from an infinite v: a saturating cfloat's maxpos
 	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
@@ -350,12 +364,13 @@ namespace detail {
 
 	// a op= b in the left type's own compound operator: an accumulator may define += without +
 	// (CodeRabbit on #2209)
+	// the converted operand is a temporary, passed on as one: an op= taking X&& alone keeps compiling
 	template<char op, typename X>
-	constexpr void apply_compound(X& a, const X& b) {
-		if constexpr (op == '+') a += b;
-		else if constexpr (op == '-') a -= b;
-		else if constexpr (op == '*') a *= b;
-		else a /= b;
+	constexpr void apply_compound(X& a, X&& b) {
+		if constexpr (op == '+') a += std::move(b);
+		else if constexpr (op == '-') a -= std::move(b);
+		else if constexpr (op == '*') a *= std::move(b);
+		else a /= std::move(b);
 	}
 
 	template<char op, typename X>

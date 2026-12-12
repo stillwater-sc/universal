@@ -1291,6 +1291,29 @@ struct compound_only_accumulator {
 	constexpr compound_only_accumulator& operator/=(const compound_only_accumulator& r) { v /= r.v; return *this; }
 };
 
+// an accumulator whose op= takes a temporary only: the converted operand is passed on as one
+struct rvalue_only_accumulator {
+	double v;
+	constexpr rvalue_only_accumulator() : v(0.0) {}
+	explicit constexpr rvalue_only_accumulator(double d) : v(d) {}
+	explicit constexpr operator double() const { return v; }
+	constexpr bool iszero() const { return v == 0.0; }
+	constexpr bool sign() const { return v < 0.0; }
+	constexpr rvalue_only_accumulator& operator+=(rvalue_only_accumulator&& r) { v += r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator-=(rvalue_only_accumulator&& r) { v -= r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator*=(rvalue_only_accumulator&& r) { v *= r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator/=(rvalue_only_accumulator&& r) { v /= r.v; return *this; }
+};
+
+// integer op= fixpnt in a constant expression: the intermediate reaches integer and fixpnt normalize()
+constexpr integer<64> constexpr_integer_compound(unsigned fixbits) {
+	integer<64> x(2);
+	fixpnt<32, 16> h{};
+	h.setbits(fixbits);
+	x += h;
+	return x;
+}
+
 // the lns comparison past int exponents and past 16 fraction bits, and the compound fallback
 int VerifyExactIntermediateLns(bool reportTestCases) {
 	int fails = 0;
@@ -1336,12 +1359,35 @@ int VerifyExactIntermediateLns(bool reportTestCases) {
 		using C16 = cfloat<16, 5, uint16_t, true, false, false>;
 		constexpr bool zeroEqual = [] { L8 a{}; a.setzero(); C16 b{}; b.setzero(); return a == b; }();
 		static_assert(zeroEqual, "lns<8,0>(0) == cfloat<16,5>(0) in a constant expression");
+		// a nonzero fraction reaches the squares: sqrt 2 against 1.5 (CodeRabbit on #2209)
+		constexpr bool sqrt2Below = [] { lns<16, 4, uint16_t> a{}; a.setbits(8); C16 b{}; b.setbits(0x3E00); return a < b && b > a; }();
+		static_assert(sqrt2Below, "lns<16,4>(sqrt 2) < cfloat<16,5>(1.5) in a constant expression");
+		// and integer op= fixpnt, exact and fractional right operands (CodeRabbit on #2209)
+		static_assert(constexpr_integer_compound(1u << 16) == integer<64>(3), "integer<64>(2) += fixpnt(1) in a constant expression");
+		static_assert(constexpr_integer_compound(1u << 15) == integer<64>(2), "integer<64>(2) += fixpnt(0.5) in a constant expression");
 	}
 	{
 		compound_only_accumulator acc(1.0);
 		acc += cfloat<16, 5, uint16_t, true, false, false>(0.5);
 		acc *= cfloat<16, 5, uint16_t, true, false, false>(2.0);
 		if (static_cast<double>(acc) != 3.0) fail("compound_only_accumulator(1) += 0.5, *= 2 is not 3");
+	}
+	{
+		rvalue_only_accumulator acc(1.0);
+		acc += cfloat<16, 5, uint16_t, true, false, false>(0.5);
+		acc -= cfloat<16, 5, uint16_t, true, false, false>(0.25);
+		if (static_cast<double>(acc) != 1.25) fail("rvalue_only_accumulator(1) += 0.5, -= 0.25 is not 1.25");
+	}
+	{
+		// a wide fixpnt counted only its 16 fraction bits and took the double route: maxpos = 2^47 - 2^-16
+		// rounded to 2^47 there (CodeRabbit on #2209)
+		using FX = fixpnt<64, 16, Saturate, uint32_t>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		const FX mx = std::numeric_limits<FX>::max();
+		const C p47(std::ldexp(1.0, 47));
+		if (!(mx < p47) || mx == p47) fail("fixpnt<64,16>(maxpos) is not below cfloat<32,8>(2^47)");
+		const auto d = mx - p47;
+		if (!(d == decltype(d)(-std::ldexp(1.0, -16)))) fail("fixpnt<64,16>(maxpos) - cfloat<32,8>(2^47) is not -2^-16");
 	}
 	return fails;
 }
