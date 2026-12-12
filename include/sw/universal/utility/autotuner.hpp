@@ -57,8 +57,6 @@ namespace detail {
     void measure_error(double computed, const RefType& ref, double& rel_err, bool& has_rel, double& ulp_err) {
         RefType diff = RefType(computed) - ref;
         if (diff < RefType(0)) diff = -diff;
-        const double d = static_cast<double>(diff);
-        double mag = std::abs(static_cast<double>(ref));
         if (ref == RefType(0)) {
             // a zero reference has no relative scale, but a nonzero result against it is wrong:
             // {2^54, B, -2^54, -B} sums to 0 in dd and to -2^25 in float, which measured 0 error
@@ -72,12 +70,15 @@ namespace detail {
             has_rel = true;
             rel_err = static_cast<double>(diff / (ref < RefType(0) ? -ref : ref));
         }
+        // the ulp ratio in RefType too, narrowing only the ratio: a long double difference of
+        // 2^-1075 is 0 in double, and FP64's 0 against it measured 0 ulps, not 0.5
         const double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
         if (!(eps > 0.0)) { ulp_err = 0.0; return; }
-        const double floorMag = static_cast<double>(std::numeric_limits<Real>::min());
-        if (floorMag > 0.0 && mag < floorMag) mag = floorMag;
-        if (!(mag > 0.0)) mag = std::numeric_limits<double>::min();
-        ulp_err = d / (eps * mag);
+        RefType mag = (ref < RefType(0)) ? -ref : ref;
+        const RefType floorMag = RefType(static_cast<double>(std::numeric_limits<Real>::min()));
+        if (floorMag > RefType(0) && mag < floorMag) mag = floorMag;
+        if (!(mag > RefType(0))) mag = RefType(std::numeric_limits<double>::min());
+        ulp_err = static_cast<double>(diff / (RefType(eps) * mag));
     }
 }
 

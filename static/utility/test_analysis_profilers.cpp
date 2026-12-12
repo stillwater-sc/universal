@@ -193,6 +193,15 @@ namespace sw { namespace universal {
 					nrOfFailedTests += check(!pt.meets_accuracy && pt.relative_error == 1.0, "FP64's 0 against a 1e-400 reference has relative error 1, got " + std::to_string(pt.relative_error), reportTestCases);
 				}
 			}
+			// the ulp error too: denorm_min * 0.5 = 2^-1075 in long double, 0 in double, which is
+			// half of FP64's floor ulp (eps * min = 2^-1074); the difference narrowed to 0 first
+			std::vector<std::pair<double, double>> half{ { std::numeric_limits<double>::denorm_min(), 0.5 } };
+			auto h = tiny.tuneBinaryFunction<long double>("half", [](auto a, auto b) { return a * b; }, half);
+			for (const auto& pt : h.all_points) {
+				if (pt.precision_name == "FP64") {
+					nrOfFailedTests += check(pt.mean_ulp_error == 0.5, "FP64's 0 against 2^-1075 is 0.5 ulp, got " + std::to_string(pt.mean_ulp_error), reportTestCases);
+				}
+			}
 		}
 		return nrOfFailedTests;
 	}
