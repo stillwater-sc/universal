@@ -77,6 +77,10 @@ namespace detail {
 	template<unsigned nbits, typename bt, IntegerNumberType NumberType>
 	struct is_integer_type<integer<nbits, bt, NumberType>> : std::true_type {};
 
+	template<typename T> struct is_cfloat_family : std::false_type {};
+	template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
+	struct is_cfloat_family<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
+
 	template<typename T> struct is_posit_or_cfloat : std::false_type {};
 	template<unsigned nbits, unsigned es, typename bt, bool hasSubnormals, bool hasMaxExpValues, bool isSaturating>
 	struct is_posit_or_cfloat<cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating>> : std::true_type {};
@@ -90,7 +94,7 @@ namespace detail {
 	constexpr bool triple_target() {
 		if constexpr (!triple_source_v<R>) return false;
 		else if constexpr (is_integer_type<R>::value) return true;
-		else if constexpr (is_cfloat_type<R>::value) return R::fbits >= 2u;
+		else if constexpr (is_cfloat_family<R>::value) return R::fbits >= 2u;
 		else return is_posit_or_cfloat<R>::value;
 	}
 	template<typename R>

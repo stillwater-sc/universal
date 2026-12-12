@@ -1212,6 +1212,16 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		const I top = std::numeric_limits<I>::max();
 		if (!(top * F(2.0) == top)) fail("integer<1100>(max) * fixpnt<32,16>(2) does not saturate");
 	}
+	{
+		// 0 / b for a nonzero b: the promoted integer made fixpnt(0.5) a zero divisor (CodeRabbit on #2209)
+		try {
+			if (!(integer<64>(0) / F(0.5) == integer<64>(0))) fail("integer<64>(0) / fixpnt<32,16>(0.5) is not 0");
+			integer<64> q(0); q /= F(-0.5);
+			if (!(q == integer<64>(0))) fail("integer<64>(0) /= fixpnt<32,16>(-0.5) is not 0");
+			if (!(I(0) / F(0.5) == I(0))) fail("integer<1100>(0) / fixpnt<32,16>(0.5) is not 0");
+		}
+		catch (...) { fail("integer(0) / fixpnt<32,16>(0.5) throws"); }
+	}
 	// comparisons from the normalized forms: the promoted integer read fixpnt(0.5) as 0
 	if (I(0) == F(0.5) || !(I(0) < F(0.5)) || !(I(1) > F(0.5)) || !(F(0.5) > I(0))) fail("integer<1100> against fixpnt<32,16>(0.5)");
 	if (!(I(-1) < F(-0.5)) || !(I(3) == F(3.0))) fail("integer<1100> against fixpnt<32,16>(-0.5) and 3");
@@ -1251,6 +1261,18 @@ int VerifyExactIntermediate(bool reportTestCases) {
 	const C above(std::ldexp(std::floor(std::sqrt(2.0) * 524288.0) + 1.0, -19));
 	if (!(r2 > below) || !(r2 < above) || r2 == below || r2 == above) fail("lns<16,4>(sqrt 2) between its cfloat<32,12> neighbours");
 	if (!(below < r2) || !(above > r2)) fail("cfloat<32,12> neighbours against lns<16,4>(sqrt 2)");
+	{
+		// inside double's range: the double image of sqrt(2) is rounded, and cfloat<64,11> holds it, so a
+		// comparison in double read them as equal (CodeRabbit on #2209)
+		using C64 = cfloat<64, 11, uint64_t, true, false, false>;
+		const double d = static_cast<double>(r2);
+		const C64 img{ d };
+		if (r2 == img || !(r2 != img)) fail("lns<16,4>(sqrt 2) equals its rounded double image in cfloat<64,11>");
+		// the image lies above sqrt 2 exactly when d * d > 2: the sign of (d * d - 2) + its fma residual
+		const double p = d * d;
+		const bool above2 = ((p - 2.0) + std::fma(d, d, -p)) > 0.0;
+		if (!(r2 < img) == above2 || (r2 > img) == above2) fail("lns<16,4>(sqrt 2) against its rounded double image is misordered");
+	}
 	return fails;
 }
 

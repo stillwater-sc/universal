@@ -68,7 +68,9 @@ namespace detail {
 		else return false;
 	}
 
-	// every value of T1 and of T2 is a double: comparisons are exact in double
+	// both types fit a double by range and precision. For a binary type every value is then a double, so
+	// comparisons are exact in double; an lns value 2^(m / 2^rbits) is not, and its comparisons take
+	// the exponent domain first (mixed_compare, CodeRabbit on #2209)
 	template<typename T1, typename T2>
 	inline constexpr bool exact_in_double_v =
 		fits_double_range_v<T1> && fits_double_range_v<T2> &&
@@ -338,6 +340,14 @@ namespace detail {
 		return (sa > 0) ? (mag <=> 0) : (0 <=> mag);
 	}
 
+	// 0 / b, b regular: a zero of R with the quotient's sign (0 for a type without a signed zero)
+	template<typename R, typename T1, typename T2>
+	constexpr R zero_quotient(const T1& a, const T2& b) {
+		R z = to_promoted<R>(a);
+		if (b.sign()) z = -z;
+		return z;
+	}
+
 	template<char op, typename X>
 	constexpr X apply_op(const X& a, const X& b) {
 		if constexpr (op == '+') return a + b;
@@ -365,6 +375,9 @@ namespace detail {
 				if (op_in_double<op>(lhs, rhs, r)) return Result(r);
 			}
 			if (takes_triple<Result>(lhs, rhs)) return op_in_triple<op, Result>(lhs, rhs);
+			// 0 / b for a nonzero b: the signed zero. The promoted type could turn b into a zero divisor:
+			// integer<64>(0) / fixpnt<32,16>(0.5) truncated 0.5 to 0 and divided by it (CodeRabbit on #2209)
+			if constexpr (op == '/') { if (lhs.iszero() && is_regular(rhs)) return zero_quotient<Result>(lhs, rhs); }
 			return apply_op<op>(to_promoted<Result>(lhs), to_promoted<Result>(rhs));
 		}
 		else if constexpr (computes_in_double_v<T1, T2>) {
@@ -397,6 +410,7 @@ namespace detail {
 				if (op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
 			}
 			if (takes_triple<T1>(lhs, rhs)) { lhs = op_in_triple<op, T1>(lhs, rhs); return; }
+			if constexpr (op == '/') { if (lhs.iszero() && is_regular(rhs)) { lhs = zero_quotient<T1>(lhs, rhs); return; } }
 			lhs = apply_op<op>(lhs, to_promoted<T1>(rhs));
 		}
 		else if constexpr (computes_in_double_v<T1, T2>) {
@@ -418,7 +432,19 @@ namespace detail {
 	constexpr std::partial_ordering mixed_compare(const T1& lhs, const T2& rhs) noexcept {
 		// double only where it holds both exactly: integer<64>(2^53 + 1) == cfloat<32,8>(2^53) read as
 		// equal through double (CodeRabbit on #2208); the promoted compare tells them apart
-		if constexpr (exact_in_double_v<T1, T2>) {
+		if constexpr ((is_lns_type<T1>::value && triple_source_v<T2>) || (triple_source_v<T1> && is_lns_type<T2>::value)) {
+			// an lns in the exponent domain: lns<24,0>(2^1100) against cfloat<32,12>(2^1100) went through
+			// double, where the lns overflowed, and the two compared unordered; inside double's range the
+			// double image of 2^(m / 2^rbits) is rounded, and a wide cfloat holds it (#2209)
+			std::partial_ordering order = std::partial_ordering::unordered;
+			if constexpr (is_lns_type<T1>::value) { if (lns_compare(lhs, rhs, order)) return order; }
+			else { if (lns_compare(rhs, lhs, order)) return 0 <=> order; }
+			using R = promote_t<T1, T2>;
+			if constexpr (exact_in_double_v<T1, T2>) return static_cast<double>(lhs) <=> static_cast<double>(rhs);
+			else if constexpr (std::is_same_v<R, T1>) return compare_promoted(lhs, rhs);
+			else return 0 <=> compare_promoted(rhs, lhs);
+		}
+		else if constexpr (exact_in_double_v<T1, T2>) {
 			return static_cast<double>(lhs) <=> static_cast<double>(rhs);
 		}
 		else if constexpr (bridge_comparable<T1, T2>) {
@@ -428,16 +454,6 @@ namespace detail {
 			// from the normalized forms, no conversion: an integer past double's range against a fixpnt
 			// went through the promoted integer, which truncated the fixpnt's fraction (#2209)
 			return source_compare(lhs, rhs);
-		}
-		else if constexpr ((is_lns_type<T1>::value && triple_source_v<T2>) || (triple_source_v<T1> && is_lns_type<T2>::value)) {
-			// an lns in the exponent domain: lns<24,0>(2^1100) against cfloat<32,12>(2^1100) went through
-			// double, where the lns overflowed, and the two compared unordered (#2209)
-			std::partial_ordering order = std::partial_ordering::unordered;
-			if constexpr (is_lns_type<T1>::value) { if (lns_compare(lhs, rhs, order)) return order; }
-			else { if (lns_compare(rhs, lhs, order)) return 0 <=> order; }
-			using R = promote_t<T1, T2>;
-			if constexpr (std::is_same_v<R, T1>) return compare_promoted(lhs, rhs);
-			else return 0 <=> compare_promoted(rhs, lhs);
 		}
 		else {
 			using R = promote_t<T1, T2>;
