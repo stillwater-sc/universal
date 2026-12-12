@@ -13,7 +13,7 @@
 // - Shadow: Higher precision shadow computation for posits, etc.
 // - Bounded: Interval arithmetic for rigorous bounds
 // - Statistical: ULP-based statistical model (fast, approximate)
-// - Inherent: Type natively tracks uncertainty (areal, interval, valid)
+// - Inherent: Type natively tracks uncertainty (interval, valid)
 //
 // Usage:
 //   #include <universal/utility/error_tracking_traits.hpp>
@@ -24,15 +24,20 @@
 //   static_assert(error_tracking_traits<float>::has_exact_errors);
 //   static_assert(error_tracking_traits<posit<32,2>>::default_strategy == ErrorStrategy::Shadow);
 //   static_assert(error_tracking_traits<lns<32,8>>::exact_multiplication);
-//   static_assert(error_tracking_traits<areal<32,8>>::tracks_uncertainty);
 //   static_assert(error_tracking_traits<interval<double>>::is_interval_type);
 //
 //   // Get shadow type for any number system
 //   using ShadowType = typename error_tracking_traits<posit<32,2>>::shadow_type;
 
 #include <type_traits>
+#include <cfloat>    // LDBL_MANT_DIG
 #include <cstdint>
+#include <limits>
 #include <ostream>
+#include <universal/number/valid/valid_fwd.hpp>   // valid<nbits, es, bt>: one declaration, not a second one here
+#include <universal/number/dd/dd_fwd.hpp>
+#include <universal/number/qd/qd_fwd.hpp>
+#include <universal/number/ereal/ereal_fwd.hpp>
 
 namespace sw { namespace universal {
 
@@ -46,7 +51,7 @@ enum class ErrorStrategy {
 	Shadow,      ///< Higher precision shadow computation
 	Bounded,     ///< Interval arithmetic for rigorous bounds
 	Statistical, ///< ULP-based statistical model (fast, approximate)
-	Inherent     ///< Type natively tracks error (areal, interval, valid)
+	Inherent     ///< Type natively tracks error (interval, valid)
 };
 
 // ============================================================================
@@ -73,9 +78,79 @@ class areal;
 template<typename Scalar>
 class interval;
 
-// valid: posit-based interval arithmetic
-template<unsigned nbits, unsigned es>
-class valid;
+// valid: posit-based interval arithmetic. Declared by valid_fwd.hpp, with its block type: a
+// second, two-parameter declaration here conflicted with it, so a translation unit that included
+// valid.hpp and a tracker did not compile (#2203).
+
+// ============================================================================
+// Shadow type selection
+// ============================================================================
+
+namespace detail {
+
+	/// A shadow strictly more precise than a type with `digits` significand bits: double below
+	/// 53, dd below 106, qd below 212, and an ereal with enough double limbs past that (at most
+	/// 19, ereal's safe limit, 1007 bits). The shadows used to be double or long double, which is
+	/// narrower than the type it shadows for cfloat and posit past 32 bits -- long double has 64
+	/// bits on x86 and 53 on MSVC and Apple arm64 -- and the unknown-type default gave dd and qd a
+	/// long double shadow (#2203). These shadows have double's exponent range: posit past
+	/// posit<64,3>, lns and areal with a range wider than double's are shadowed within it.
+	template<int digits>
+	struct shadow_for_digits {
+		static constexpr unsigned limbs = (digits / 53 + 2 < 19) ? static_cast<unsigned>(digits / 53 + 2) : 19u;
+		using type = std::conditional_t<(digits < 53), double,
+		             std::conditional_t<(digits < 106), dd,
+		             std::conditional_t<(digits < 212), qd, ereal<limbs, double>>>>;
+	};
+
+	template<int digits>
+	using shadow_for_digits_t = typename shadow_for_digits<digits>::type;
+
+	/// A shadow for a type whose exponent range is wider than double's (long double on x86 and
+	/// aarch64, cfloat with es > 11): dd, qd and ereal have double's exponent range, so 2^-1100
+	/// became 0 in them (CodeRabbit, #2216). A cfloat with one more exponent bit than the type,
+	/// so products of in-range values stay in range, and more than twice its digits. Only types
+	/// that convert to cfloat exactly (cfloat, long double) are given one.
+	///
+	/// cfloat stops at es = 20. A type at that width gets a shadow of the same width, with the
+	/// max-exponent binade enabled so it reaches as high as the type can; its longer fraction
+	/// reaches lower. That is enough for exact conversion, though products can leave its range.
+	template<int digits, int typeExponentBits>
+	struct wide_shadow {
+		static constexpr unsigned maxEs = 20u;
+		static constexpr unsigned es = (static_cast<unsigned>(typeExponentBits) + 1u <= maxEs)
+			? static_cast<unsigned>(typeExponentBits) + 1u : maxEs;
+		static constexpr bool capped = (static_cast<unsigned>(typeExponentBits) + 1u > maxEs);
+		static constexpr unsigned fbits = 2u * static_cast<unsigned>(digits) + 1u;
+		static constexpr unsigned nbits = ((1u + es + fbits + 31u) / 32u) * 32u;
+		using type = cfloat<nbits, es, std::uint32_t, true, capped, false>;
+	};
+
+	template<int digits, int typeExponentBits>
+	using wide_shadow_t = typename wide_shadow<digits, typeExponentBits>::type;
+
+	/// Does a binary format with this many exponent and fraction bits fit double's range, its
+	/// subnormals included? Then a multi-double shadow holds every value it can take.
+	/// both ends of the range: the top binade 2^(2^(e-1) - 1) within double's 2^1023, and the
+	/// smallest subnormal 2^(2 - 2^(e-1) - f) within double's 2^-1074. A narrow exponent with a
+	/// long fraction reaches below it: cfloat<640,10>'s subnormals go down to 2^-1139.
+	/// With maxExpValues the all-ones exponent holds finite values, one binade higher:
+	/// cfloat<64,11,...,hasMaxExpValues> reaches 2^1024, past double.
+	constexpr bool fits_double_range(int exponentBits, int fractionBits, bool maxExpValues = false) noexcept {
+		if (exponentBits > 11) return false;
+		const long long emax = (1ll << (exponentBits - 1)) - 1 + (maxExpValues ? 1 : 0);
+		const long long emin = 2 - (1ll << (exponentBits - 1));
+		return emax <= 1023 && emin - fractionBits >= -1074;
+	}
+
+	/// numeric_limits<T>::digits where T specializes it, else double's
+	template<typename T>
+	constexpr int shadow_digits_of() noexcept {
+		if constexpr (std::numeric_limits<T>::is_specialized) return std::numeric_limits<T>::digits;
+		else return 53;
+	}
+
+} // namespace detail
 
 // ============================================================================
 // Base error_tracking_traits template
@@ -96,7 +171,7 @@ struct error_tracking_traits {
 	static constexpr bool exact_multiplication = false;
 
 	/// Does this type natively track uncertainty?
-	/// (True for areal with ubit, interval types)
+	/// (True for interval types; not for areal, whose ubit is a flag, #1970)
 	static constexpr bool tracks_uncertainty = false;
 
 	/// Is this an interval type that represents a range of values?
@@ -105,8 +180,9 @@ struct error_tracking_traits {
 	/// Recommended default error tracking strategy
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	/// Type to use for shadow computation (higher precision reference)
-	using shadow_type = long double;
+	/// Type to use for shadow computation (higher precision reference): more precise than T,
+	/// by T's numeric_limits digits (dd -> qd, qd -> ereal)
+	using shadow_type = detail::shadow_for_digits_t<detail::shadow_digits_of<T>()>;
 
 	/// Number of bits in the type (0 if unknown/variable)
 	static constexpr unsigned nbits = 0;
@@ -146,7 +222,7 @@ struct error_tracking_traits<double> {
 	static constexpr bool tracks_uncertainty = false;
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Exact;
-	using shadow_type = long double;
+	using shadow_type = dd;   // was long double, which is double itself on MSVC and Apple arm64
 	static constexpr unsigned nbits = 64;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -163,7 +239,11 @@ struct error_tracking_traits<long double> {
 	static constexpr bool tracks_uncertainty = false;
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Exact;
-	using shadow_type = long double;  // No higher precision available
+	// long double the size of double (MSVC, Apple arm64) or IBM double-double: double's range, a
+	// multi-double shadow; x87 and binary128: a wider range, a cfloat shadow with es 16
+	using shadow_type = std::conditional_t<(LDBL_MAX_EXP <= 1024 && LDBL_MIN_EXP - LDBL_MANT_DIG >= -1074),
+	                                       detail::shadow_for_digits_t<LDBL_MANT_DIG>,
+	                                       detail::wide_shadow_t<LDBL_MANT_DIG, 15>>;
 	static constexpr unsigned nbits = sizeof(long double) * 8;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -184,8 +264,12 @@ struct error_tracking_traits<cfloat<_nbits, es, bt, hasSubnormals, hasMaxExpValu
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	// Shadow to double if small, long double if larger
-	using shadow_type = std::conditional_t<(_nbits <= 32), double, long double>;
+	// a shadow more precise than the nbits - es significand bits, with the exponent range too:
+	// a multi-double within double's range, a wider cfloat past it
+	using shadow_type = std::conditional_t<
+		detail::fits_double_range(static_cast<int>(es), static_cast<int>(_nbits) - static_cast<int>(es) - 1, hasMaxExpValues),
+		detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es)>,
+		detail::wide_shadow_t<static_cast<int>(_nbits) - static_cast<int>(es), static_cast<int>(es)>>;
 	static constexpr unsigned nbits = _nbits;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -205,8 +289,9 @@ struct error_tracking_traits<posit<_nbits, es, bt>> {
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	// Use double for small posits, long double for larger
-	using shadow_type = std::conditional_t<(_nbits <= 32), double, long double>;
+	// a shadow more precise than the posit's best precision, nbits - es - 2 significand bits
+	// next to 1
+	using shadow_type = detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es) - 2>;
 	static constexpr unsigned nbits = _nbits;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -227,19 +312,21 @@ struct error_tracking_traits<lns<_nbits, _rbits, bt, x...>> {
 	static constexpr bool is_interval_type = false;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	using shadow_type = double;
+	// a shadow more precise than rbits + 1 significand bits
+	using shadow_type = detail::shadow_for_digits_t<static_cast<int>(_rbits) + 1>;
 	static constexpr unsigned nbits = _nbits;
 	static constexpr unsigned rbits = _rbits;   // fractional bits of the logarithm
 };
 
 // ============================================================================
 // areal specialization
-// Faithful floating-point with uncertainty bit (ubit)
-// The ubit indicates whether value is exact or represents an interval
+// Faithful floating-point with an uncertainty bit (ubit)
 //
-// Encoding: [sign | exponent | fraction | ubit]
-// - ubit=0: Value is exactly representable
-// - ubit=1: True value lies in open interval (value, next_value)
+// Encoding: [sign | exponent | fraction | ubit]. The ubit is a flag: it records that a value was
+// rounded, not an enclosure of the true value (user, #1970). After more than one operation the
+// true result need not lie in (value, next_value), so areal is not an interval type, does not
+// track uncertainty, and is tracked like any other approximation, with a shadow (#2203). It used
+// to claim is_interval_type and tracks_uncertainty, with the Inherent strategy.
 // ============================================================================
 
 template<unsigned _nbits, unsigned es, typename bt>
@@ -247,12 +334,12 @@ struct error_tracking_traits<areal<_nbits, es, bt>> {
 	static constexpr bool has_exact_errors = false;
 	static constexpr bool has_directed_rounding = false;
 	static constexpr bool exact_multiplication = false;
-	static constexpr bool tracks_uncertainty = true;     // KEY: Native tracking!
-	static constexpr bool is_interval_type = true;       // It's an interval type
-	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Inherent;
+	static constexpr bool tracks_uncertainty = false;    // the ubit flags rounding, it bounds nothing
+	static constexpr bool is_interval_type = false;      // ubit is a flag, not an enclosure (#1970)
+	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Shadow;
 
-	// Shadow typically not needed since uncertainty is tracked natively
-	using shadow_type = double;
+	// a shadow more precise than the nbits - es - 1 significand bits (the ubit takes one)
+	using shadow_type = detail::shadow_for_digits_t<static_cast<int>(_nbits) - static_cast<int>(es) - 1>;
 	static constexpr unsigned nbits = _nbits;
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
@@ -283,8 +370,8 @@ struct error_tracking_traits<interval<Scalar>> {
 // Posit-based interval arithmetic with open/closed bounds
 // ============================================================================
 
-template<unsigned _nbits, unsigned es>
-struct error_tracking_traits<valid<_nbits, es>> {
+template<unsigned _nbits, unsigned es, typename bt>
+struct error_tracking_traits<valid<_nbits, es, bt>> {
 	static constexpr bool has_exact_errors = false;
 	static constexpr bool has_directed_rounding = false;
 	static constexpr bool exact_multiplication = false;
@@ -292,7 +379,7 @@ struct error_tracking_traits<valid<_nbits, es>> {
 	static constexpr bool is_interval_type = true;
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Inherent;
 
-	using shadow_type = valid<_nbits, es>;  // Self-shadowing
+	using shadow_type = valid<_nbits, es, bt>;  // Self-shadowing
 	static constexpr unsigned nbits = 2 * _nbits;  // Two posit bounds
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
