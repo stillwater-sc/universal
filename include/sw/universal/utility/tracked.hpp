@@ -15,7 +15,7 @@
 //   - Shadow:      posit, lns, cfloat - uses higher-precision shadow computation
 //   - Bounded:     IEEE floats - uses directed rounding for rigorous interval bounds
 //   - Statistical: IEEE floats - fast ULP-based estimation (approximate but lightweight)
-//   - Inherent:    areal, interval - type natively tracks uncertainty
+//   - Inherent:    interval - type natively tracks uncertainty (areal's ubit, on request)
 //
 // Usage:
 //   #include <universal/utility/tracked.hpp>
@@ -23,7 +23,8 @@
 //   // Automatic strategy selection
 //   Tracked<float> a = 1.0f;           // Uses TrackedExact (two_sum)
 //   Tracked<posit<32,2>> b = 1.0;      // Uses TrackedShadow
-//   Tracked<areal<32,8>> c = 1.0;      // Uses TrackedAreal (native ubit)
+//   Tracked<areal<32,8>> c = 1.0;      // Uses TrackedShadow: the ubit is a flag, not a bound
+//   Tracked<areal<32,8>, ErrorStrategy::Inherent> u = 1.0;   // TrackedAreal, reporting the ubit
 //   Tracked<interval<double>> d(1,2);  // Uses TrackedInterval (native bounds)
 //
 //   // Explicit strategy override
@@ -413,9 +414,12 @@ struct tracked_base_selector {
 	using type = typename tracked_impl<T, Strategy>::type;
 };
 
-// Specialization for areal types
+// areal under the Inherent strategy: TrackedAreal, which reports areal's ubit. Inherent is no
+// longer areal's default: the ubit flags a rounding but does not bound the error (#1970), so
+// Tracked<areal<...>> is shadow-tracked like any other approximation, and TrackedAreal is
+// what Tracked<areal<...>, ErrorStrategy::Inherent> asks for (#2203).
 template<typename T, ErrorStrategy Strategy>
-struct tracked_base_selector<T, Strategy, std::enable_if_t<is_areal<T>::value>> {
+struct tracked_base_selector<T, Strategy, std::enable_if_t<is_areal<T>::value && Strategy == ErrorStrategy::Inherent>> {
 	using type = TrackedAreal<T>;
 };
 

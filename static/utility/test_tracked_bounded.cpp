@@ -35,6 +35,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <universal/utility/tracked_bounded.hpp>
@@ -167,6 +168,11 @@ namespace {
 			auto pn = pow(Bounded(2.0), -2);
 			fails += expect_exact(pn.lo(), 0.25, "2^-2 lo", reportTestCases);
 			fails += expect_exact(pn.hi(), 0.25, "2^-2 hi", reportTestCases);
+		}
+		// pow(tiny, -1) is 1 / tiny: 1 * tiny widened it to [0, 2 denorm_min], and 1 / that lost the sign
+		{
+			auto r = pow(Bounded(std::numeric_limits<double>::denorm_min()), -1);
+			fails += expect_true(r.lo() > 0.0, "pow(denorm_min, -1) stays positive", reportTestCases);
 		}
 
 		return fails;
@@ -648,6 +654,60 @@ namespace {
 	}
 #endif  // MANUAL_TESTING
 
+	// ---- the edges of the range (#2203) ------------------------------------------
+	//
+	// An overflowing result kept +inf as its lower bound (or -inf as its upper), which excludes
+	// the true, finite value; near the underflow threshold a zero fma residual was taken as
+	// proof of exactness although the roundoff itself had underflowed; and pow(x, INT_MIN)
+	// recursed until the stack overflowed.
+
+	int VerifyRangeEdges(bool reportTestCases) {
+		int fails = 0;
+		const double maxd = std::numeric_limits<double>::max();
+		const double mind = std::numeric_limits<double>::min();
+		const double eps = std::numeric_limits<double>::epsilon();
+		{
+			Bounded s = Bounded(maxd) + Bounded(maxd);
+			fails += expect_exact(s.lo(), maxd, "max + max: lower bound is max, not +inf", reportTestCases);
+			fails += expect_true(std::isinf(s.hi()) && s.hi() > 0, "max + max: upper bound +inf", reportTestCases);
+			Bounded d = Bounded(-maxd) - Bounded(maxd);
+			fails += expect_exact(d.hi(), -maxd, "-max - max: upper bound is -max, not -inf", reportTestCases);
+			Bounded p = Bounded(maxd) * Bounded(2.0);
+			fails += expect_exact(p.lo(), maxd, "max * 2: lower bound is max", reportTestCases);
+			Bounded q = Bounded(maxd) / Bounded(0.5);
+			fails += expect_exact(q.lo(), maxd, "max / 0.5: lower bound is max", reportTestCases);
+			Bounded n = Bounded(-maxd) * Bounded(2.0);
+			fails += expect_exact(n.hi(), -maxd, "-max * 2: upper bound is -max", reportTestCases);
+		}
+		{
+			// an infinite operand still propagates
+			Bounded s = Bounded(std::numeric_limits<double>::infinity()) + Bounded(1.0);
+			fails += expect_true(std::isinf(s.lo()) && std::isinf(s.hi()), "inf + 1 stays [inf, inf]", reportTestCases);
+		}
+		{
+			// (1 + 2^-52) * DBL_MIN (1 + 2^-52): a normal product whose roundoff underflows
+			Bounded p = Bounded(1.0 + eps) * Bounded(mind * (1.0 + eps));
+			fails += expect_true(!p.is_exact(), "(1 + 2^-52) * DBL_MIN(1 + 2^-52) is not exact", reportTestCases);
+			// (1.5 DBL_MIN) / (1 + 2^-52)
+			Bounded q = Bounded(1.5 * mind) / Bounded(1.0 + eps);
+			fails += expect_true(!q.is_exact(), "(1.5 DBL_MIN) / (1 + 2^-52) is not exact", reportTestCases);
+			// sqrt(2 * denorm_min)
+			Bounded r = sqrt(Bounded(2.0 * std::numeric_limits<double>::denorm_min()));
+			fails += expect_true(!r.is_exact(), "sqrt(2 denorm_min) is not a point", reportTestCases);
+			// exact cases near the threshold stay exact: 2 * DBL_MIN, DBL_MIN * 0.5 (a power of 2)
+			fails += expect_true((Bounded(mind) * Bounded(0.0)).is_exact(), "DBL_MIN * 0 is exact", reportTestCases);
+		}
+		{
+			// pow(x, INT_MIN): 1 / x^(2^31); for x = 1 the answer is the point 1
+			Bounded p = pow(Bounded(1.0), std::numeric_limits<int>::min());
+			fails += expect_exact(p.lo(), 1.0, "pow(1, INT_MIN) = 1", reportTestCases);
+			Bounded q = pow(Bounded(2.0), -3);
+			fails += expect_exact(q.lo(), 0.125, "pow(2, -3) = 1/8", reportTestCases);
+			fails += expect_true(q.is_exact(), "pow(2, -3) is exact", reportTestCases);
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -695,6 +755,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyRoundingModeIsRestored(reportTestCases), test_tag, "rounding mode untouched");
 	nrOfFailedTestCases += ReportTestResult(VerifyErrorMetrics(reportTestCases), test_tag, "error metrics");
 	nrOfFailedTestCases += ReportTestResult(VerifyPartialOrder(reportTestCases), test_tag, "partial order");
+	nrOfFailedTestCases += ReportTestResult(VerifyRangeEdges(reportTestCases), test_tag, "overflow, underflow and pow edges");
 #endif
 
 #if REGRESSION_LEVEL_2

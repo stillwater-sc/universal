@@ -275,13 +275,14 @@ public:
         profile.additions = 0;        // Using FMAs
 
         // Memory access
-        size_t elem_size = bit_width / 8;
-        profile.bytes_read = (M * K + K * N) * elem_size;   // Read A and B
-        profile.bytes_written = M * N * elem_size;          // Write C
-        profile.working_set_bytes = (M * K + K * N + M * N) * elem_size;
+        // packed: bit_width / 8 was 0 for 4-bit types, and every byte count with it (#2203)
+        const unsigned bits = static_cast<unsigned>(bit_width);
+        profile.bytes_read = packedBytes(M * K, bits) + packedBytes(K * N, bits);   // Read A and B
+        profile.bytes_written = packedBytes(M * N, bits);                           // Write C
+        profile.working_set_bytes = packedBytes(M * K, bits) + packedBytes(K * N, bits) + packedBytes(M * N, bits);
 
         // Memory profiling
-        auto mem_profile = sw::universal::profileGEMM(M, N, K, elem_size, cache);
+        auto mem_profile = sw::universal::profileGEMMBits(M, N, K, bits, cache);
         profile.primary_cache_tier = memoryTierName(mem_profile.estimatePrimaryTier());
         profile.memory_energy_pj = mem_profile.estimateEnergyPJ();
 
@@ -315,13 +316,13 @@ public:
         profile.fmas = N;
 
         // Memory access
-        size_t elem_size = bit_width / 8;
-        profile.bytes_read = 2 * N * elem_size;     // Read x and y
-        profile.bytes_written = elem_size;           // Write result
-        profile.working_set_bytes = 2 * N * elem_size;
+        const unsigned bits = static_cast<unsigned>(bit_width);
+        profile.bytes_read = 2 * packedBytes(N, bits);     // Read x and y
+        profile.bytes_written = packedBytes(1, bits);      // Write result
+        profile.working_set_bytes = 2 * packedBytes(N, bits);
 
         // Memory profiling
-        auto mem_profile = sw::universal::profileDotProduct(N, elem_size, cache);
+        auto mem_profile = sw::universal::profileDotProductBits(N, bits, cache);
         profile.primary_cache_tier = memoryTierName(mem_profile.estimatePrimaryTier());
         profile.memory_energy_pj = mem_profile.estimateEnergyPJ();
 
@@ -353,13 +354,13 @@ public:
         profile.fmas = M * N;
 
         // Memory access
-        size_t elem_size = bit_width / 8;
-        profile.bytes_read = (M * N + N) * elem_size;  // Read A and x
-        profile.bytes_written = M * elem_size;          // Write y
-        profile.working_set_bytes = (M * N + N + M) * elem_size;
+        const unsigned bits = static_cast<unsigned>(bit_width);
+        profile.bytes_read = packedBytes(M * N, bits) + packedBytes(N, bits);  // Read A and x
+        profile.bytes_written = packedBytes(M, bits);                          // Write y
+        profile.working_set_bytes = packedBytes(M * N, bits) + packedBytes(N, bits) + packedBytes(M, bits);
 
         // Memory profiling
-        auto mem_profile = sw::universal::profileGEMV(M, N, elem_size, cache);
+        auto mem_profile = sw::universal::profileGEMVBits(M, N, bits, cache);
         profile.primary_cache_tier = memoryTierName(mem_profile.estimatePrimaryTier());
         profile.memory_energy_pj = mem_profile.estimateEnergyPJ();
 
@@ -398,10 +399,10 @@ public:
         profile.fmas = H_out * W_out * C_out * K * K * C_in;
 
         // Memory access
-        size_t elem_size = bit_width / 8;
-        uint64_t input_bytes = H * W * C_in * elem_size;
-        uint64_t kernel_bytes = K * K * C_in * C_out * elem_size;
-        uint64_t output_bytes = H_out * W_out * C_out * elem_size;
+        const unsigned bits = static_cast<unsigned>(bit_width);
+        uint64_t input_bytes = packedBytes(H * W * C_in, bits);
+        uint64_t kernel_bytes = packedBytes(K * K * C_in * C_out, bits);
+        uint64_t output_bytes = packedBytes(H_out * W_out * C_out, bits);
 
         profile.bytes_read = input_bytes + kernel_bytes;
         profile.bytes_written = output_bytes;

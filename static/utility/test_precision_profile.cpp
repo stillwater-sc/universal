@@ -116,6 +116,50 @@ int VerifyBpositFloor(const std::string& tag, unsigned fmin, bool report) {
 	return fails;
 }
 
+// a type whose range is wider than double's is profiled over double's range (#2203): minpos and
+// maxpos used to convert to 0 and inf, the sampler cast floor(log2(0)) to int (undefined), and
+// the profile came out empty. At 1 the spacing is 2^(1 - digits).
+template<typename T>
+int VerifyWiderThanDouble(const std::string& tag, int digits, bool report) {
+	int fails = 0;
+	const auto p = precision_profile_of<T>(tag);
+	if (!(p.minpos > 0.0) || !std::isfinite(p.maxpos)) {
+		if (report) std::cerr << "FAIL " << tag << " range [" << p.minpos << ", " << p.maxpos << "] is not clamped to double's\n";
+		return 1;
+	}
+	bool sawOne = false;
+	for (const precision_point& q : p.points) {
+		if (!std::isfinite(q.magnitude) || !(q.magnitude > 0.0) || !std::isfinite(q.fraction_bits)) { ++fails; continue; }
+		if (q.magnitude == 1.0) {
+			sawOne = true;
+			if (q.fraction_bits != double(digits - 1)) {
+				++fails;
+				if (report) std::cerr << "FAIL " << tag << " has " << q.fraction_bits << " fraction bits at 1, expected " << digits - 1 << '\n';
+			}
+		}
+	}
+	if (!sawOne) { ++fails; if (report) std::cerr << "FAIL " << tag << " profile (" << p.points.size() << " points) has no point at 1\n"; }
+	// at double's smallest normal, 2^-1022, a type whose normal range reaches below it still has
+	// digits - 1 fraction bits: the spacing there (2^-1085 for an x87 long double) is below
+	// double's range, and narrowing it to double first gave 0 and dropped every sample below
+	// 2^-1011. IBM double-double is not such a type: its normals end at 2^-969 (min_exponent
+	// -968), and at 2^-1022 it has a double's 52 fraction bits.
+	const double dmin = std::numeric_limits<double>::min();
+	const int wantAtMin = (std::numeric_limits<T>::min_exponent <= -1021) ? digits - 1 : 52;
+	bool sawMin = false;
+	for (const precision_point& q : p.points) {
+		if (q.magnitude == dmin) {
+			sawMin = true;
+			if (q.fraction_bits != double(wantAtMin)) {
+				++fails;
+				if (report) std::cerr << "FAIL " << tag << " has " << q.fraction_bits << " fraction bits at 2^-1022, expected " << wantAtMin << '\n';
+			}
+		}
+	}
+	if (p.minpos <= dmin && !sawMin) { ++fails; if (report) std::cerr << "FAIL " << tag << " profile has no point at 2^-1022\n"; }
+	return fails;
+}
+
 }  // anonymous namespace
 
 int main()
@@ -138,6 +182,21 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySampledMatchesExhaustive<fixpnt<16, 15, Modulo, std::uint16_t>>("Q15", reportTestCases), "fixpnt<16,15>", "sampled == exhaustive");
 	nrOfFailedTestCases += ReportTestResult(VerifySampledMatchesExhaustive<lns<16, 8, std::uint16_t>>("lns<16,8>", reportTestCases), "lns<16,8>", "sampled == exhaustive");
 	nrOfFailedTestCases += ReportTestResult(VerifyNativeFloat(reportTestCases), "float", "native == cfloat<32,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyWiderThanDouble<long double>("long double", std::numeric_limits<long double>::digits, reportTestCases), "long double", "range wider than double");
+	nrOfFailedTestCases += ReportTestResult(VerifyWiderThanDouble<cfloat<128, 15, std::uint32_t, true, false, false>>("cfloat<128,15>", 113, reportTestCases), "cfloat<128,15>", "range wider than double");
+	{
+		// a relative spacing outside the type's own range: fixpnt<64,63> at 0.5 (2^62 wraps to 0 in
+		// the type) and cfloat<64,5> at 1 (2^58 overflows it). Both samples must be kept.
+		int fails = 0;
+		const auto f = precision_profile_of<fixpnt<64, 63, Modulo, std::uint64_t>>("fixpnt<64,63>");
+		const auto c = precision_profile_of<cfloat<64, 5, std::uint64_t, true, false, false>>("cfloat<64,5>");
+		bool sawHalf = false, sawOne = false;
+		for (const precision_point& q : f.points) if (q.magnitude == 0.5) { sawHalf = true; if (q.fraction_bits != 62.0) ++fails; }
+		for (const precision_point& q : c.points) if (q.magnitude == 1.0) { sawOne = true; if (q.fraction_bits != 58.0) ++fails; }
+		if (!sawHalf || !sawOne) ++fails;
+		if (fails && reportTestCases) std::cerr << "FAIL ratio outside the type's range: fixpnt<64,63> at 0.5 " << (sawHalf ? "kept" : "dropped") << ", cfloat<64,5> at 1 " << (sawOne ? "kept" : "dropped") << '\n';
+		nrOfFailedTestCases += ReportTestResult(fails, "fixpnt<64,63>, cfloat<64,5>", "relative spacing outside T's range");
+	}
 	nrOfFailedTestCases += ReportTestResult(VerifyBpositFloor<bposit<16, 6, 5, std::uint16_t>>("bposit<16,6,5>", 4, reportTestCases), "bposit<16,6,5>", "F_min = 4 floor");
 	nrOfFailedTestCases += ReportTestResult(VerifyBpositFloor<bposit<32, 6, 5, std::uint32_t>>("bposit<32,6,5>", 20, reportTestCases), "bposit<32,6,5>", "F_min = 20 floor");
 

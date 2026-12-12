@@ -325,41 +325,55 @@ public:
         double calibrated_energy_factor;  // Energy factor with calibration
         double raw_energy_factor;         // Energy factor without calibration
         bool meets_energy_budget;
+        bool meets_accuracy;              // the candidate has the bits the accuracy needs
     };
 
+    /// The cheapest candidate that meets both the accuracy and the budget. When none does, the
+    /// cheapest candidate that meets the accuracy, over budget; when none meets the accuracy, the
+    /// widest candidate. The flags say which requirement was missed. It used to start from FP32
+    /// with meets_energy_budget = true and only replace it with something cheaper, so it
+    /// answered FP32, "within budget", when FP32 failed the accuracy, was not a candidate, or
+    /// was over the budget (#2203).
     Recommendation recommend(double accuracy_requirement,
                               double energy_budget_factor,
                               const std::vector<std::pair<std::string, unsigned>>& candidates) {
 
-        Recommendation best;
-        best.precision = "FP32";
-        best.bit_width = 32;
-        best.calibrated_energy_factor = 1.0;
-        best.raw_energy_factor = 1.0;
-        best.meets_energy_budget = true;
-
         // Simple heuristic based on accuracy requirement
         double required_bits = std::ceil(-std::log10(accuracy_requirement) * 3.32);  // log2(10)
 
+        auto rate = [&](const std::string& name, unsigned bits) {
+            Recommendation r;
+            r.precision = name;
+            r.bit_width = bits;
+            r.raw_energy_factor = static_cast<double>(bits) / 32.0;
+            r.calibrated_energy_factor = r.raw_energy_factor;
+            if (calibrated_ && coefficients_.bitwidth_scales.count(bits) && coefficients_.compute_scale > 0.0) {
+                r.calibrated_energy_factor = r.raw_energy_factor * coefficients_.bitwidth_scales.at(bits) / coefficients_.compute_scale;
+            }
+            r.meets_accuracy = static_cast<double>(bits) >= required_bits;
+            r.meets_energy_budget = r.calibrated_energy_factor <= energy_budget_factor;
+            return r;
+        };
+
+        Recommendation best;
+        best.precision = "none";       // no candidates
+        best.bit_width = 0;
+        best.calibrated_energy_factor = 0.0;
+        best.raw_energy_factor = 0.0;
+        best.meets_energy_budget = false;
+        best.meets_accuracy = false;
+        // rank: 2 = meets both, 1 = meets accuracy only, 0 = meets neither (then wider is better)
+        int bestRank = -1;
         for (const auto& [name, bits] : candidates) {
-            double raw_factor = static_cast<double>(bits) / 32.0;
-
-            // Apply calibration if available
-            double cal_factor = raw_factor;
-            if (calibrated_ && coefficients_.bitwidth_scales.count(bits)) {
-                cal_factor = raw_factor * coefficients_.bitwidth_scales.at(bits) / coefficients_.compute_scale;
+            const Recommendation r = rate(name, bits);
+            const int rank = r.meets_accuracy ? (r.meets_energy_budget ? 2 : 1) : 0;
+            bool better = false;
+            if (rank > bestRank) better = true;
+            else if (rank == bestRank) {
+                better = (rank > 0) ? (r.calibrated_energy_factor < best.calibrated_energy_factor)
+                                    : (r.bit_width > best.bit_width);
             }
-
-            // Check if precision is sufficient for accuracy
-            if (bits >= required_bits && cal_factor <= energy_budget_factor) {
-                if (cal_factor < best.calibrated_energy_factor) {
-                    best.precision = name;
-                    best.bit_width = bits;
-                    best.calibrated_energy_factor = cal_factor;
-                    best.raw_energy_factor = raw_factor;
-                    best.meets_energy_budget = true;
-                }
-            }
+            if (better) { best = r; bestRank = rank; }
         }
 
         return best;

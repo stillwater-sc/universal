@@ -520,6 +520,10 @@ public:
 
     /// Plot frontier as ASCII art (2D: accuracy vs energy)
     void plotFrontier(std::ostream& ostr, int width = 60, int height = 20) const {
+        // the axis labels need 12 columns, and the High and Low rows two lines: smaller plots
+        // indexed grid[-1] and asked std::string for width - 12 < 0 characters (#2203)
+        width = std::max(width, 12);
+        height = std::max(height, 2);
         auto result = computeFrontier3D();
 
         ostr << "\nPareto Frontier Plot (Accuracy vs Energy)\n";
@@ -530,8 +534,10 @@ public:
         double max_energy = 1.0;
         (void)min_acc; (void)max_acc;  // Used in normalization
 
+        // finite energies only: one infinite energy made max_energy infinite, and every finite
+        // point then normalized to x = 0 (#2203); a non-finite point is drawn at the right edge
         for (const auto& cfg : result.all_configs) {
-            max_energy = std::max(max_energy, cfg.energy_factor);
+            if (std::isfinite(cfg.energy_factor)) max_energy = std::max(max_energy, cfg.energy_factor);
         }
         max_energy *= 1.1;  // Add margin
 
@@ -541,10 +547,13 @@ public:
         // Plot points
         for (const auto& cfg : result.all_configs) {
             // Convert to log scale for accuracy
-            double log_acc = std::log10(cfg.relative_accuracy);
+            // clamped to the plotted decades: an exact config (accuracy 0) has log10 = -inf, and
+            // the cast of an infinite coordinate to int was undefined (#2203)
+            double log_acc = (cfg.relative_accuracy > 0.0) ? std::log10(cfg.relative_accuracy) : std::log10(min_acc);
+            log_acc = std::max(std::log10(min_acc), std::min(std::log10(max_acc), log_acc));
             double norm_acc = (log_acc - std::log10(min_acc)) /
                               (std::log10(max_acc) - std::log10(min_acc));
-            double norm_energy = cfg.energy_factor / max_energy;
+            double norm_energy = std::isfinite(cfg.energy_factor) ? cfg.energy_factor / max_energy : 1.0;
 
             int x = static_cast<int>(norm_energy * (width - 1));
             int y = static_cast<int>((1.0 - norm_acc) * (height - 1));
@@ -585,7 +594,7 @@ public:
 
         double max_energy = 1.0, max_bw = 1.0;
         for (const auto& cfg : result.all_configs) {
-            max_energy = std::max(max_energy, cfg.energy_factor);
+            if (std::isfinite(cfg.energy_factor)) max_energy = std::max(max_energy, cfg.energy_factor);   // as in plotFrontier
             max_bw = std::max(max_bw, cfg.bandwidth_factor);
         }
         max_energy *= 1.1;
@@ -594,7 +603,7 @@ public:
         std::vector<std::string> grid(height, std::string(width, ' '));
 
         for (const auto& cfg : result.all_configs) {
-            double norm_energy = cfg.energy_factor / max_energy;
+            double norm_energy = std::isfinite(cfg.energy_factor) ? cfg.energy_factor / max_energy : 1.0;
             double norm_bw = cfg.bandwidth_factor / max_bw;
 
             int x = static_cast<int>(norm_energy * (width - 1));
@@ -673,19 +682,39 @@ private:
         configs_.emplace_back("posit<64,3>", 64, 3.5e-18, 1.73, 2.0);
         configs_.emplace_back("posit<32,2>", 32, 7.5e-9, 0.5, 1.0);
         configs_.emplace_back("posit<16,1>", 16, 2.4e-4, 0.15, 0.5);
-        configs_.emplace_back("posit<8,0>", 8, 0.125, 0.07, 0.25);
+        configs_.emplace_back("posit<8,0>", 8, 3.1e-2, 0.07, 0.25);   // epsilon 2^-5, was 0.125 (#2203)
 
         // Integer/fixed-point (accuracy depends heavily on scaling)
         configs_.emplace_back("INT8", 8, 3.9e-3, 0.13, 0.25);  // 1/256
         configs_.emplace_back("INT16", 16, 1.5e-5, 0.15, 0.5);  // 1/65536
 
         // LNS (logarithmic number system)
-        configs_.emplace_back("lns<16,8>", 16, 7.8e-3, 0.2, 0.5);
-        configs_.emplace_back("lns<32,16>", 32, 3.1e-5, 0.67, 1.0);
+        // epsilon from numeric_limits: 2^(2^-rbits) - 1 (they were 7.8e-3 and 3.1e-5, #2203)
+        configs_.emplace_back("lns<16,8>", 16, 2.7e-3, 0.2, 0.5);
+        configs_.emplace_back("lns<32,16>", 32, 1.1e-5, 0.67, 1.0);
     }
 };
 
-/// Convenience function: find best precision for GEMM
+/// The energy of an M x N x K GEMM in a configuration, relative to FP32, with the model
+/// PrecisionConfig uses for its roofline crossover: 1.5 pJ per FP32 FMA scaled by energy_factor,
+/// and 5 pJ per FP32-sized byte scaled by bandwidth_factor, for M*N*K FMAs and the
+/// M*K + K*N + M*N elements of A, B and C moved once.
+inline double gemmEnergyFactor(const PrecisionConfig& cfg, uint64_t M, uint64_t N, uint64_t K) {
+    const double fmas = static_cast<double>(M) * static_cast<double>(N) * static_cast<double>(K);
+    const double bytes = 4.0 * (static_cast<double>(M) * static_cast<double>(K)
+                              + static_cast<double>(K) * static_cast<double>(N)
+                              + static_cast<double>(M) * static_cast<double>(N));
+    const double fp32 = fmas * 1.5 + bytes * 5.0;
+    if (!(fp32 > 0.0)) return cfg.energy_factor;
+    return (fmas * 1.5 * cfg.energy_factor + bytes * 5.0 * cfg.bandwidth_factor) / fp32;
+}
+
+/// Convenience function: find best precision for GEMM. Among the configurations that meet the
+/// accuracy, the one with the lowest GEMM energy (gemmEnergyFactor, which is where M, N and K
+/// enter) within energy_budget_factor; when none is within the budget, the lowest-energy one
+/// that meets the accuracy; when none meets the accuracy, the most accurate. The budget and the
+/// shape used to be ignored: a budget of 0.1 returned INT16 at 0.15 (#2203). Compare
+/// gemmEnergyFactor(result, M, N, K) with the budget to see whether it was met.
 inline PrecisionConfig recommendGEMMPrecision(
         uint64_t M, uint64_t N, uint64_t K,
         double required_accuracy,
@@ -713,10 +742,15 @@ inline PrecisionConfig recommendGEMMPrecision(
             });
     }
 
-    // Among candidates, find lowest energy
+    // Among candidates: within the budget first, then the lowest GEMM energy
     auto best = std::min_element(candidates.begin(), candidates.end(),
-        [](const PrecisionConfig& a, const PrecisionConfig& b) {
-            return a.energy_factor < b.energy_factor;
+        [&](const PrecisionConfig& a, const PrecisionConfig& b) {
+            const double ea = gemmEnergyFactor(a, M, N, K);
+            const double eb = gemmEnergyFactor(b, M, N, K);
+            const bool ina = ea <= energy_budget_factor;
+            const bool inb = eb <= energy_budget_factor;
+            if (ina != inb) return ina;
+            return ea < eb;
         });
 
     return *best;
@@ -748,25 +782,42 @@ inline MixedPrecisionRecommendation recommendMixedPrecision(
     // Output precision matches required accuracy
     // Inputs can be lower precision
 
+    // When no configuration qualifies, bestForAccuracy and bestForEnergy return an "unknown"
+    // config, and bestForAccuracy's carries an energy_factor of 1e9 that was summed into the
+    // estimate (#2203). Fall back to the most accurate, or the cheapest, configuration.
+    const auto& pool = result.frontier.empty() ? result.all_configs : result.frontier;
+    auto byAccuracy = [&](double required) {
+        PrecisionConfig c = result.bestForAccuracy(required);
+        if (c.name != "unknown" || pool.empty()) return c;
+        return *std::min_element(pool.begin(), pool.end(),
+            [](const PrecisionConfig& a, const PrecisionConfig& b) { return a.relative_accuracy < b.relative_accuracy; });
+    };
+    auto byEnergy = [&](double budget) {
+        PrecisionConfig c = result.bestForEnergy(budget);
+        if (c.name != "unknown" || pool.empty()) return c;
+        return *std::min_element(pool.begin(), pool.end(),
+            [](const PrecisionConfig& a, const PrecisionConfig& b) { return a.energy_factor < b.energy_factor; });
+    };
+
     // Find output precision
-    rec.output_precision = result.bestForAccuracy(required_output_accuracy);
+    rec.output_precision = byAccuracy(required_output_accuracy);
 
     // Accumulator: one level higher than output for numerical stability
     if (rec.output_precision.bit_width <= 16) {
-        rec.accumulator_precision = result.bestForAccuracy(required_output_accuracy * 1e-3);
+        rec.accumulator_precision = byAccuracy(required_output_accuracy * 1e-3);
     } else {
         rec.accumulator_precision = rec.output_precision;
     }
 
     // Compute precision: same as output or lower if energy-constrained
     if (energy_budget < 0.5) {
-        rec.compute_precision = result.bestForEnergy(energy_budget);
+        rec.compute_precision = byEnergy(energy_budget);
     } else {
         rec.compute_precision = rec.output_precision;
     }
 
     // Input precision: can often be lower
-    rec.input_precision = result.bestForEnergy(energy_budget * 0.5);
+    rec.input_precision = byEnergy(energy_budget * 0.5);
     if (rec.input_precision.relative_accuracy > required_output_accuracy * 100) {
         // Input too inaccurate, bump up
         rec.input_precision = rec.compute_precision;

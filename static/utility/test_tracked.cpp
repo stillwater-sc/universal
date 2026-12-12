@@ -50,6 +50,8 @@ namespace {
 	using Posit32   = posit<32, 2, std::uint32_t>;
 	using CFloat32  = cfloat<32, 8, std::uint32_t, true, false, false>;
 	using Areal32   = areal<32, 8>;
+	// TrackedAreal, which reports areal's ubit, on request: areal's default is Shadow now (#2203)
+	using ArealUbit = Tracked<Areal32, ErrorStrategy::Inherent>;
 	using Interval  = interval<double>;
 
 	// ---- compile-time contract: which strategy, which implementation ---------------
@@ -63,7 +65,8 @@ namespace {
 	static_assert(Tracked<double>::strategy()   == ErrorStrategy::Exact,    "double defaults to Exact");
 	static_assert(Tracked<Posit32>::strategy()  == ErrorStrategy::Shadow,   "posit defaults to Shadow");
 	static_assert(Tracked<CFloat32>::strategy() == ErrorStrategy::Shadow,   "cfloat defaults to Shadow");
-	static_assert(Tracked<Areal32>::strategy()  == ErrorStrategy::Inherent, "areal tracks natively");
+	// areal's ubit is a flag, not an enclosure (#1970): shadow-tracked like any approximation (#2203)
+	static_assert(Tracked<Areal32>::strategy()  == ErrorStrategy::Shadow,   "areal defaults to Shadow");
 	static_assert(Tracked<Interval>::strategy() == ErrorStrategy::Inherent, "interval tracks natively");
 
 	// the implementation each one inherits
@@ -71,7 +74,8 @@ namespace {
 	static_assert(std::is_base_of_v<TrackedExact<double>,    Tracked<double>>,    "double uses TrackedExact");
 	static_assert(std::is_base_of_v<TrackedShadow<Posit32>,  Tracked<Posit32>>,   "posit uses TrackedShadow");
 	static_assert(std::is_base_of_v<TrackedShadow<CFloat32>, Tracked<CFloat32>>,  "cfloat uses TrackedShadow");
-	static_assert(std::is_base_of_v<TrackedAreal<Areal32>,   Tracked<Areal32>>,   "areal uses TrackedAreal");
+	static_assert(std::is_base_of_v<TrackedShadow<Areal32>,  Tracked<Areal32>>,   "areal uses TrackedShadow");
+	static_assert(std::is_base_of_v<TrackedAreal<Areal32>,   ArealUbit>,          "areal under Inherent uses TrackedAreal");
 	static_assert(std::is_base_of_v<TrackedInterval<double>, Tracked<Interval>>,  "interval uses TrackedInterval");
 
 	// an explicit strategy overrides the default
@@ -89,7 +93,8 @@ namespace {
 	// the traits the selection reads
 	static_assert(error_tracking_traits<float>::has_exact_errors,      "float has exact errors");
 	static_assert(!error_tracking_traits<Posit32>::has_exact_errors,   "posit has no exact errors");
-	static_assert(error_tracking_traits<Areal32>::tracks_uncertainty,  "areal tracks uncertainty");
+	static_assert(!error_tracking_traits<Areal32>::tracks_uncertainty, "areal's ubit bounds nothing (#1970)");
+	static_assert(!error_tracking_traits<Areal32>::is_interval_type,   "areal is not an interval type (#1970)");
 	static_assert(error_tracking_traits<Interval>::is_interval_type,   "interval is an interval type");
 
 	// ---- reporting helpers -----------------------------------------------------
@@ -126,7 +131,7 @@ namespace {
 		fails += expect_true(std::string(Tracked<double>::strategy_name())   == "Exact",    "double", reportTestCases);
 		fails += expect_true(std::string(Tracked<Posit32>::strategy_name())  == "Shadow",   "posit", reportTestCases);
 		fails += expect_true(std::string(Tracked<CFloat32>::strategy_name()) == "Shadow",   "cfloat", reportTestCases);
-		fails += expect_true(std::string(Tracked<Areal32>::strategy_name())  == "Inherent", "areal", reportTestCases);
+		fails += expect_true(std::string(Tracked<Areal32>::strategy_name())  == "Shadow", "areal", reportTestCases);
 		fails += expect_true(std::string(Tracked<Interval>::strategy_name()) == "Inherent", "interval", reportTestCases);
 		fails += expect_true(std::string(Tracked<double, ErrorStrategy::Bounded>::strategy_name()) == "Bounded",
 			"an override reports its own name", reportTestCases);
@@ -206,7 +211,7 @@ namespace {
 
 		// an exactly representable value has ubit 0 and nothing to report
 		{
-			Tracked<Areal32> a = 1.0;
+			ArealUbit a = 1.0;
 			fails += expect_true(Areal32(1.0).ubit() == false, "1.0 is exact in areal<32,8>", reportTestCases);
 			fails += expect_true(a.is_exact(), "an exact encoding is exact", reportTestCases);
 			fails += expect_exact(a.error(), 0.0, "an exact encoding has no error", reportTestCases);
@@ -240,7 +245,7 @@ namespace {
 		// width to the next encoding
 		{
 			const double v = 0.1;
-			Tracked<Areal32> a = v;
+			ArealUbit a = v;
 			Areal32 raw = v;
 			fails += expect_true(raw.ubit(), "0.1 is uncertain in areal<32,8>", reportTestCases);
 			fails += expect_true(!a.is_exact(), "an uncertain encoding is not exact", reportTestCases);
@@ -254,7 +259,7 @@ namespace {
 
 		// operation counting
 		{
-			Tracked<Areal32> a = 1.0, b = 0.5, c = 0.25;
+			ArealUbit a = 1.0, b = 0.5, c = 0.25;
 			fails += expect_count((a + b).operations(), 1, "one addition", reportTestCases);
 			fails += expect_count(((a + b) * c).operations(), 2, "an addition and a product", reportTestCases);
 			fails += expect_count((-(a + b)).operations(), 1, "unary minus charges nothing", reportTestCases);
@@ -265,9 +270,9 @@ namespace {
 
 		// comparisons forward to the underlying value
 		{
-			Tracked<Areal32> a = 1.0, b = 2.0;
+			ArealUbit a = 1.0, b = 2.0;
 			fails += expect_true(a < b && b > a && a != b, "ordering forwards to areal", reportTestCases);
-			fails += expect_true(a == Tracked<Areal32>(1.0), "equality forwards to areal", reportTestCases);
+			fails += expect_true(a == ArealUbit(1.0), "equality forwards to areal", reportTestCases);
 		}
 
 		return fails;
@@ -394,8 +399,8 @@ namespace {
 		auto z = sqrt(x * x);
 		z.report(std::cout);
 
-		std::cout << "\nTracked<areal<32,8>> (Inherent), 1.0 + 0.1:\n";
-		Tracked<Areal32> a = 1.0, b = 0.1;
+		std::cout << "\nTracked<areal<32,8>, Inherent>, 1.0 + 0.1:\n";
+		ArealUbit a = 1.0, b = 0.1;
 		auto s = a + b;
 		s.report(std::cout);
 
