@@ -126,16 +126,23 @@ public:
 		return std::abs(double(next_val) - double(value_));
 	}
 
+	/// A zero value with an uncertain encoding has an infinite relative error, as for
+	/// TrackedBounded and TrackedLNS (#1546); it returned 0, so valid_bits claimed full
+	/// precision (#2203)
 	double relative_error() const noexcept {
-		double v = double(value_);
-		if (std::abs(v) < std::numeric_limits<double>::min()) return 0.0;
-		return error() / std::abs(v);
+		const double v = std::abs(double(value_));
+		const double e = error();
+		// the encoding decides, not the double image of the error: areal<64,12>'s uncertain zero
+		// spans (0, minpos) with minpos below double's range, so error() is 0 there too
+		if (v == 0.0) return is_exact() ? 0.0 : std::numeric_limits<double>::infinity();
+		return e / v;
 	}
 
 	double valid_bits() const noexcept {
-		// Use nbits as precision proxy for areal types
+		// the significand's precision, numeric_limits digits (fbits + 1): it was nbits, so
+		// areal<32,8> claimed 32 valid bits for 23 + 1 (#2203), the defect #1546 fixed in TrackedLNS
 		constexpr double type_precision = static_cast<double>(
-			error_tracking_traits<ArealType>::nbits > 0 ? error_tracking_traits<ArealType>::nbits : 53);
+			std::numeric_limits<ArealType>::digits > 0 ? std::numeric_limits<ArealType>::digits : 53);
 		if (is_exact()) return type_precision;
 		double rel_err = relative_error();
 		if (rel_err <= 0.0) return type_precision;
@@ -262,10 +269,21 @@ public:
 		return double(value_.width());
 	}
 
+	/// An interval that straddles or touches zero, and is not the point 0, has an unbounded
+	/// relative error: [-1, 1] returned 0 and valid_bits reported full precision (#2203)
 	double relative_error() const noexcept {
-		double mid = double(value_.mid());
-		if (std::abs(mid) < std::numeric_limits<double>::min()) return 0.0;
-		return error() / std::abs(mid);
+		if (is_exact()) return 0.0;   // a point, 0 included, has no uncertainty
+		if (value_.contains_zero()) return std::numeric_limits<double>::infinity();
+		// the ratio in Scalar: [1e-400L, 2e-400L] has a width and a midpoint below double's
+		// range, and their double images gave 0/0
+		const Scalar mid = value_.mid();
+		if constexpr (std::is_integral_v<Scalar>) {
+			// integers divide in double: [2, 3] is 1 / 2, not the integer 0
+			return double(value_.width()) / std::abs(double(mid));
+		}
+		else {
+			return double(value_.width() / (mid < Scalar(0) ? -mid : mid));
+		}
 	}
 
 	double valid_bits() const noexcept {

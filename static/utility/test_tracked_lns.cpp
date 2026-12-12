@@ -30,6 +30,7 @@
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <universal/number/lns/lns.hpp>
@@ -250,10 +251,17 @@ namespace {
 			fails += expect_count(r.multiplications(), 0, "sqrt is not a multiplication", reportTestCases);
 		}
 
-		// pow multiplies in a linear loop: x^n costs n-1 multiplications
+		// pow squares and multiplies (a linear loop ran |exp| - 1 times, up to 2^31 for INT_MIN,
+		// #2203). The counters add the operands' counts, so any product tree of n leaves counts
+		// n - 1 multiplications: x^n still reports n - 1
 		{
 			fails += expect_count(pow(a, 2).multiplications(), 1, "pow(x,2)", reportTestCases);
 			fails += expect_count(pow(a, 4).multiplications(), 3, "pow(x,4)", reportTestCases);
+			fails += expect_count(pow(a, 7).multiplications(), 6, "pow(x,7)", reportTestCases);
+			// INT_MIN: std::abs was undefined and the linear loop ran 2^31 times
+			fails += expect_exact(double(pow(Tracked32(1.0), std::numeric_limits<int>::min()).value()), 1.0,
+				"pow(1, INT_MIN) = 1", reportTestCases);
+			fails += expect_exact(double(pow(Tracked32(2.0), -3).value()), 0.125, "pow(2, -3) = 1/8", reportTestCases);
 			fails += expect_count(pow(a, 4).additions(), 0, "pow adds nothing", reportTestCases);
 			fails += expect_exact(pow(a, 4).addition_error(), 0.0, "pow keeps the addition error at zero",
 				reportTestCases);

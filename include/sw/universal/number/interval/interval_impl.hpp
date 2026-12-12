@@ -38,6 +38,10 @@ namespace sw { namespace universal {
 namespace interval_detail {
 	template<typename Scalar>
 	inline Scalar round_down(Scalar x) noexcept {   // toward -inf
+		// an integer endpoint is exact and needs no widening: nextafter promoted it to double and
+		// truncated the neighbour back, toward zero (infinity() is 0 for int), so
+		// interval<int>[2, 3].width() came out 0 (#2203)
+		if constexpr (std::is_integral_v<Scalar>) return x;
 		using std::nextafter; using std::isnan;
 		if (isnan(x)) return x;   // propagate a genuine NaN input (e.g. the empty-intersection sentinel)
 		Scalar ninf = -std::numeric_limits<Scalar>::infinity();
@@ -48,6 +52,7 @@ namespace interval_detail {
 	}
 	template<typename Scalar>
 	inline Scalar round_up(Scalar x) noexcept {      // toward +inf
+		if constexpr (std::is_integral_v<Scalar>) return x;   // exact, as in round_down
 		using std::nextafter; using std::isnan;
 		if (isnan(x)) return x;   // propagate a genuine NaN input
 		Scalar pinf = std::numeric_limits<Scalar>::infinity();

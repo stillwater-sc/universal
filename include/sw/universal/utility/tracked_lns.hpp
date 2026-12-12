@@ -461,10 +461,21 @@ TrackedLNS<LNSType, S> pow(const TrackedLNS<LNSType, S>& base, int exp) {
 	if (exp == 0) return TrackedLNS<LNSType, S>(1.0);
 	if (exp == 1) return base;
 
-	TrackedLNS<LNSType, S> result = base;
-	int n = std::abs(exp);
-	for (int i = 1; i < n; ++i) {
-		result = result * base;  // EXACT!
+	// binary exponentiation on the magnitude in unsigned: std::abs(INT_MIN) is undefined, and
+	// the loop of |exp| - 1 multiplications ran up to 2^31 times (#2203)
+	unsigned e = (exp < 0) ? (0u - static_cast<unsigned>(exp)) : static_cast<unsigned>(exp);
+	// result starts at the lowest set bit's power, so no multiplication by 1 is counted:
+	// x^n costs floor(log2 n) squarings plus popcount(n) - 1 products
+	TrackedLNS<LNSType, S> result(1.0);
+	TrackedLNS<LNSType, S> b = base;
+	bool started = false;
+	while (e > 0) {
+		if (e & 1u) {
+			result = started ? result * b : b;  // EXACT!
+			started = true;
+		}
+		e >>= 1;
+		if (e > 0) b = b * b;                   // EXACT!
 	}
 	if (exp < 0) {
 		result = TrackedLNS<LNSType, S>(1.0) / result;  // EXACT!

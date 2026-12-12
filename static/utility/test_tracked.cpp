@@ -28,6 +28,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
 #include <cmath>
+#include <limits>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -216,9 +217,28 @@ namespace {
 			fails += expect_exact(a.error(), 0.0, "an exact encoding has no error", reportTestCases);
 			fails += expect_exact(a.relative_error(), 0.0, "and no relative error", reportTestCases);
 			fails += expect_count(a.operations(), 0, "construction is not an operation", reportTestCases);
-			// areal's valid_bits uses nbits as its precision proxy
-			fails += expect_exact(a.valid_bits(), 32.0, "an exact areal reports nbits valid bits",
-				reportTestCases);
+			// valid_bits is the significand's precision, digits = fbits + 1, not nbits (#2203)
+			fails += expect_exact(a.valid_bits(), double(std::numeric_limits<Areal32>::digits),
+				"an exact areal reports its significand's digits as valid bits", reportTestCases);
+		}
+
+		// a value below minpos encodes as 0 with the ubit set: (0, minpos). Its relative error is
+		// infinite, not 0 with full precision (#2203)
+		{
+			Tracked<Areal32> z = 1e-60;
+			fails += expect_true(z.error() > 0.0, "1e-60 is uncertain in areal<32,8>", reportTestCases);
+			fails += expect_true(std::isinf(z.relative_error()), "an uncertain zero has an infinite relative error", reportTestCases);
+			fails += expect_exact(z.valid_bits(), 0.0, "and no valid bits", reportTestCases);
+		}
+
+		// an uncertain zero whose interval (0, minpos) is below double's range: error() is 0 in
+		// double, and the encoding's ubit must still decide
+		{
+			using Areal64w = areal<64, 12>;
+			Areal64w u; u.setbits(0x1ull);   // +0 with the ubit set
+			Tracked<Areal64w, ErrorStrategy::Inherent> z(u);
+			fails += expect_true(!z.is_exact(), "areal<64,12> +0 with the ubit is uncertain", reportTestCases);
+			fails += expect_true(std::isinf(z.relative_error()), "its relative error is infinite though error() underflows", reportTestCases);
 		}
 
 		// a value between two encodings sets the ubit, and the reported error is the
@@ -291,6 +311,37 @@ namespace {
 			fails += expect_count(prod.operations(), 1, "one multiplication", reportTestCases);
 			fails += expect_count(((x + y) * y).operations(), 2, "an addition and a product", reportTestCases);
 		}
+
+		// an interval that holds zero has no relative accuracy: [-1, 1] reported 0 relative
+		// error and full precision (#2203). The point 0 is exact.
+		{
+			Tracked<Interval> z(-1.0, 1.0);
+			fails += expect_true(std::isinf(z.relative_error()), "[-1, 1] has an infinite relative error", reportTestCases);
+			fails += expect_exact(z.valid_bits(), 0.0, "and no valid bits", reportTestCases);
+			Tracked<Interval> touch(0.0, 1.0);
+			fails += expect_true(std::isinf(touch.relative_error()), "[0, 1] has an infinite relative error", reportTestCases);
+			Tracked<Interval> zero(0.0, 0.0);
+			fails += expect_exact(zero.relative_error(), 0.0, "the point 0 has relative error 0", reportTestCases);
+		}
+		// an integral scalar: [2, 3] has width 1 (directed rounding truncated it to 0) and integer
+		// midpoint 2, and the ratio is taken in double, 0.5, not the integer 1 / 2 = 0
+		{
+			fails += expect_exact(double(interval<int>(2, 3).width()), 1.0, "interval<int>[2, 3] has width 1", reportTestCases);
+			Tracked<interval<int>> n(2, 3);
+			fails += expect_exact(n.relative_error(), 0.5, "interval<int>[2, 3] has relative error 1/2", reportTestCases);
+		}
+#if LONG_DOUBLE_SUPPORT
+		// below double's range the ratio is formed in long double: a point is exact, and
+		// [1e-4000L, 2e-4000L] has relative error 2/3 (both gave 0/0 = NaN through double)
+		if constexpr (std::numeric_limits<long double>::min_exponent < std::numeric_limits<double>::min_exponent - 64) {
+			using LInterval = interval<long double>;
+			Tracked<LInterval> p(1e-4000L, 1e-4000L);
+			fails += expect_exact(p.relative_error(), 0.0, "a point below double's range has relative error 0", reportTestCases);
+			Tracked<LInterval> w(1e-4000L, 2e-4000L);
+			const double r = w.relative_error();
+			fails += expect_true(std::abs(r - 2.0 / 3.0) < 1e-6, "[1e-4000L, 2e-4000L] has relative error 2/3", reportTestCases);
+		}
+#endif
 
 		// valid_bits falls as the interval widens
 		{
