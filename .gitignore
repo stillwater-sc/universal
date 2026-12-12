@@ -66,3 +66,8 @@ dbns.txt
 # patterns are the backstop.
 *.ppm
 mandelbrot*.ppm
+
+# Codacy Analysis CLI working folder (codacy-analysis init): a local copy of the Codacy Cloud
+# configuration plus generated tool configs. Cloud is the source of truth; recreate it with
+# `codacy-analysis init --remote gh stillwater-sc universal`. Cloud reads .codacy.yaml.
+.codacy/
