@@ -33,7 +33,8 @@ namespace sw::universal {
 	    auto check = [&](const std::array<double, N>& c, double expected, const char* what) {
 		    const floatcascade<N> v(c);
 		    const double got = v.to_double();
-		    if (got != expected) {
+		    // == cannot tell -0 from +0: a zero must also carry the expected sign
+		    if (got != expected || std::signbit(got) != std::signbit(expected)) {
 			    ++nrTestFailures;
 			    if (reportTestCases) std::cerr << "FAIL: floatcascade<" << N << "> " << what << ": " << got << " expected " << expected << '\n';
 		    }
