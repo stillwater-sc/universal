@@ -81,8 +81,34 @@ void CheckNewtonsIteration(Real value) {
 	std::cout << std::setprecision(precision);
 }
 
+// newtons_iteration is faithful: within one ulp of the correctly rounded sqrt, normals and
+// subnormals alike, and it follows std::sqrt on the special values
+int VerifyNewtonsIteration(bool reportTestCases, std::uint32_t stride) {
+	int nrOfFailedTestCases = 0;
+	for (std::uint64_t u = 1; u < 0x7F80'0000u; u += stride) {
+		float x = sw::universal::BitCast<float>(static_cast<std::uint32_t>(u));
+		float root = sw::universal::newtons_iteration(x);
+		float reference = std::sqrt(x);
+		if (root != reference && std::nextafter(root, reference) != reference) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: newtons_iteration(" << x << ") = " << root << " reference " << reference << '\n';
+		}
+	}
+	const float specials[] = { 0.0f, -0.0f, -1.0f, -std::numeric_limits<float>::denorm_min(), std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN(), 1.0f, 4.0f };
+	for (float x : specials) {
+		float root = sw::universal::newtons_iteration(x);
+		float reference = std::sqrt(x);
+		bool ok = (std::isnan(reference) && std::isnan(root)) || (root == reference && std::signbit(root) == std::signbit(reference));
+		if (!ok) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: newtons_iteration(" << x << ") = " << root << " reference " << reference << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -119,11 +145,11 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-
+	nrOfFailedTestCases += ReportTestResult(VerifyNewtonsIteration(reportTestCases, 4099), "float", "newtons_iteration");
 #endif
 
 #if REGRESSION_LEVEL_2
-
+	nrOfFailedTestCases += ReportTestResult(VerifyNewtonsIteration(reportTestCases, 97), "float", "newtons_iteration");
 #endif
 
 #if REGRESSION_LEVEL_3
@@ -131,7 +157,7 @@ try {
 #endif
 
 #if REGRESSION_LEVEL_4
-
+	nrOfFailedTestCases += ReportTestResult(VerifyNewtonsIteration(reportTestCases, 1), "float", "newtons_iteration");
 #endif // REGRESSION_LEVEL_4
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

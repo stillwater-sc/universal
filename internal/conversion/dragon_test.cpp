@@ -9,6 +9,9 @@
 #include <iomanip>
 #include <string>
 #include <sstream>
+#include <random>
+#include <cmath>
+#include <cstdlib>
 
 // Configure the value<> template environment
 // enable/disable value arithmetic exceptions
@@ -189,15 +192,103 @@ void print_value(double d) {
 	std::cout << std::setprecision(oldprecision);
 }
 
+// the Dragon building blocks, with the results their documentation gives
+int VerifyDragonHelpers(bool reportTestCases) {
+	using namespace sw::universal::dragon;
+	int nrOfFailedTestCases = 0;
+	auto check = [&](const std::string& got, const std::string& expected, const char* what) {
+		if (got == expected) return;
+		++nrOfFailedTestCases;
+		if (reportTestCases) std::cout << "FAIL: " << what << " = " << got << " expected " << expected << '\n';
+	};
+	auto str = [](const support::decimal& d) { std::stringstream ss; ss << d; return ss.str(); };
+	{
+		support::decimal d;
+		d.setdigit(1);
+		multiply_by_power_of_2(d, 3);
+		check(str(d), "8", "1 * 2^3");
+		multiply_by_power_of_2(d, 60);
+		check(str(d), "9223372036854775808", "8 * 2^60");
+	}
+	{
+		support::decimal d;
+		d.setdigit(2);
+		multiply_by_power_of_5(d, 2);
+		check(str(d), "50", "2 * 5^2");
+		multiply_by_power_of_5(d, 20);
+		check(str(d), "4768371582031250", "50 * 5^20");
+	}
+	check(format_decimal_string(false, "1234", 2, dragon_context(std::ios_base::scientific, 3)), "1.234e+02", "format(1234, 10^2, scientific, 3)");
+	check(format_decimal_string(true,  "1234", -12, dragon_context(std::ios_base::scientific, 3)), "-1.234e-12", "format(-1234, 10^-12, scientific, 3)");
+	check(format_decimal_string(false, "1234", 2, dragon_context(std::ios_base::fixed, 2)), "123.40", "format(1234, 10^2, fixed, 2)");
+	check(format_decimal_string(false, "5", -3, dragon_context(std::ios_base::fixed, 4)), "0.0050", "format(5, 10^-3, fixed, 4)");
+	check(format_decimal_string(false, "15", 0, dragon_context(std::ios_base::scientific | std::ios_base::showpos, 1)), "+1.5e+00", "format(15, 10^0, scientific | showpos, 1)");
+	return nrOfFailedTestCases;
+}
+
+// Checks of to_decimal_string(value<52>) against strtod and std::ostream. They fail today: the
+// converter truncates its shortest digits to the precision, has no defaultfloat mode, and loses
+// digits for large decimal exponents (#2230). Enable them with DECIMAL_CONVERTER_2230_FIXED.
+#define DECIMAL_CONVERTER_2230_FIXED 0
+#if DECIMAL_CONVERTER_2230_FIXED
+int VerifyRoundTrip(bool reportTestCases, int nrOfRandoms) {
+	using namespace sw::universal::internal;
+	std::mt19937_64 rng(2230);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		double d = sw::universal::BitCast<double>(rng());
+		if (!std::isfinite(d)) continue;
+		std::string s = sw::universal::to_decimal_string(value<52>(d), std::ios_base::scientific, 17);
+		if (std::strtod(s.c_str(), nullptr) != d) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << std::setprecision(17) << d << " -> " << s << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+int VerifyAgainstOstream(bool reportTestCases, int nrOfRandoms) {
+	using namespace sw::universal::internal;
+	std::mt19937_64 rng(2206);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		double d = std::ldexp(double(rng() % 1000000), static_cast<int>(rng() % 80) - 40);
+		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific), std::ios_base::fmtflags(std::ios_base::fixed) }) {
+			for (std::streamsize precision : { 0, 1, 3, 6, 17 }) {
+				std::ostringstream ref;
+				ref.flags(flags);
+				ref.precision(precision);
+				ref << d;
+				std::string s = sw::universal::to_decimal_string(value<52>(d), flags, precision);
+				if (s != ref.str()) {
+					++nrOfFailedTestCases;
+					if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << d << " flags " << flags << " precision " << precision << " : " << s << " expected " << ref.str() << '\n';
+				}
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+#endif
+
 }  // namespace universal
 }  // namespace sw
 
-// Regression testing guards
-#define MANUAL_TESTING 1
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
 #define REGRESSION_LEVEL_1 1
 #define REGRESSION_LEVEL_2 0
 #define REGRESSION_LEVEL_3 0
 #define REGRESSION_LEVEL_4 0
+#endif
 
 int main()
 try {
@@ -263,9 +354,11 @@ try {
 #else  // !MANUAL_TESTING
 
 #if REGRESSION_LEVEL_1
-
-	// Add regression tests here
-
+	nrOfFailedTestCases += ReportTestResult(VerifyDragonHelpers(reportTestCases), test_tag, "Dragon helpers");
+#if DECIMAL_CONVERTER_2230_FIXED
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip(reportTestCases, 10000), test_tag, "round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyAgainstOstream(reportTestCases, 1000), test_tag, "against std::ostream");
+#endif
 #endif
 
 #if REGRESSION_LEVEL_2

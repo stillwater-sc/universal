@@ -26,8 +26,22 @@ void GenerateTestCase(Ty a) {
 	std::cout << std::setprecision(5);
 }
 
-#define MANUAL_TESTING 1
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
 #define GENERATE_LOG_TABLES 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
@@ -67,17 +81,36 @@ try {
 	return EXIT_SUCCESS; // ignore failures
 #else
 
-	// nbits=64 requires long double compiler support
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 2>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "cfloat<64,2>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 3>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "cfloat<64,3>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyThroughRandoms<64, 4>(bReportIndividualTestCases, OPCODE_SQRT, 1000), "cfloat<64,4>", "log");
+	// exhaustive over all encodings, against the correctly rounded log in double
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat< 8, 2, uint8_t> >(reportTestCases), "cfloat<8,2>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2 < cfloat< 8, 2, uint8_t> >(reportTestCases), "cfloat<8,2>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< cfloat< 8, 2, uint8_t> >(reportTestCases), "cfloat<8,2>", "log10");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat< 8, 4, uint8_t> >(reportTestCases), "cfloat<8,4>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2 < cfloat< 8, 4, uint8_t> >(reportTestCases), "cfloat<8,4>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< cfloat< 8, 4, uint8_t> >(reportTestCases), "cfloat<8,4>", "log10");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat<10, 1, uint8_t, true, true, false> >(reportTestCases), "cfloat<10,1>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2 < cfloat<10, 1, uint8_t, true, true, false> >(reportTestCases), "cfloat<10,1>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< cfloat<10, 1, uint8_t, true, true, false> >(reportTestCases), "cfloat<10,1>", "log10");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat<12, 4, uint8_t> >(reportTestCases), "cfloat<12,4>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2 < cfloat<12, 4, uint8_t> >(reportTestCases), "cfloat<12,4>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< cfloat<12, 4, uint8_t> >(reportTestCases), "cfloat<12,4>", "log10");
+#endif
 
+#if REGRESSION_LEVEL_2
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat<16, 5, uint16_t, true, true, false> >(reportTestCases), "cfloat<16,5,sub,max>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2 < cfloat<16, 5, uint16_t, true, true, false> >(reportTestCases), "cfloat<16,5,sub,max>", "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< cfloat<16, 5, uint16_t, true, true, false> >(reportTestCases), "cfloat<16,5,sub,max>", "log10");
+#endif
 
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<10, 1>(bReportIndividualTestCases), "cfloat<10,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<12, 1>(bReportIndividualTestCases), "cfloat<12,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<14, 1>(bReportIndividualTestCases), "cfloat<14,1>", "log");
-	nrOfFailedTestCases += ReportTestResult(VerifyLog<16, 1>(bReportIndividualTestCases), "cfloat<16,1>", "log");
-	
+#if REGRESSION_LEVEL_3
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat<16, 1, uint8_t, true, true, false> >(reportTestCases), "cfloat<16,1>", "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog  < cfloat<16, 8, uint16_t> >(reportTestCases), "cfloat<16,8>", "log");
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 

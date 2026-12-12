@@ -15,6 +15,9 @@
 #include <universal/number/integer/integer.hpp>
 #include <universal/number/fixpnt/fixpnt.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <random>
+#include <sstream>
+#include <cstdlib>
 
 using namespace sw::universal;
 
@@ -132,8 +135,65 @@ void ShowFloatingPointFormats(Real v, size_t precision = 0) {
 	if (precision > 0) std::cout << std::setprecision(oldPrecision);
 }
 
+template<typename T>
+std::string PrintWith(const T& v, std::ios_base::fmtflags flags, std::streamsize precision) {
+	std::ostringstream ss;
+	ss.flags(flags);
+	ss.precision(precision);
+	ss << v;
+	return ss.str();
+}
+
+// the printed string reads back as the value: a fixpnt prints its exact decimal value, and a posit
+// prints enough digits at precision 17 (every value of these types is exact in a double)
+template<typename Number>
+int VerifyPrintRoundTrip(bool reportTestCases, std::streamsize precision, int nrOfRandoms, std::uint64_t seed) {
+	std::mt19937_64 rng(seed);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		Number v;
+		v.setbits(rng());
+		double d = double(v);
+		if (!std::isfinite(d)) continue;
+		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific) }) {
+			std::string s = PrintWith(v, flags, precision);
+			if (std::strtod(s.c_str(), nullptr) != d) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " printed " << s << " for " << std::setprecision(17) << d << '\n';
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+// A posit prints as the double of the same value does. It does not yet: ties round up, fixed
+// notation truncates, and defaultfloat prints scientific (#2231). Enable with POSIT_PRINT_2231_FIXED.
+#define POSIT_PRINT_2231_FIXED 0
+#if POSIT_PRINT_2231_FIXED
+template<typename Posit>
+int VerifyPositAgainstDouble(bool reportTestCases, int nrOfRandoms) {
+	std::mt19937_64 rng(2231);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		Posit v;
+		v.setbits(rng());
+		if (v.isnar()) continue;
+		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific), std::ios_base::fmtflags(std::ios_base::fixed) }) {
+			for (std::streamsize precision : { 0, 2, 6, 12 }) {
+				std::string got = PrintWith(v, flags, precision), expected = PrintWith(double(v), flags, precision);
+				if (got != expected) {
+					++nrOfFailedTestCases;
+					if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " flags " << flags << " precision " << precision << " : " << got << " expected " << expected << '\n';
+				}
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+#endif
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -181,7 +241,14 @@ try {
 	return EXIT_SUCCESS; // ignore failures
 #else
 #if REGRESSION_LEVEL_1
-
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< fixpnt<16, 8> >(reportTestCases, 6, 1000, 1), test_tag, "fixpnt<16,8> exact decimal");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< fixpnt<32,16> >(reportTestCases, 6, 1000, 2), test_tag, "fixpnt<32,16> exact decimal");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< posit<16, 1> >(reportTestCases, 17, 1000, 3), test_tag, "posit<16,1> round trip");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< posit<32, 2> >(reportTestCases, 17, 1000, 4), test_tag, "posit<32,2> round trip");
+#if POSIT_PRINT_2231_FIXED
+	nrOfFailedTestCases += ReportTestResult(VerifyPositAgainstDouble< posit<16, 1> >(reportTestCases, 1000), test_tag, "posit<16,1> against double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPositAgainstDouble< posit<32, 2> >(reportTestCases, 1000), test_tag, "posit<32,2> against double");
+#endif
 #endif
 
 #if REGRESSION_LEVEL_2

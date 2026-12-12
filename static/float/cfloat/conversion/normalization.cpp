@@ -22,35 +22,47 @@
 
 namespace sw::universal {
 
+	// compare the value of a normalized blocktriple against the cfloat it came from
+	template<typename Cfloat, typename BlockTriple>
+	int CheckNormalization(const Cfloat& a, const BlockTriple& b, const char* op, bool reportTestCases) {
+		if (double(a) == double(b)) return 0;
+		if (reportTestCases) std::cout << "FAIL: normalize" << op << ' ' << to_binary(a) << " : " << a << " != " << to_triple(b) << " : " << double(b) << '\n';
+		return 1;
+	}
+
 	/// <summary>
-	/// verify that normalization represents the same value
+	/// verify that normalization to a blocktriple represents the same value, for the
+	/// representation (REP) and for the operand layouts of addition, multiplication and division
 	/// </summary>
-	/// <typeparam name="bt">block storage type of representation</typeparam>
+	/// <typeparam name="CfloatConfiguration">the cfloat type to enumerate</typeparam>
 	/// <param name="reportTestCases">if true print individual test cases</param>
-	/// <returns></returns>
+	/// <returns>number of failed test cases</returns>
 	template<typename CfloatConfiguration>
 	int VerifyCfloatNormalization(bool reportTestCases) {
 		using namespace sw::universal;
-		constexpr size_t nbits = CfloatConfiguration::nbits;
-		constexpr size_t es = CfloatConfiguration::es;
-		using bt = typename CfloatConfiguration::BlockType;
-		cfloat<nbits, es, bt> a;
-		constexpr size_t fbits = CfloatConfiguration::fbits;
-		blocktriple<fbits, BlockTripleOperator::REP, bt> b;  // representing significant
+		using Cfloat = CfloatConfiguration;
+		constexpr unsigned nbits = Cfloat::nbits;
+		constexpr unsigned fbits = Cfloat::fbits;
+		using bt = typename Cfloat::BlockType;
+		constexpr size_t NR_ENCODINGS = (size_t(1) << nbits);
+		Cfloat a;
 		int nrOfTestFailures{ 0 };
-		for (size_t i = 0; i < 64; ++i) {
+		for (size_t i = 0; i < NR_ENCODINGS; ++i) {
 			a.setbits(i);
-			if (a.iszero() || a.isinf() || a.isnan()) {
-				// special values are not normalizable
-				b.setzero();
-			}
-			else {
-				a.normalize(b);
-				if (double(a) != double(b)) {
-					++nrOfTestFailures;
-					if (reportTestCases) std::cout << "FAIL: " << to_binary(a) << " : " << a << " != " << to_triple(b) << " : " << b << '\n';
-				}
-			}
+			if (a.iszero() || a.isinf() || a.isnan()) continue;  // special values are not normalizable
+			blocktriple<fbits, BlockTripleOperator::REP, bt> rep;
+			blocktriple<fbits, BlockTripleOperator::ADD, bt> add;
+			blocktriple<fbits, BlockTripleOperator::MUL, bt> mul;
+			blocktriple<fbits, BlockTripleOperator::DIV, bt> div;
+			a.normalize(rep);
+			a.normalizeAddition(add);
+			a.normalizeMultiplication(mul);
+			a.normalizeDivision(div);
+			nrOfTestFailures += CheckNormalization(a, rep, "", reportTestCases);
+			nrOfTestFailures += CheckNormalization(a, add, "Addition", reportTestCases);
+			nrOfTestFailures += CheckNormalization(a, mul, "Multiplication", reportTestCases);
+			nrOfTestFailures += CheckNormalization(a, div, "Division", reportTestCases);
+			if (nrOfTestFailures > 24) break;
 		}
 		return nrOfTestFailures;
 	}
@@ -58,7 +70,7 @@ namespace sw::universal {
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -158,7 +170,7 @@ try {
 		}
 	}
 
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<4, 2> >(reportTestCases), test_tag, "cfloat<4,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<4, 2> >(reportTestCases), test_tag, "cfloat<4,2>");
 /*
     TODO: normalize for ADD, MUL, DIV are different operators: can they be accessed through the same API?
 	nrOfFailedTestCases += VerifyCfloatNormalization< cfloat<3, 1, uint8_t> >(true);
@@ -176,80 +188,80 @@ try {
 #else  // !MANUAL_TESTING
 
 	// es = 1
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<3, 1> >(reportTestCases), test_tag, "cfloat<3,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<4, 1> >(reportTestCases), test_tag, "cfloat<4,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<5, 1> >(reportTestCases), test_tag, "cfloat<5,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<6, 1> >(reportTestCases), test_tag, "cfloat<6,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<7, 1> >(reportTestCases), test_tag, "cfloat<7,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 1> >(reportTestCases), test_tag, "cfloat<8,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<9, 1> >(reportTestCases), test_tag, "cfloat<9,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 1> >(reportTestCases), test_tag, "cfloat<10,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 1> >(reportTestCases), test_tag, "cfloat<12,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<16, 1> >(reportTestCases), test_tag, "cfloat<16,1>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<18, 1> >(reportTestCases), test_tag, "cfloat<18,1>");   // 3 blocks
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<3, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<3,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<4, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<4,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<5, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<5,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<6, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<6,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<7, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<7,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<8,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<9, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<9,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<10,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<12,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<16, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<16,1>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<18, 1, uint8_t, true, true, false> >(reportTestCases), test_tag, "cfloat<18,1>");   // 3 blocks
 
 
 	// es = 2
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<4, 2> >(reportTestCases), test_tag, "cfloat<4,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<5, 2> >(reportTestCases), test_tag, "cfloat<5,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<6, 2> >(reportTestCases), test_tag, "cfloat<6,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<7, 2> >(reportTestCases), test_tag, "cfloat<7,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 2> >(reportTestCases), test_tag, "cfloat<8,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 2> >(reportTestCases), test_tag, "cfloat<10,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 2> >(reportTestCases), test_tag, "cfloat<12,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 2> >(reportTestCases), test_tag, "cfloat<14,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<16, 2> >(reportTestCases), test_tag, "cfloat<16,2>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<18, 2> >(reportTestCases), test_tag, "cfloat<18,2>");   // 3 blocks
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<4, 2> >(reportTestCases), test_tag, "cfloat<4,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<5, 2> >(reportTestCases), test_tag, "cfloat<5,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<6, 2> >(reportTestCases), test_tag, "cfloat<6,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<7, 2> >(reportTestCases), test_tag, "cfloat<7,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 2> >(reportTestCases), test_tag, "cfloat<8,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 2> >(reportTestCases), test_tag, "cfloat<10,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 2> >(reportTestCases), test_tag, "cfloat<12,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 2> >(reportTestCases), test_tag, "cfloat<14,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<16, 2> >(reportTestCases), test_tag, "cfloat<16,2>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<18, 2> >(reportTestCases), test_tag, "cfloat<18,2>");   // 3 blocks
 
 
 	// es = 3
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<5, 3> >(reportTestCases), test_tag, "cfloat<5,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<6, 3> >(reportTestCases), test_tag, "cfloat<6,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<7, 3> >(reportTestCases), test_tag, "cfloat<7,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 3> >(reportTestCases), test_tag, "cfloat<8,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 3> >(reportTestCases), test_tag, "cfloat<10,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 3> >(reportTestCases), test_tag, "cfloat<12,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 3> >(reportTestCases), test_tag, "cfloat<14,3>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<18, 3> >(reportTestCases), test_tag, "cfloat<18,3>");   // 3 blocks
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<5, 3> >(reportTestCases), test_tag, "cfloat<5,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<6, 3> >(reportTestCases), test_tag, "cfloat<6,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<7, 3> >(reportTestCases), test_tag, "cfloat<7,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 3> >(reportTestCases), test_tag, "cfloat<8,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 3> >(reportTestCases), test_tag, "cfloat<10,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 3> >(reportTestCases), test_tag, "cfloat<12,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 3> >(reportTestCases), test_tag, "cfloat<14,3>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<18, 3> >(reportTestCases), test_tag, "cfloat<18,3>");   // 3 blocks
 
 
 	// es = 4
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<6, 4> >(reportTestCases), test_tag, "cfloat<6,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<7, 4> >(reportTestCases), test_tag, "cfloat<7,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 4> >(reportTestCases), test_tag, "cfloat<8,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 4> >(reportTestCases), test_tag, "cfloat<10,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 4> >(reportTestCases), test_tag, "cfloat<12,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 4> >(reportTestCases), test_tag, "cfloat<14,4>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<18, 4> >(reportTestCases), test_tag, "cfloat<18,4>");   // 3 blocks
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<6, 4> >(reportTestCases), test_tag, "cfloat<6,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<7, 4> >(reportTestCases), test_tag, "cfloat<7,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 4> >(reportTestCases), test_tag, "cfloat<8,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 4> >(reportTestCases), test_tag, "cfloat<10,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 4> >(reportTestCases), test_tag, "cfloat<12,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 4> >(reportTestCases), test_tag, "cfloat<14,4>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<18, 4> >(reportTestCases), test_tag, "cfloat<18,4>");   // 3 blocks
 
 
 	// es = 5
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<7, 5> >(reportTestCases), test_tag, "cfloat<7,5>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 5> >(reportTestCases), test_tag, "cfloat<8,5>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 5> >(reportTestCases), test_tag, "cfloat<10,5>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 5> >(reportTestCases), test_tag, "cfloat<12,5>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 5> >(reportTestCases), test_tag, "cfloat<14,5>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<18, 5> >(reportTestCases), test_tag, "cfloat<18,5>");   // 3 blocks
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<7, 5> >(reportTestCases), test_tag, "cfloat<7,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 5> >(reportTestCases), test_tag, "cfloat<8,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 5> >(reportTestCases), test_tag, "cfloat<10,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 5> >(reportTestCases), test_tag, "cfloat<12,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 5> >(reportTestCases), test_tag, "cfloat<14,5>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<18, 5> >(reportTestCases), test_tag, "cfloat<18,5>");   // 3 blocks
 
 
 	// es = 6
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<8, 6> >(reportTestCases), test_tag, "cfloat<8,6>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<9, 6> >(reportTestCases), test_tag, "cfloat<9,6>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 6> >(reportTestCases), test_tag, "cfloat<10,6>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 6> >(reportTestCases), test_tag, "cfloat<12,6>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 6> >(reportTestCases), test_tag, "cfloat<14,6>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<8, 6> >(reportTestCases), test_tag, "cfloat<8,6>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<9, 6> >(reportTestCases), test_tag, "cfloat<9,6>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 6> >(reportTestCases), test_tag, "cfloat<10,6>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 6> >(reportTestCases), test_tag, "cfloat<12,6>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 6> >(reportTestCases), test_tag, "cfloat<14,6>");
 
 
 	// es = 7
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat< 9, 7> >(reportTestCases), test_tag, "cfloat<9,7>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<10, 7> >(reportTestCases), test_tag, "cfloat<10,7>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 7> >(reportTestCases), test_tag, "cfloat<12,7>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 7> >(reportTestCases), test_tag, "cfloat<14,7>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat< 9, 7> >(reportTestCases), test_tag, "cfloat<9,7>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<10, 7> >(reportTestCases), test_tag, "cfloat<10,7>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 7> >(reportTestCases), test_tag, "cfloat<12,7>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 7> >(reportTestCases), test_tag, "cfloat<14,7>");
 
 	// es = 8
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<11, 8> >(reportTestCases), test_tag, "cfloat<11,8>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<12, 8> >(reportTestCases), test_tag, "cfloat<12,8>");
-	nrOfFailedTestCases = ReportTestResult(VerifyCfloatNormalization< cfloat<14, 8> >(reportTestCases), test_tag, "cfloat<14,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<11, 8> >(reportTestCases), test_tag, "cfloat<11,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<12, 8> >(reportTestCases), test_tag, "cfloat<12,8>");
+	nrOfFailedTestCases += ReportTestResult(VerifyCfloatNormalization< cfloat<14, 8> >(reportTestCases), test_tag, "cfloat<14,8>");
 
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
