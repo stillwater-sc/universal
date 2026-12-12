@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <random>
 
 #include <universal/internal/floatcascade/floatcascade.hpp>
@@ -67,6 +68,36 @@ namespace sw::universal {
 	    check({ 1.0, 1.0, 0x1p-52, 0.0 }, 2.0, "{1, 1, 2^-52} is a tie at 2, to even");
 	    check({ 1.0, 1.0, 0x1p-52, 0x1p-300 }, 2.0 + 0x1p-51, "{1, 1, 2^-52, 2^-300} is above the tie");
 	    check({ 0x1p-200, 0x1p-53, 0.0, 1.0 }, 1.0 + 0x1p-52, "ascending {2^-200, 2^-53, 0, 1} is above the tie");
+	    // a partial sum that overflows must not end the sum: the components cancel back into range
+	    check({ 0x1p1023, 0x1p1023, -0x1p1023, 0.0 }, 0x1p1023, "{2^1023, 2^1023, -2^1023} is 2^1023");
+	    check({ 0x1p1023, 0x1p1023, -0x1p1023, -0x1p1023 }, 0.0, "{2^1023, 2^1023, -2^1023, -2^1023} is 0");
+	    {
+		    const double dmin = std::numeric_limits<double>::denorm_min();
+		    // cancelled large parts leave a subnormal tail: exact, low bits included
+		    const floatcascade<5> c(std::array<double, 5>{ 0x1p1023, 0x1p1023, -0x1p1023, -0x1p1023, 3 * dmin });
+		    if (c.to_double() != 3 * dmin) {
+			    ++nrTestFailures;
+			    if (reportTestCases) std::cerr << "FAIL: floatcascade<5> {2^1023, 2^1023, -2^1023, -2^1023, 3 denorm_min} is " << c.to_double() << '\n';
+		    }
+		    // max plus half its ulp is a tie, rounded to even: infinity; a tail below the tie keeps max
+		    const double maxd = (std::numeric_limits<double>::max)();
+		    check({ maxd, 0x1p1023, -0x1p1023, 0x1p970 }, std::numeric_limits<double>::infinity(), "max + 2^970 (a tie) is inf");
+		    check({ maxd, 0x1p970, -dmin, 0.0 }, maxd, "max + 2^970 - denorm_min is below the tie: max");
+		    check({ -maxd, -0x1p970, 0.0, 0.0 }, -std::numeric_limits<double>::infinity(), "-(max + 2^970) is -inf");
+		    check({ 0x1p1023, 0x1p1023, -0x1p1022, 0.0 }, 0x1p1023 + 0x1p1022, "{2^1023, 2^1023, -2^1022} is 1.5 * 2^1023");
+	    }
+	    // an infinity decides the sum: the finite components must not overflow to the other infinity first
+	    const double inf = std::numeric_limits<double>::infinity();
+	    check({ 0x1p1023, 0x1p1023, -inf, 0.0 }, -inf, "{2^1023, 2^1023, -inf} is -inf");
+	    check({ -0x1p1023, -0x1p1023, 1.0, inf }, inf, "{-2^1023, -2^1023, 1, inf} is +inf");
+	    if (!std::isnan(floatcascade<4>(std::array<double, 4>{ inf, 1.0, -inf, 0.0 }).to_double())) {
+		    ++nrTestFailures;
+		    if (reportTestCases) std::cerr << "FAIL: floatcascade<4> {inf, 1, -inf} is not NaN\n";
+	    }
+	    if (!std::isnan(floatcascade<4>(std::array<double, 4>{ 1.0, std::numeric_limits<double>::quiet_NaN(), inf, 0.0 }).to_double())) {
+		    ++nrTestFailures;
+		    if (reportTestCases) std::cerr << "FAIL: floatcascade<4> {1, NaN, inf} is not NaN\n";
+	    }
 
 	    // the sum does not depend on the order of the components
 	    std::mt19937_64 rng(2205);
