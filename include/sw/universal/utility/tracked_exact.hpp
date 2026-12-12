@@ -452,10 +452,22 @@ public:
 		// at least double: a float error of 2^-156 narrowed to float 0 before the division (#2203)
 		using P = std::common_type_t<T, double>;
 		const P ab = std::abs(static_cast<P>(rhs.value_));
+		// x * y / z through exponent scaling: eb / |b| underflowed for 2^1000 / (2^600 +/- 2^-600),
+		// whose propagated error 2^400 * 2^-600 / 2^600 = 2^-800 is representable
+		auto scaled = [](P x, P y, P z) -> P {
+			if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || x == P(0) || y == P(0)) return x * y / z;
+			int ex = 0, ey = 0, ez = 0;
+			const P mx = std::frexp(x, &ex), my = std::frexp(y, &ey), mz = std::frexp(z, &ez);
+			return std::ldexp(mx * my / mz, ex + ey - ez);
+		};
 		P prop = P(0);
-		if (cumulative_error_ != 0.0) prop += static_cast<P>(cumulative_error_) / ab;
-		if (rhs.cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(quot)) * (static_cast<P>(rhs.cumulative_error_) / ab);
-		const double total_error = static_cast<double>(prop) + round_error;
+		if (cumulative_error_ != 0.0) prop += scaled(static_cast<P>(cumulative_error_), P(1), ab);
+		if (rhs.cumulative_error_ != 0.0) prop += scaled(std::abs(static_cast<P>(quot)), static_cast<P>(rhs.cumulative_error_), ab);
+		double total_error = static_cast<double>(prop) + round_error;
+		// a nonzero propagated error below double's range is stored as denorm_min, not 0, as the
+		// rounding error is: an inexact operand never makes an exact quotient
+		const bool propagates = cumulative_error_ != 0.0 || (rhs.cumulative_error_ != 0.0 && quot != T(0));
+		if (propagates && total_error == 0.0) total_error = std::numeric_limits<double>::denorm_min();
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);

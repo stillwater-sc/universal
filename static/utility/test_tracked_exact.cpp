@@ -579,6 +579,18 @@ namespace {
 			const double want = std::ldexp(1.0, -660);
 			fails += expect_true(!r.is_exact() && std::abs(r.error() - want) <= want * 1e-12,
 				"1 / (2^600 +/- 2^540) carries 2^-660", reportTestCases);
+			// a propagated divisor error whose ratio eb / |b| underflows: 2^1000 / (2^600 + 2^-600)
+			// is exactly 2^400 with propagated error 2^400 * 2^-600 / 2^600 = 2^-800
+			{
+				E bb = E(std::ldexp(1.0, 600)) + E(std::ldexp(1.0, -600));
+				E qq = E(std::ldexp(1.0, 1000)) / bb;
+				fails += expect_true(qq.value() == std::ldexp(1.0, 400) && qq.error() == std::ldexp(1.0, -800),
+					"2^1000 / (2^600 +/- 2^-600) carries 2^-800", reportTestCases);
+				// a propagated error below double's range stays inexact: (1 +/- 2^-600) / 2^600
+				E ee(1.0, std::ldexp(1.0, -600), 1);
+				E qe = ee / E(std::ldexp(1.0, 600));
+				fails += expect_true(!qe.is_exact(), "(1 +/- 2^-600) / 2^600 is not exact", reportTestCases);
+			}
 			// an exact quotient whose divisor squared underflows: 2^-600 / 2^-600 (0/0 gave NaN)
 			E t = E(std::ldexp(1.0, -600)) / E(std::ldexp(1.0, -600));
 			fails += expect_true(t.value() == 1.0 && t.is_exact(), "2^-600 / 2^-600 is exactly 1", reportTestCases);
