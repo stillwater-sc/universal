@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-12**: [Exact Mixed-Type Operations in a blocktriple Intermediate (tracking issue #2209)](./2026-12-12_exact_mixed_intermediate.md)
+  - Status: Complete -- PR #2224 merged
 - **2026-12-11**: [Analysis and Error-Tracking Utilities (QA sweep #2201, tracking issue #2203)](./2026-12-11_analysis_error_tracking.md)
   - Status: Complete -- 8 PRs merged (#2214-#2221)
   - Focus: Resolve #2203 in seven PRs, one subsystem each: native long double, distill, error-tracking traits and shadows, recommenders, profilers, TrackedBounded/TrackedExact, and the remaining trackers with ubox_trace. #2221 repairs a test that two of them broke together on main.
@@ -342,4 +344,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-11
+**Last Updated:** 2026-12-12
