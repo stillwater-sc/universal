@@ -169,6 +169,11 @@ namespace {
 			fails += expect_exact(pn.lo(), 0.25, "2^-2 lo", reportTestCases);
 			fails += expect_exact(pn.hi(), 0.25, "2^-2 hi", reportTestCases);
 		}
+		// pow(tiny, -1) is 1 / tiny: 1 * tiny widened it to [0, 2 denorm_min], and 1 / that lost the sign
+		{
+			auto r = pow(Bounded(std::numeric_limits<double>::denorm_min()), -1);
+			fails += expect_true(r.lo() > 0.0, "pow(denorm_min, -1) stays positive", reportTestCases);
+		}
 
 		return fails;
 	}

@@ -588,9 +588,18 @@ namespace {
 			TrackedExact<double> s = TrackedExact<double>(maxd) + TrackedExact<double>(maxd);
 			fails += expect_true(!s.is_exact() && std::isinf(s.error()), "max + max is not exact", reportTestCases);
 			TrackedExact<double> p = TrackedExact<double>(maxd) * TrackedExact<double>(2.0);
-			fails += expect_true(!p.is_exact(), "max * 2 is not exact", reportTestCases);
+			fails += expect_true(p.error() == std::numeric_limits<double>::infinity(), "max * 2 has an infinite error", reportTestCases);
 			TrackedExact<double> q = TrackedExact<double>(maxd) / TrackedExact<double>(0.5);
-			fails += expect_true(!q.is_exact(), "max / 0.5 is not exact", reportTestCases);
+			fails += expect_true(q.error() == std::numeric_limits<double>::infinity(), "max / 0.5 has an infinite error", reportTestCases);
+			TrackedExact<double> sq = TrackedExact<double>(maxd).sqr();
+			fails += expect_true(sq.error() == std::numeric_limits<double>::infinity(), "sqr(max) has an infinite error, not NaN", reportTestCases);
+			fails += expect_true(TrackedExact<double>(2.0).sqr().is_exact(), "sqr(2) is exact", reportTestCases);
+			// a quotient that underflows to 0 is not exact; one that stays subnormal and exact is
+			const double dmin = std::numeric_limits<double>::denorm_min();
+			TrackedExact<double> u = TrackedExact<double>(dmin) / TrackedExact<double>(2.0);
+			fails += expect_true(!u.is_exact(), "denorm_min / 2 is not exact", reportTestCases);
+			TrackedExact<double> v = TrackedExact<double>(2.0 * dmin) / TrackedExact<double>(2.0);
+			fails += expect_true(v.value() == dmin && v.is_exact(), "2 denorm_min / 2 is exact", reportTestCases);
 			// an infinite operand propagates without inventing an error
 			TrackedExact<double> i = TrackedExact<double>(std::numeric_limits<double>::infinity()) + TrackedExact<double>(1.0);
 			fails += expect_true(i.is_exact(), "inf + 1 propagates", reportTestCases);
@@ -610,9 +619,27 @@ namespace {
 				// compared to double precision (the old 27-bit split was wrong outright)
 				const L e = static_cast<L>(p.error());
 				const L fe = std::abs(std::fma(a, b, -p.value()));
-				if (std::abs(fe - e) > fe * L(1e-15)) ++wrong;
+				if (!(std::abs(fe - e) <= fe * L(1e-15))) ++wrong;   // a NaN error fails too
 			}
 			fails += expect_count(static_cast<std::uint64_t>(wrong), 0, "long double two_prod errors", reportTestCases);
+		}
+		if constexpr (std::numeric_limits<long double>::digits == 64 || std::numeric_limits<long double>::digits == 113) {
+			// an analytic product residual, independent of fma: (1 + eps)^2 = 1 + 2 eps + eps^2, so
+			// the product rounds to 1 + 2 eps with residual eps^2. The sampled operands above have
+			// 54 bits, whose products are exact in binary128.
+			using L = long double;
+			const L eps = std::numeric_limits<L>::epsilon();
+			TrackedExact<L> p = TrackedExact<L>(L(1) + eps) * TrackedExact<L>(L(1) + eps);
+			const double want = static_cast<double>(eps * eps);
+			fails += expect_true(p.value() == L(1) + L(2) * eps && p.error() == want, "(1 + eps)^2 in long double has residual eps^2", reportTestCases);
+			// relative error and ulps are formed before narrowing to double
+			if constexpr (std::numeric_limits<L>::max_exponent > 1024) {
+				TrackedExact<L> big(std::ldexp(L(1), 1024), std::ldexp(1.0, 1000), 1);
+				fails += expect_true(big.valid_bits() == 24.0, ("2^1024 +/- 2^1000 has 24 valid bits, got " + std::to_string(big.valid_bits())).c_str(), reportTestCases);
+				TrackedExact<L> tiny(std::ldexp(L(1), -1050), std::ldexp(1.0, -1074), 1);
+				const double ulpsWant = std::ldexp(1.0, -1074 + 1050 + std::numeric_limits<L>::digits - 1);
+				fails += expect_true(tiny.ulps_error() == ulpsWant, ("2^-1050 +/- 2^-1074 ulps, got " + std::to_string(tiny.ulps_error())).c_str(), reportTestCases);
+			}
 		}
 		{
 			// sqrt(0): exact, not NaN

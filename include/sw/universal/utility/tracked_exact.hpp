@@ -109,6 +109,27 @@ inline void tracked_split(T a, T& hi, T& lo) {
 	}
 }
 
+/// Dekker's product residual: a * b - p, exact for one binary format
+template<typename T>
+inline T tracked_dekker_residual(T a, T b, T p) {
+	T a_hi, a_lo, b_hi, b_lo;
+	tracked_split(a, a_hi, a_lo);
+	tracked_split(b, b_hi, b_lo);
+	return ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;
+}
+
+/// long double products use fma, except on MinGW, whose CRT fmal is not correctly rounded
+/// (tracked_bounded.hpp's fma_is_trusted); MinGW's long double is x87, one binary format, so
+/// Dekker's split is exact there. IBM double-double (ppc64le) is not one format and needs fma.
+template<typename T>
+inline T tracked_long_double_residual(T a, T b, T p) {
+#if defined(__MINGW32__)
+	return tracked_dekker_residual(a, b, p);
+#else
+	return std::fma(a, b, -p);
+#endif
+}
+
 /// two_prod: compute p + r = a * b exactly
 template<typename T>
 inline T tracked_two_prod(T a, T b, T& r) {
@@ -118,17 +139,14 @@ inline T tracked_two_prod(T a, T b, T& r) {
 			// long double gets fma whatever the target: Dekker's split assumes one binary format,
 			// and IBM double-double (ppc64le) is a pair of doubles, where the split's products
 			// are not exact (225 of 2000 errors wrong, #2203)
-			r = std::fma(a, b, -static_cast<T>(p));
+			r = tracked_long_double_residual(a, b, static_cast<T>(p));
 			return p;
 		}
 #if defined(__FMA__) || defined(__AVX2__)
 		// Use FMA if available
 		r = std::fma(a, b, -p);
 #else
-		T a_hi, a_lo, b_hi, b_lo;
-		tracked_split(a, a_hi, a_lo);
-		tracked_split(b, b_hi, b_lo);
-		r = ((a_hi * b_hi - p) + a_hi * b_lo + a_lo * b_hi) + a_lo * b_lo;
+		r = tracked_dekker_residual(a, b, static_cast<T>(p));
 #endif
 	} else {
 		r = overflow_error<T>(std::isfinite(a) && std::isfinite(b));
@@ -142,7 +160,7 @@ inline T tracked_two_sqr(T a, T& r) {
 	volatile T p = a * a;
 	if (std::isfinite(p)) {
 		if constexpr (std::is_same_v<T, long double>) {
-			r = std::fma(a, a, -static_cast<T>(p));   // as in tracked_two_prod
+			r = tracked_long_double_residual(a, a, static_cast<T>(p));   // as in tracked_two_prod
 			return p;
 		}
 #if defined(__FMA__) || defined(__AVX2__)
@@ -268,10 +286,12 @@ public:
 	/// A zero value with a nonzero error has an infinite relative error, as for TrackedBounded
 	/// and TrackedLNS (#1546): it returned 0, so valid_bits reported full precision for a
 	/// cancellation that left nothing (#2203). A subnormal value is divided by, not treated as 0.
+	/// The ratio is formed in common_type<T, double>: a long double of 2^1024 is inf in double.
 	double relative_error() const noexcept {
-		const double v = std::abs(static_cast<double>(value_));
-		if (v == 0.0) return (cumulative_error_ == 0.0) ? 0.0 : std::numeric_limits<double>::infinity();
-		return cumulative_error_ / v;
+		using P = std::common_type_t<T, double>;
+		const P v = std::abs(static_cast<P>(value_));
+		if (v == P(0)) return (cumulative_error_ == 0.0) ? 0.0 : std::numeric_limits<double>::infinity();
+		return static_cast<double>(static_cast<P>(cumulative_error_) / v);
 	}
 
 	/// Estimate of valid bits remaining
@@ -287,11 +307,13 @@ public:
 	/// in ulps of |value|: the gap above |value|. nextafter(value, +inf) - value is the gap
 	/// toward zero for a negative value, half an ulp at -1.0 (#2203).
 	double ulps_error() const noexcept {
-		if (value_ == T(0)) return (cumulative_error_ == 0.0) ? 0.0 : cumulative_error_ / static_cast<double>(std::numeric_limits<T>::denorm_min());
+		// divided in common_type<T, double>: an x87 gap of 2^-1113 is 0 in double
+		using P = std::common_type_t<T, double>;
+		if (value_ == T(0)) return (cumulative_error_ == 0.0) ? 0.0 : static_cast<double>(static_cast<P>(cumulative_error_) / static_cast<P>(std::numeric_limits<T>::denorm_min()));
 		const T mag = std::abs(value_);
 		T ulp = std::nextafter(mag, std::numeric_limits<T>::infinity()) - mag;
 		if (!std::isfinite(ulp)) ulp = mag - std::nextafter(mag, T(0));   // max(): the gap below
-		return cumulative_error_ / static_cast<double>(ulp);
+		return static_cast<double>(static_cast<P>(cumulative_error_) / static_cast<P>(ulp));
 	}
 
 	/// Is the result exact (no accumulated error)?
@@ -407,9 +429,16 @@ public:
 				const T as = std::scalbn(value_, -ea);
 				const T bs = std::scalbn(rhs.value_, -eb);
 				const T qs = as / bs;
-				const T rs = std::fma(-qs, bs, as);
+				// as - qs*bs through two_prod (fma, or Dekker where fmal is untrusted): as - phi
+				// is exact by Sterbenz, and the residual itself is representable
+				T plo;
+				const T phi = detail::tracked_two_prod(qs, bs, plo);
+				const T rs = (as - phi) - plo;
 				const T err_s = (qs - std::scalbn(quot, -d)) + rs / bs;   // quot's error * 2^-d
 				round_error = std::abs(std::ldexp(static_cast<double>(err_s), d));
+				// a nonzero error below double's range is stored as denorm_min, not 0: denorm_min/2
+				// rounds to 0 with an error of 2^-1075, and the quotient claimed to be exact
+				if (err_s != T(0) && round_error == 0.0) round_error = std::numeric_limits<double>::denorm_min();
 			}
 			else {
 				round_error = std::numeric_limits<double>::infinity();   // overflow
@@ -518,9 +547,10 @@ public:
 		T err;
 		T sq = detail::tracked_two_sqr(value_, err);
 
-		// Error propagation: (a + ea)^2 = a^2 + 2*a*ea + ea^2
-		double a = static_cast<double>(value_);
-		double prop_error = 2.0 * std::abs(a) * cumulative_error_;
+		// Error propagation: (a + ea)^2 = a^2 + 2*a*ea + ea^2; only with an error to propagate:
+		// 2 * |DBL_MAX| * 0 is inf * 0 = NaN, which hid sqr(DBL_MAX)'s infinite error
+		double prop_error = 0.0;
+		if (cumulative_error_ != 0.0) prop_error = 2.0 * std::abs(static_cast<double>(value_)) * cumulative_error_;
 		double total_error = prop_error + std::abs(static_cast<double>(err));
 
 		return TrackedExact(sq, total_error, op_count_ + 1, absorptions_);

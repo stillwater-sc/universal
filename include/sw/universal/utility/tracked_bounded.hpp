@@ -577,6 +577,8 @@ public:
 	friend TrackedBounded pow(const TrackedBounded& base, int exp) {
 		if (exp == 0) return TrackedBounded(T(1));
 		if (exp == 1) return base;
+		// 1 * base widened a tiny base to [0, 2 denorm_min], and 1 / that lost the sign
+		if (exp == -1) return TrackedBounded(T(1)) / base;
 
 		// the magnitude in unsigned: -INT_MIN wrapped back to INT_MIN, and the negative branch
 		// recursed until the stack overflowed (#2203)
