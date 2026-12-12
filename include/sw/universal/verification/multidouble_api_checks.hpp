@@ -12,6 +12,7 @@
 // nearest expansion of its value is checked separately, against an exact oracle, by
 // multidouble_constants.hpp (#1849).
 #include <cmath>
+#include <cstddef>
 #include <iostream>
 #include <limits>
 #include <string>

@@ -40,6 +40,7 @@ namespace sw { namespace universal {
 		// step the last limb, then renormalize the four
 		double x0 = x[0], x1 = x[1], x2 = x[2], x3 = std::nextafter(x[3], dir);
 		renorm(x0, x1, x2, x3);
+		if (x0 - x0 != 0.0) return qd(x0);   // a step past max(): the infinity alone
 		return qd(x0, x1, x2, x3);
 	}
 		

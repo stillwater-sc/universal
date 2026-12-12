@@ -41,6 +41,7 @@ namespace sw { namespace universal {
 		const double hi = x.high();
 		const double lo = std::nextafter(x.low(), dir);
 		const double s = hi + lo;
+		if (s - s != 0.0) return dd_cascade(s);   // a step past max(): the infinity alone, not (inf, -inf)
 		return dd_cascade(s, lo - (s - hi));
 	}
 		

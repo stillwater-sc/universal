@@ -57,6 +57,11 @@ int VerifyNextAfter(bool reportTestCases) {
 	const Real tiny(std::numeric_limits<double>::denorm_min());
 	if (!(nextafter(zero, Real(1.0)) == tiny)) fail("nextafter(0, 1) is not the smallest double", zero);
 	if (!(nextafter(zero, Real(-1.0)) == -tiny)) fail("nextafter(0, -1) is not minus the smallest double", zero);
+	// past max() is infinity, a clean one: the low limb's residual made it (inf, -inf), which read as NaN
+	const Real top = nextafter((std::numeric_limits<Real>::max)(), up);
+	if (!top.isinf() || !(top > Real(0.0)) || !std::isinf(double(top))) fail("nextafter(max, +inf) is not +inf", top);
+	const Real bottom = nextafter(std::numeric_limits<Real>::lowest(), down);
+	if (!bottom.isinf() || !(bottom < Real(0.0)) || !std::isinf(double(bottom))) fail("nextafter(lowest, -inf) is not -inf", bottom);
 	const Real nan(std::numeric_limits<double>::quiet_NaN());
 	if (!nextafter(nan, Real(1.0)).isnan()) fail("nextafter(NaN, 1) is not NaN", nan);
 	if (!nextafter(Real(1.0), nan).isnan()) fail("nextafter(1, NaN) is not NaN", Real(1.0));

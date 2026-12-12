@@ -43,7 +43,8 @@ namespace sw { namespace universal {
 		constexpr bool addExact = [] {
 			const floatcascade<4> r = expansion_ops::add_cascades(floatcascade<2>(std::array<double, 2>{ 1.0, 0x1p-60 }),
 			                                                      floatcascade<2>(std::array<double, 2>{ 1.0, 0x1p-61 }));
-			return r.to_double() == 2.0;
+			// the leading component and the exact tail: to_double alone would accept (2, 0, 0, 0)
+			return r.to_double() == 2.0 && (r[1] + r[2] + r[3]) == 0x1.8p-60;
 		}();
 		static_assert(addExact, "add_cascades of two pairs at compile time");
 
