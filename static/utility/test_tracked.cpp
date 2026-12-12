@@ -223,9 +223,10 @@ namespace {
 		}
 
 		// a value below minpos encodes as 0 with the ubit set: (0, minpos). Its relative error is
-		// infinite, not 0 with full precision (#2203)
+		// infinite, not 0 with full precision (#2203). TrackedAreal is the Inherent strategy:
+		// Tracked<Areal32> is shadow-tracked since the ubit stopped being a bound.
 		{
-			Tracked<Areal32> z = 1e-60;
+			ArealUbit z = 1e-60;
 			fails += expect_true(z.error() > 0.0, "1e-60 is uncertain in areal<32,8>", reportTestCases);
 			fails += expect_true(std::isinf(z.relative_error()), "an uncertain zero has an infinite relative error", reportTestCases);
 			fails += expect_exact(z.valid_bits(), 0.0, "and no valid bits", reportTestCases);
