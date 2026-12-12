@@ -5,6 +5,9 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <cmath>
+#include <limits>
+#include <string>
 #include <universal/number/qd/qd.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -29,8 +32,36 @@ void GenerateTestCase(Ty fa, Ty fb) {
 	std::cout << std::setprecision(oldPrec);
 }
 
+// pow(qd, int) is exact for powers of two and small integers; pow(qd, qd) goes through exp and log and
+// stays within two qd epsilons (#2205: the manual branch held these checks, and noted exp as wrong, which
+// #2177 fixed)
+int VerifyQdPow(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTests = 0;
+	auto fail = [&](const std::string& what) {
+		++nrOfFailedTests;
+		if (reportTestCases) std::cerr << "FAIL: " << what << '\n';
+	};
+	const qd eps = std::numeric_limits<qd>::epsilon();
+	auto close = [&](const qd& v, const qd& ref) { return abs(v - ref) <= 2.0 * eps * abs(ref); };
+	for (int i = -40; i <= 40; ++i) {
+		const qd ref(std::ldexp(1.0, i));
+		if (!(pow(qd(2.0), i) == ref)) fail("pow(2, " + std::to_string(i) + ") is not 2^" + std::to_string(i));
+		if (!close(pow(qd(2.0), qd(i)), ref)) fail("pow(2, qd(" + std::to_string(i) + ")) is not within 2 eps of 2^" + std::to_string(i));
+		if (!(pow(qd(1.0), i) == qd(1.0))) fail("pow(1, " + std::to_string(i) + ") is not 1");
+	}
+	if (!(pow(qd(3.0), 20) == qd(3486784401.0))) fail("pow(3, 20) is not 3486784401");
+	if (!(pow(qd(10.0), -3) == qd(1.0) / qd(1000.0))) fail("pow(10, -3) is not 1/1000");
+	if (!(pow(qd(7.5), 0) == qd(1.0)) || !(pow(qd(7.5), qd(0.0)) == qd(1.0))) fail("pow(7.5, 0) is not 1");
+	if (!close(pow(qd(2.0), qd(0.5)), sqrt(qd(2.0)))) fail("pow(2, 0.5) is not within 2 eps of sqrt(2)");
+	if (!close(pow(qd(9.0), qd(0.5)), qd(3.0))) fail("pow(9, 0.5) is not within 2 eps of 3");
+	if (!close(pow(qd(1.5), qd(3.0)), qd(3.375))) fail("pow(1.5, 3.0) is not within 2 eps of 3.375");
+	if (!close(pow(qd_e, qd(1.0)), qd_e)) fail("pow(e, 1) is not within 2 eps of e");
+	return nrOfFailedTests;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -73,17 +104,16 @@ try {
 		std::cout << std::setw(25) << tag << " : " << pow(a, i) << '\n';
 	}
 
-	// qd pow uses exp() function, which is currently incorrect
 	for (int i = 0; i < 30; ++i) {
 		std::string tag = "pow(2.0, " + std::to_string(i) + ")";
 		std::cout << std::setw(25) << tag << " : " << pow(a, qd(i)) << '\n';
 	}
-	nrOfFailedTestCases = 30;
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;   // ignore errors
 #else
 
+	nrOfFailedTestCases += ReportTestResult(VerifyQdPow(reportTestCases), "qd", test_tag);
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

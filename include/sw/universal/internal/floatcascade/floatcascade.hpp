@@ -135,7 +135,11 @@ public:
 
 
 
-    // Conversion to double (estimate)
+    // Conversion to double: the exact sum of the components, rounded once to nearest even, for any
+    // components, ordered or not. The components are first made into exact nonoverlapping partials,
+    // which are then summed from the largest with the half-way correction of Shewchuk's msum (as in
+    // Python's math.fsum). Adding the components in plain double rounded the tail first, so
+    // {1, 2^-53, 2^-200} went to 1 instead of 1 + 2^-52 (#2205).
     constexpr double to_double() const {
         // a zero converts from its leading component, so -0 stays -0: (-0) + (+0) is +0 (#2107)
         if (e[0] == 0.0) {
@@ -143,42 +147,169 @@ public:
             for (size_t i = 1; i < N; ++i) allZero = allZero && (e[i] == 0.0);
             if (allZero) return e[0];
         }
-        double sum{ 0 };
         if constexpr (1 == N) {
-            sum = e[0];
-        }
-        else if constexpr (2 == N) {
-            sum = e[0] + e[1];
-        }
-        else if constexpr (3 == N) {
-            sum  = e[2] + e[1];
-            sum += e[0];
-        }
-        else if constexpr (4 == N) {
-            double l = e[3] + e[2];
-            double r = e[1] + e[0];
-			sum = l + r;
-        }
-        else if constexpr (5 == N) {
-            double l = e[4] + e[3] + e[2];
-            double r = e[1] + e[0];
-            sum = l + r;
-        }
-        else if constexpr (6 == N) {
-            double p1 = e[5] + e[4];
-            double p2 = e[3] + e[2];
-			p2 += p1;
-            p1 = e[1] + e[0];
-            sum = p1 + p2;
+            return e[0];
         }
         else {
-            // general case
-			sum = e[N - 1] + e[N - 2];
-            for (size_t i = 2; i < N; ++i) {
-                sum += e[N - 1 - i];
+            constexpr double inf = std::numeric_limits<double>::infinity();
+            bool finite = true;
+            for (size_t k = 0; k < N; ++k) finite = finite && (e[k] == e[k]) && (e[k] != inf) && (e[k] != -inf);
+            if (!finite) {
+                // an infinity or a NaN decides the result, whatever the finite components sum to: adding
+                // them could overflow to the opposite infinity, so {2^1023, 2^1023, -inf} gave NaN
+                bool nan = false, posinf = false, neginf = false;
+                for (size_t k = 0; k < N; ++k) {
+                    nan = nan || (e[k] != e[k]);
+                    posinf = posinf || (e[k] == inf);
+                    neginf = neginf || (e[k] == -inf);
+                }
+                if (nan || (posinf && neginf)) return std::numeric_limits<double>::quiet_NaN();
+                return posinf ? inf : -inf;
             }
+            double p[N]{};
+            size_t np = 0;
+            if (exact_partials(e.data(), N, p, np)) return round_partials(p, np);
+            // a partial sum passed the largest double although the components are finite. Redo it a
+            // factor F = 2^s >= 2N smaller, so no scaled partial sum reaches 2^1023: x = F * xh + xl,
+            // with xh exact after scaling and xl the low s bits a subnormal x loses, so the sum is
+            // F * H + L, both parts exact. A fixed factor 16 still overflowed past 16 components
+            constexpr int s = (std::bit_width(2 * N - 1) < 4) ? 4 : static_cast<int>(std::bit_width(2 * N - 1));
+            constexpr double F = static_cast<double>(std::uint64_t(1) << s);
+            constexpr double unscaledLimit = static_cast<double>(std::uint64_t(1) << s) * 0x1p-1022;   // F * 2^-1022: normal after scaling
+            double scaled[N]{}, low[N]{};
+            for (size_t k = 0; k < N; ++k) {
+                const double x = e[k];
+                if (x >= unscaledLimit || x <= -unscaledLimit) { scaled[k] = x / F; continue; }
+                // x in units of 2^-1074, an integer below 2^56; two exact steps, as 2^1074 is not a double
+                const std::int64_t m = static_cast<std::int64_t>(x * 0x1p537 * 0x1p537);
+                const std::int64_t r = m % static_cast<std::int64_t>(F);
+                scaled[k] = static_cast<double>((m - r) / static_cast<std::int64_t>(F)) * std::numeric_limits<double>::denorm_min();   // xh / F, exact
+                low[k] = static_cast<double>(r) * std::numeric_limits<double>::denorm_min();               // xl, exact
+            }
+            double lp[N]{};
+            size_t nlp = 0;
+            exact_partials(low, N, lp, nlp);                // subnormal multiples: cannot overflow
+            const double L = round_partials(lp, nlp);       // exact: a sum of a few units of 2^-1074
+            double H[N]{};
+            size_t nh = 0;
+            exact_partials(scaled, N, H, nh);               // below N * 2^1024 / F <= 2^1023: cannot overflow
+            const double top = H[nh - 1];
+            if (top == 0.0) return L;                       // the large parts cancel exactly
+            if (top < 0x1p1023 / F && top > -0x1p1023 / F) {
+                // F * H fits: scale its partials back exactly and round them with L
+                double u[N + 1]{};
+                size_t nu = 0;
+                for (size_t k = 0; k < nh; ++k) u[nu++] = H[k] * F;
+                u[nu++] = L;
+                double q[N + 1]{};
+                size_t nq = 0;
+                exact_partials(u, nu, q, nq);
+                return round_partials(q, nq);
+            }
+            // the sum is in the top binades: r = RN(H) is the answer unless L / F carries H + L / F
+            // across the midpoint next to r, which it can only do when H lies within a few units of
+            // 2^-1074 of it. H's partials reach down to those units, so the sign of L alone does not
+            // decide: the exact distance from H to each midpoint does
+            double r = round_partials(H, nh);
+            if (L != 0.0) {
+                for (int side = 1; side >= -1; side -= 2) {
+                    const double neighbor = step_toward(r, side);
+                    const double half = (neighbor - r) * 0.5;       // exact: half an ulp, a power of two
+                    double d[N + 2]{};
+                    size_t nd = 0;
+                    for (size_t k = 0; k < nh; ++k) d[nd++] = H[k];
+                    d[nd++] = -r;
+                    d[nd++] = -half;
+                    double dp[N + 2]{};
+                    size_t ndp = 0;
+                    exact_partials(d, nd, dp, ndp);                  // D = H - midpoint, exact
+                    double sign = round_partials(dp, ndp);           // RN(D): D's sign, and its size
+                    if (sign < 0x1p-1000 && sign > -0x1p-1000) {
+                        // D is small: F * D + L is exact, and its sign is that of H + L / F - midpoint
+                        double w[N + 3]{};
+                        size_t nw = 0;
+                        for (size_t k = 0; k < ndp; ++k) w[nw++] = dp[k] * F;
+                        w[nw++] = L;
+                        double wp[N + 3]{};
+                        size_t nwp = 0;
+                        exact_partials(w, nw, wp, nwp);
+                        sign = round_partials(wp, nwp);
+                    }
+                    // past the midpoint toward the neighbor: the neighbor; on it: the even one of the two
+                    const bool past = (side > 0) ? (sign > 0.0) : (sign < 0.0);
+                    if (past) { r = neighbor; break; }
+                    if (sign == 0.0) {
+                        if ((sw::bit_cast<std::uint64_t>(r) & 1u) != 0u) r = neighbor;
+                        break;
+                    }
+                }
+            }
+            // exact scaling; a result at or past 2^1024 rounds to infinity, returned without overflowing
+            const double overflowAt = 0x1p1023 / F * 2.0;   // 2^1024 / F, exact
+            if (r >= overflowAt) return inf;
+            if (r <= -overflowAt) return -inf;
+            return r * F;
         }
-        return sum;
+    }
+
+    // the next double after a finite nonzero x, toward +inf for side > 0 and toward -inf otherwise
+    static constexpr double step_toward(double x, int side) {
+        std::uint64_t bits = sw::bit_cast<std::uint64_t>(x);
+        const bool away = ((x > 0.0) == (side > 0));
+        bits = away ? bits + 1u : bits - 1u;
+        return sw::bit_cast<double>(bits);
+    }
+
+    // the exact sum of n finite doubles as nonoverlapping partials p[0..np), in increasing magnitude
+    // (Shewchuk's grow-expansion, as in Python's math.fsum). p holds at least n values. Returns false
+    // when a partial sum passed the largest double: the partials are then not exact
+    static constexpr bool exact_partials(const double* v, size_t n, double* p, size_t& np) {
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        auto magnitude = [](double a) { return a < 0.0 ? -a : a; };
+        np = 0;
+        for (size_t k = 0; k < n; ++k) {
+            double x = v[k];
+            size_t i = 0;
+            for (size_t j = 0; j < np; ++j) {
+                double y = p[j];
+                if (magnitude(x) < magnitude(y)) { const double t = x; x = y; y = t; }
+                // decide before adding: an overflow is not a constant expression. Two values below 2^1023
+                // sum to at most max, so only a larger one of the same sign can overflow
+                if (magnitude(x) >= 0x1p1023 && y != 0.0 && ((x > 0.0) == (y > 0.0))) return false;
+                double lo{ 0.0 };
+                const double hi = sw::universal::quick_two_sum(x, y, lo);
+                if (hi == inf || hi == -inf) return false;
+                if (lo != 0.0) p[i++] = lo;
+                x = hi;
+            }
+            // a zero partial is dropped: the top partial is then zero only when the whole sum is,
+            // and the cancellation of {-2^1023, 2^1023} cannot hide the partials below it
+            if (x != 0.0) p[i++] = x;
+            np = i;
+        }
+        if (np == 0) { p[0] = 0.0; np = 1; }
+        return true;
+    }
+
+    // the sum of nonoverlapping partials in increasing magnitude, rounded once to nearest even: summed
+    // from the largest, with the half-way correction of Shewchuk's msum
+    static constexpr double round_partials(const double* p, size_t np) {
+        size_t k = np - 1;
+        double hi = p[k];
+        double lo = 0.0;
+        while (k > 0) {
+            const double x = hi;
+            const double y = p[--k];
+            hi = sw::universal::quick_two_sum(x, y, lo);
+            if (lo != 0.0) break;
+        }
+        // a residual of exactly half an ulp is a tie only if nothing below it pulls the same way
+        if (k > 0 && ((lo < 0.0 && p[k - 1] < 0.0) || (lo > 0.0 && p[k - 1] > 0.0))) {
+            const double y = lo * 2.0;
+            const double x = hi + y;
+            if (y == x - hi) hi = x;
+        }
+        return hi;
     }
 
     // Basic properties

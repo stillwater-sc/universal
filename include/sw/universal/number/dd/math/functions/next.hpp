@@ -6,6 +6,9 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <cmath>
+#include <limits>
+
 namespace sw { namespace universal {
 
 	/*
@@ -24,16 +27,30 @@ namespace sw { namespace universal {
 		- And math_errhandling has MATH_ERRNO set: the global variable errno is set to ERANGE.
 		- And math_errhandling has MATH_ERREXCEPT set: FE_OVERFLOW is raised.
 		*/
+	// The next value after x toward target, by one unit in the last place of x's last limb: the
+	// smallest step of the expansion's tail at x. Equal operands give target and a NaN gives NaN
+	// (C99 nextafter); a zero steps its leading limb, and an infinity steps to the finite extreme.
+	// It stepped x down for x == target and for a NaN target (#2205).
 	inline dd nextafter(const dd& x, const dd& target) {
-		double hi{ x.high() };
-		double lo;
-		if (x < target) {
-			lo = std::nextafter(x.low(), +INFINITY);
-		}
-		else {
-			lo = std::nextafter(x.low(), -INFINITY);
-		}
-		return dd(hi, lo);
+		if (x.isnan() || target.isnan()) return dd(std::numeric_limits<double>::quiet_NaN());
+		if (x == target) return target;
+		const double dir = (x < target) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
+		if (x.iszero()) return dd(std::nextafter(0.0, dir));
+		if (x.isinf()) return (dir > 0.0) ? std::numeric_limits<dd>::lowest() : (std::numeric_limits<dd>::max)();
+		// step the low limb, then renormalize: |high| >= |low| keeps fast two-sum exact
+		auto step = [](double hi, double lo) {
+			const double s = hi + lo;
+			if (!std::isfinite(s)) return dd(s);   // a step past max(): the infinity alone, not (inf, -inf)
+			return dd(s, lo - (s - hi));
+		};
+		const dd next = step(x.high(), std::nextafter(x.low(), dir));
+		if (next.isinf()) return next;
+		// a carry into the high limb can leave the low limb in a finer binade: (1, 2^-53) stepped up
+		// is (1 + 2^-52, -2^-53 + 2^-105), and (1 + 2^-52, -2^-53 + 2^-106) lies between the two.
+		// One unit of the new low limb back toward x finds it (#2205)
+		const dd closer = step(next.high(), std::nextafter(next.low(), -dir));
+		const bool between = (dir > 0.0) ? (x < closer && closer < next) : (next < closer && closer < x);
+		return between ? closer : next;
 	}
 		
 	/* TODO
