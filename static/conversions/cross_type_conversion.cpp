@@ -1201,6 +1201,11 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		// the compound form inside double's range: 0.5 was converted to the integer first
 		integer<64> x(2); x *= F(0.5);
 		if (!(x == integer<64>(1))) fail("integer<64>(2) *= fixpnt<32,16>(0.5) is not 1");
+		// and with two types double holds exactly (CodeRabbit on #2209)
+		integer<32> y(2); y *= F(0.5);
+		if (!(y == integer<32>(1))) fail("integer<32>(2) *= fixpnt<32,16>(0.5) is not 1");
+		integer<32> z(3); z -= F(0.75);
+		if (!(z == integer<32>(2))) fail("integer<32>(3) -= fixpnt<32,16>(0.75) is not 2");
 	}
 	{
 		// a product past the integer's range saturates, as integer(double) does
@@ -1217,6 +1222,15 @@ int VerifyExactIntermediate(bool reportTestCases) {
 	static_assert(std::is_same_v<promote_t<A, B>, A>, "cfloat<16,12> covers cfloat<32,8> by range");
 	if (!(A(std::ldexp(1.5, -1000)) * B(1.0625) == A(std::ldexp(1.625, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^-1000");
 	if (!(A(std::ldexp(1.5, 1000)) * B(1.0625) == A(std::ldexp(1.625, 1000)))) fail("cfloat<16,12>(1.5 * 2^1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^1000");
+	{
+		// a zero times or over a huge operand: the residual's split overflowed and moved +0 to 2^-1074
+		// (CodeRabbit on #2209)
+		using B60 = cfloat<60, 11, uint32_t, true, false, false>;
+		const B60 huge(std::ldexp(1.0, 1000));
+		const A z0 = A(0) * huge, z1 = A(0) / huge;
+		if (!z0.iszero() || z0.sign()) fail("cfloat<16,12>(0) * cfloat<60,11>(2^1000) is not +0");
+		if (!z1.iszero() || z1.sign()) fail("cfloat<16,12>(0) / cfloat<60,11>(2^1000) is not +0");
+	}
 	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
 	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
 

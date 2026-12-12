@@ -152,9 +152,15 @@ namespace detail {
 		// compute there, and scale the result back, which is exact while it stays a normal double; a
 		// result that leaves the normal range declines. cfloat(1.5 * 2^-1000) * cfloat(1.0625) used to
 		// decline and round 1.0625 to a narrow promoted type first (#2209).
+		// a zero operand: the signed zero (or 0 / b), before any residual, whose split of a huge other
+		// operand would overflow to a NaN error and move the zero to 2^-1074 (CodeRabbit on #2209)
+		if ((op == '*' || op == '/') && (da == 0.0 || db == 0.0)) {
+			r = (op == '*') ? da * db : da / db;
+			return true;
+		}
 		int shift = 0;   // the result is r * 2^shift
 		constexpr double hi = 0x1p995, lo = 0x1p-969;   // a constant expression has no frexp: these bounds
-		if ((op == '*' || op == '/') && da != 0.0 && db != 0.0) {
+		if (op == '*' || op == '/') {
 			if (std::is_constant_evaluated()) {
 				if (mag(da) > hi || mag(db) > hi) return false;
 				if (mag(da) < lo || mag(db) < lo) return false;
@@ -341,22 +347,19 @@ namespace detail {
 	}
 
 	// lhs op rhs, rounded once to the promoted type:
-	//   - in double, when double holds both values exactly, as before;
 	//   - two blocktriple sources (cfloat, posit, integer, fixpnt) with a result the intermediate rounds
 	//     into (cfloat, posit, integer): in double when the checked route is exact, otherwise in the
 	//     blocktriple intermediate (#2209). The promoted type truncated or rounded one operand first:
 	//     integer<1100>(2) * fixpnt<32,16>(0.5) gave 0, and integer<64> times fixpnt went through a double
 	//     that does not hold every integer<64>;
-	//   - otherwise in double for an exact type inside double's range, then the checked double route,
+	//   - otherwise in double when double holds both values, or for an exact type inside double's range,
+	//     then the checked double route,
 	//     then the promoted type. Zeros, infinities, NaN and a zero divisor take the promoted type, whose
 	//     own operator gives them their meaning.
 	template<char op, typename T1, typename T2>
 	constexpr promote_t<T1, T2> mixed_binary(const T1& lhs, const T2& rhs) {
 		using Result = promote_t<T1, T2>;
-		if constexpr (exact_in_double_v<T1, T2>) {
-			return Result(apply_op<op>(static_cast<double>(lhs), static_cast<double>(rhs)));
-		}
-		else if constexpr (triple_pair_v<Result, T1, T2>) {
+		if constexpr (triple_pair_v<Result, T1, T2>) {
 			if constexpr (narrow_values_v<T1, T2, Result>) {
 				double r{};
 				if (op_in_double<op>(lhs, rhs, r)) return Result(r);
@@ -365,6 +368,7 @@ namespace detail {
 			return apply_op<op>(to_promoted<Result>(lhs), to_promoted<Result>(rhs));
 		}
 		else if constexpr (computes_in_double_v<T1, T2>) {
+			// exact_in_double_v included: the values are doubles, and the double result rounds into Result
 			return Result(apply_op<op>(static_cast<double>(lhs), static_cast<double>(rhs)));
 		}
 		else {
@@ -385,7 +389,9 @@ namespace detail {
 	// cfloat<32,12> above dd by range (CodeRabbit on #2208).
 	template<char op, typename T1, typename T2>
 	constexpr void mixed_compound(T1& lhs, const T2& rhs) {
-		if constexpr (!exact_in_double_v<T1, T2> && triple_pair_v<T1, T1, T2>) {
+		// a source pair inside double's range too: integer<32> *= fixpnt<32,16>(0.5) converted 0.5 to the
+		// integer first and gave 0 (CodeRabbit on #2209)
+		if constexpr (triple_pair_v<T1, T1, T2>) {
 			if constexpr (narrow_values_v<T1, T2, T1>) {
 				double r{};
 				if (op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
