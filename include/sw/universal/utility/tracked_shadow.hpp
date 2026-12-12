@@ -37,14 +37,142 @@
 
 #include <cmath>
 #include <limits>
+#include <cstdint>
 #include <type_traits>
 #include <ostream>
 #include <iomanip>
 #include <string>
 
 #include "error_tracking_traits.hpp"
+// the shadows error_tracking_traits picks past double: dd, qd, ereal, and cfloat for exponent
+// ranges wider than double's (#2203)
+#include <universal/number/cfloat/cfloat.hpp>
+#include <universal/number/dd/dd.hpp>
+#include <universal/number/qd/qd.hpp>
+#include <universal/number/ereal/ereal.hpp>
 
 namespace sw { namespace universal {
+
+namespace detail {
+
+	template<typename S> struct is_multi_double_shadow : std::false_type { static constexpr int limbs = 1; };
+	template<> struct is_multi_double_shadow<dd> : std::true_type { static constexpr int limbs = 2; };
+	template<> struct is_multi_double_shadow<qd> : std::true_type { static constexpr int limbs = 4; };
+	template<unsigned n, typename F> struct is_multi_double_shadow<ereal<n, F>> : std::true_type { static constexpr int limbs = static_cast<int>(n); };
+
+	/// v in the shadow type, without losing what v carries (#2203, CodeRabbit #2216):
+	///  - a native shadow: v's own conversion;
+	///  - a multi-double shadow (dd, qd, ereal): v as a sum of doubles, the leading double taken
+	///    off v in T, where the remainder is exact. dd(long double) went through double, and dd
+	///    has no constructor from cfloat, posit or areal at all;
+	///  - a cfloat shadow: cfloat's own converting constructor, exact from cfloat and long double.
+	///  - an integer into a multi-double shadow: its two 32-bit halves, each exact in a double.
+	///    Peeling a rounded double off an unsigned value wrapped when the double rounded up.
+	/// constexpr, so a native shadow still constructs in a constant expression.
+	/// A cfloat without subnormals flushes every remainder below its smallest normal to zero, so
+	/// the multi-double peel cannot subtract in it: 1 + 2^-60 in cfloat<128,5> (min normal 2^-14)
+	/// peeled to 1.0 and reported exact (CodeRabbit, #2216). Such a value is first moved, exactly,
+	/// into a cfloat with the same fraction, subnormals, and enough exponent bits that every
+	/// remainder is representable: normals down to 2^(emin - fbits - 1).
+	template<typename T> struct peel_carrier { using type = T; };
+	template<unsigned nbits, unsigned es, typename bt, bool hasMaxExp, bool isSat>
+	struct peel_carrier<cfloat<nbits, es, bt, false, hasMaxExp, isSat>> {
+		static constexpr unsigned fbits = nbits - 1u - es;
+		static constexpr long long floor = (2ll - (1ll << (es - 1u))) - static_cast<long long>(fbits) - 1ll;
+		static constexpr unsigned carrier_es() {
+			unsigned e = es + 1u;
+			while (e < 20u && (2ll - (1ll << (e - 1u))) > floor) ++e;
+			return e;
+		}
+		static constexpr unsigned wes = carrier_es();
+		static constexpr unsigned wnbits = ((1u + wes + fbits + 31u) / 32u) * 32u;
+		using type = cfloat<wnbits, wes, std::uint32_t, true, true, false>;
+	};
+
+	template<typename S, typename T>
+	constexpr S to_shadow_direct(const T& v);
+
+	template<typename S, typename T>
+	constexpr S to_shadow(const T& v) {
+		if constexpr (is_multi_double_shadow<S>::value && !std::is_same_v<typename peel_carrier<T>::type, T>) {
+			using W = typename peel_carrier<T>::type;
+			return to_shadow_direct<S>(W(v));
+		}
+		else {
+			return to_shadow_direct<S>(v);
+		}
+	}
+
+	template<typename S, typename T>
+	constexpr S to_shadow_direct(const T& v) {
+		if constexpr (std::is_arithmetic_v<S>) {
+			return static_cast<S>(v);
+		}
+		else if constexpr (is_multi_double_shadow<S>::value) {
+			if constexpr (std::is_same_v<T, double> || std::is_same_v<T, float>) {
+				return S(static_cast<double>(v));
+			}
+			else if constexpr (std::is_same_v<T, bool>) {
+				return S(v ? 1.0 : 0.0);
+			}
+			else if constexpr (std::is_integral_v<T>) {
+				static_assert(sizeof(T) <= 8, "to_shadow: integers up to 64 bits");
+				// straight to 64 bits: a signed value converts modulo 2^64, so 0 - x is |x| even for
+				// the most negative value. Through a narrower unsigned type -1 became 2^64 - 2^32 + 1
+				const bool negative = (v < T(0));
+				const std::uint64_t bits = static_cast<std::uint64_t>(v);
+				const std::uint64_t mag = negative ? (std::uint64_t(0) - bits) : bits;
+				S acc = S(static_cast<double>(mag >> 32)) * S(4294967296.0);
+				acc += S(static_cast<double>(mag & 0xFFFFFFFFull));
+				return negative ? -acc : acc;
+			}
+			else {
+				S acc(0.0);
+				T rem = v;
+				for (int i = 0; i <= is_multi_double_shadow<S>::limbs; ++i) {
+					const double d = static_cast<double>(rem);
+					if (d == 0.0) break;
+					if (!std::isfinite(d)) { if (i == 0) acc = S(d); break; }
+					acc += S(d);
+					rem = rem - static_cast<T>(d);
+				}
+				return acc;
+			}
+		}
+		else if constexpr (std::is_floating_point_v<T> && !std::is_constructible_v<S, const T&>) {
+			// a native type the shadow has no constructor for (cfloat from long double without
+			// LONG_DOUBLE_SUPPORT): peel it into the shadow a double at a time, each step exact
+			// The significand is narrowed, never the value: 2^-1100 as a double is 0. Each piece is
+			// frexp's mantissa in double, scaled into place in S by exact powers of two.
+			if (!std::isfinite(v)) return S(static_cast<double>(v));
+			auto scaled = [](S x, int e) {
+				while (e > 512)  { x *= S(std::ldexp(1.0, 512));  e -= 512; }
+				while (e < -512) { x *= S(std::ldexp(1.0, -512)); e += 512; }
+				return x * S(std::ldexp(1.0, e));
+			};
+			S acc(0.0);
+			T rem = v;
+			for (int i = 0; i < 64 && rem != T(0); ++i) {   // 53 bits a step: any native type ends well before
+				int e = 0;
+				const T m = std::frexp(rem, &e);
+				const double d = static_cast<double>(m);
+				acc += scaled(S(d), e);
+				// the residual of the mantissa, exact in T, scaled back: ldexp(T(d), e) itself can
+				// overflow, when d rounds up to 1.0 at LDBL_MAX's exponent
+				rem = std::ldexp(m - static_cast<T>(d), e);
+			}
+			return acc;
+		}
+		else {
+			static_assert(std::is_constructible_v<S, const T&>, "to_shadow: no exact conversion from T to the shadow type");
+			return S(v);
+		}
+	}
+
+	template<typename S>
+	S shadow_abs(const S& v) { return (v < S(0)) ? -v : v; }
+
+} // namespace detail
 
 // ============================================================================
 // TrackedShadow Class
@@ -54,6 +182,10 @@ namespace sw { namespace universal {
 /// Suitable for posits and other types without exact error decomposition
 template<typename T, typename ShadowType = typename error_tracking_traits<T>::shadow_type>
 class TrackedShadow {
+	// a shadow that is not more precise than T measures nothing: its own rounding hides T's
+	static_assert(!std::numeric_limits<T>::is_specialized || !std::numeric_limits<ShadowType>::is_specialized
+	              || std::numeric_limits<ShadowType>::digits > std::numeric_limits<T>::digits,
+	              "TrackedShadow: the shadow type must be more precise than the tracked type");
 public:
 	using value_type = T;
 	using shadow_type = ShadowType;
@@ -69,8 +201,10 @@ private:
 	/// Absorption is counted when at least half the mantissa bits are lost
 	static double detect_absorption(ShadowType a, ShadowType b, ShadowType result) noexcept {
 		if (result == ShadowType(0)) return 0.0;
-		ShadowType larger = std::abs(a) > std::abs(b) ? std::abs(a) : std::abs(b);
-		ShadowType smaller = std::abs(a) < std::abs(b) ? std::abs(a) : std::abs(b);
+		const ShadowType aa = (a < ShadowType(0)) ? -a : a;   // no std::abs: dd, qd and ereal shadows
+		const ShadowType ab = (b < ShadowType(0)) ? -b : b;
+		ShadowType larger = aa > ab ? aa : ab;
+		ShadowType smaller = aa < ab ? aa : ab;
 		if (smaller == ShadowType(0) || larger == ShadowType(0)) return 0.0;
 
 		// Bits lost = log2(|larger| / |smaller|)
@@ -100,7 +234,7 @@ public:
 	template<typename U, typename = std::enable_if_t<std::is_arithmetic_v<U> || std::is_same_v<U, T>>>
 	constexpr TrackedShadow(U v) noexcept
 		: value_(static_cast<T>(v))
-		, shadow_(static_cast<ShadowType>(v))
+		, shadow_(detail::to_shadow<ShadowType>(v))
 		, op_count_(0)
 		, absorptions_(0) {}
 
@@ -118,7 +252,7 @@ public:
 	template<typename U, typename = std::enable_if_t<std::is_arithmetic_v<U> || std::is_same_v<U, T>>>
 	constexpr TrackedShadow& operator=(U v) noexcept {
 		value_ = static_cast<T>(v);
-		shadow_ = static_cast<ShadowType>(v);
+		shadow_ = detail::to_shadow<ShadowType>(v);
 		op_count_ = 0;
 		absorptions_ = 0;
 		return *this;
@@ -150,16 +284,22 @@ public:
 	// Error Metrics
 	// ========================================================================
 
-	/// Absolute error: |shadow - double(value)|
-	double error() const noexcept {
-		return std::abs(static_cast<double>(shadow_) - static_cast<double>(value_));
+	/// |shadow - value|, the difference taken in the shadow type: in double, a value and a shadow
+	/// that differ below double's precision both rounded to the same double, and the error
+	/// came out 0 (CodeRabbit, #2216)
+	ShadowType error_in_shadow() const {
+		return detail::shadow_abs(ShadowType(shadow_ - detail::to_shadow<ShadowType>(value_)));
 	}
 
-	/// Relative error: error / |shadow|
+	/// Absolute error: |shadow - value|, rounded to double at the end
+	double error() const noexcept {
+		return static_cast<double>(error_in_shadow());
+	}
+
+	/// Relative error: error / |shadow|, the ratio taken in the shadow type
 	double relative_error() const noexcept {
-		double s = static_cast<double>(shadow_);
-		if (std::abs(s) < std::numeric_limits<double>::min()) return 0.0;
-		return error() / std::abs(s);
+		if (shadow_ == ShadowType(0)) return 0.0;
+		return static_cast<double>(ShadowType(error_in_shadow() / detail::shadow_abs(shadow_)));
 	}
 
 	/// Estimate of valid bits remaining: -log2(relative_error), capped at type precision
@@ -173,18 +313,25 @@ public:
 		return std::min(type_precision, std::max(0.0, -std::log2(rel_err)));
 	}
 
-	/// Is the result exact (shadow matches value)?
+	/// Is the result exact (shadow matches value)? Compared in the shadow type.
 	bool is_exact() const noexcept {
-		return static_cast<double>(shadow_) == static_cast<double>(value_);
+		return shadow_ == detail::to_shadow<ShadowType>(value_);
 	}
 
-	/// Error in ULPs (approximate, based on target type)
+	/// Error in ULPs of the target type at the value's magnitude (|value| * epsilon of T; it
+	/// used double's epsilon whatever T was)
 	double ulps_error() const noexcept {
-		double v = static_cast<double>(value_);
-		if (v == 0.0) return 0.0;
-		// Estimate ULP based on value magnitude
-		double ulp = std::abs(v) * std::numeric_limits<double>::epsilon();
-		return error() / ulp;
+		const ShadowType v = detail::shadow_abs(detail::to_shadow<ShadowType>(value_));
+		if (v == ShadowType(0)) return 0.0;
+		// an integer's ulp is 1 (its epsilon() is 0, which made an exact value 0/0)
+		if constexpr (std::numeric_limits<T>::is_specialized && std::numeric_limits<T>::is_integer) {
+			return static_cast<double>(error_in_shadow());
+		}
+		// epsilon in the shadow type: through double, a cfloat epsilon below 2^-1074 became 0
+		ShadowType eps;
+		if constexpr (std::numeric_limits<T>::is_specialized) eps = detail::to_shadow<ShadowType>(std::numeric_limits<T>::epsilon());
+		else eps = ShadowType(std::numeric_limits<double>::epsilon());
+		return static_cast<double>(ShadowType(error_in_shadow() / (v * eps)));
 	}
 
 	// ========================================================================

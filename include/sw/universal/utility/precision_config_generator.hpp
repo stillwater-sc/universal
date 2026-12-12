@@ -45,13 +45,16 @@ struct MixedPrecisionConfig {
     double accuracy_requirement;
     double energy_factor;
     std::string rationale;
+    bool meets_accuracy;        // the output type meets the accuracy requirement
+    bool meets_energy_budget;   // the configuration's energy is within the budget
 
     MixedPrecisionConfig()
         : algorithm_name("unknown")
         , input_type("float"), compute_type("float")
         , accumulator_type("float"), output_type("float")
         , accuracy_requirement(1e-7), energy_factor(1.0)
-        , rationale("Default FP32 configuration") {}
+        , rationale("Default FP32 configuration")
+        , meets_accuracy(false), meets_energy_budget(true) {}   // float's 1.2e-7 misses 1e-7
 };
 
 /// Generator for precision configuration code
@@ -84,39 +87,63 @@ public:
         ParetoExplorer explorer;
         auto result = explorer.computeFrontier();
 
-        // Find best type for each role
+        // Find best type for each role. When no type qualifies, bestForAccuracy and bestForEnergy
+        // return a config named "unknown", which mapToUniversalType used to turn into float: an
+        // accuracy of 1e-17 got a float accumulator under a posit<64,3> output, and an energy
+        // budget of 0.05 got float at 1.169 (#2203). Now an unmet accuracy falls back to the most
+        // accurate type and an unmet budget to the cheapest one, and the config says it missed.
+        auto byAccuracy = [&](double required) {
+            PrecisionConfig c = result.bestForAccuracy(required);
+            return isUnknown(c) ? mostAccurate(result) : c;
+        };
+        auto byEnergy = [&](double budget) {
+            PrecisionConfig c = result.bestForEnergy(budget);
+            return isUnknown(c) ? cheapest(result) : c;
+        };
+
         // Output: must meet accuracy
-        auto output_cfg = result.bestForAccuracy(accuracy_);
+        auto output_cfg = byAccuracy(accuracy_);
         config.output_type = mapToUniversalType(output_cfg.name);
+        config.meets_accuracy = output_cfg.relative_accuracy <= accuracy_;
 
         // Accumulator: needs higher precision for stability
-        auto acc_cfg = result.bestForAccuracy(accuracy_ * 1e-3);
+        auto acc_cfg = byAccuracy(accuracy_ * 1e-3);
         config.accumulator_type = mapToUniversalType(acc_cfg.name);
 
-        // Compute: balance accuracy and energy
+        // Compute: balance accuracy and energy. The budget's choice is held to the same guard as
+        // the input (100x the accuracy): at a 0.05 budget it was posit<8,0>, whose 0.125 error
+        // is useless against 1e-7. The guard's type then costs more than the budget, and
+        // meets_energy_budget reports that.
         if (energy_budget_ < 0.5) {
-            auto comp_cfg = result.bestForEnergy(energy_budget_);
+            auto comp_cfg = byEnergy(energy_budget_);
+            if (comp_cfg.relative_accuracy > accuracy_ * 100) comp_cfg = byAccuracy(accuracy_ * 100);
             config.compute_type = mapToUniversalType(comp_cfg.name);
         } else {
             config.compute_type = config.output_type;
         }
 
         // Input: can often be lower precision
-        auto input_cfg = result.bestForEnergy(energy_budget_ * 0.7);
+        // When the budget's choice misses the input guard (100x the accuracy), take the cheapest
+        // type that meets the guard. Copying the compute type passed the guard's own rejection on:
+        // a 0.05 budget made both posit<8,0>, whose 0.125 the guard had just refused.
+        auto input_cfg = byEnergy(energy_budget_ * 0.7);
         if (input_cfg.relative_accuracy > accuracy_ * 100) {
-            config.input_type = config.compute_type;
+            config.input_type = mapToUniversalType(byAccuracy(accuracy_ * 100).name);
         } else {
             config.input_type = mapToUniversalType(input_cfg.name);
         }
 
         // Estimate combined energy
         config.energy_factor = estimateEnergy(config);
+        config.meets_energy_budget = config.energy_factor <= energy_budget_;
 
         // Generate rationale
         std::stringstream ss;
         ss << "Optimized for " << algorithm_ << " with ";
         ss << std::scientific << std::setprecision(0) << accuracy_ << " accuracy, ";
         ss << std::fixed << std::setprecision(1) << (energy_budget_ * 100) << "% energy budget";
+        if (!config.meets_accuracy) ss << "; no type meets the accuracy, using the most accurate";
+        if (!config.meets_energy_budget) ss << "; over the energy budget (" << std::setprecision(2) << config.energy_factor << ")";
         config.rationale = ss.str();
 
         return config;
@@ -288,7 +315,25 @@ private:
         if (it != type_map.end()) {
             return it->second;
         }
-        return "float";  // Default
+        return name;  // a type the map does not know keeps its name: it is not silently float
+    }
+
+    static bool isUnknown(const PrecisionConfig& c) { return c.name == "unknown"; }
+
+    static PrecisionConfig mostAccurate(const ParetoResult& r) {
+        const auto& v = r.frontier.empty() ? r.all_configs : r.frontier;
+        PrecisionConfig best;
+        bool first = true;
+        for (const auto& c : v) if (first || c.relative_accuracy < best.relative_accuracy) { best = c; first = false; }
+        return best;
+    }
+
+    static PrecisionConfig cheapest(const ParetoResult& r) {
+        const auto& v = r.frontier.empty() ? r.all_configs : r.frontier;
+        PrecisionConfig best;
+        bool first = true;
+        for (const auto& c : v) if (first || c.energy_factor < best.energy_factor) { best = c; first = false; }
+        return best;
     }
 
     /// Abbreviate type name for display
@@ -331,6 +376,8 @@ private:
         if (type.find("posit<8") != std::string::npos) return 0.07;
         if (type == "int8_t") return 0.13;
         if (type == "int16_t") return 0.15;
+        if (type.find("lns<16") != std::string::npos) return 0.2;    // the ParetoExplorer table
+        if (type.find("lns<32") != std::string::npos) return 0.67;
         return 1.0;
     }
 

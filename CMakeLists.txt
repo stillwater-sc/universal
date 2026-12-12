@@ -123,6 +123,7 @@ option(UNIVERSAL_BUILD_MIXEDPRECISION_SDK          "Set to ON to build the mixed
 option(UNIVERSAL_BUILD_COMPLEX                     "Set to ON to build complex support components"       OFF)
 option(UNIVERSAL_BUILD_CONCURRENCY                 "Set to ON to build concurrent components"            OFF)
 option(UNIVERSAL_BUILD_UTILITY                     "Set to ON to build utility tests (error tracking)"   OFF)
+option(UNIVERSAL_BUILD_TRAITS                      "Set to ON to build the traits api demos"             OFF)
 
 # or, build individual components
 # utilities and educational examples
@@ -835,6 +836,7 @@ if(UNIVERSAL_BUILD_ALL)
 	set(UNIVERSAL_BUILD_COMPLEX ON)
 	set(UNIVERSAL_BUILD_CONCURRENCY ON)
 	set(UNIVERSAL_BUILD_UTILITY ON)
+	set(UNIVERSAL_BUILD_TRAITS ON)
 
 	# linalg extracted to MTL5 (universal#1204, #1209)
 
@@ -925,6 +927,8 @@ if(UNIVERSAL_BUILD_CI_LITE)
 	# tracking. Enabled only by UNIVERSAL_BUILD_ALL before, so no CI job built them and they
 	# never gated a merge -- which is how the converter's #1504 went unnoticed (#1542).
 	set(UNIVERSAL_BUILD_UTILITY ON)
+	# the traits api demos: what error_tracking_traits says about each number system (#2203)
+	set(UNIVERSAL_BUILD_TRAITS ON)
 
 	# linalg data serialization extracted to MTL5 (universal#1204, #1209)
 
@@ -1289,6 +1293,11 @@ endif(UNIVERSAL_BUILD_COMPLEX)
 if(UNIVERSAL_BUILD_UTILITY)
 add_subdirectory("static/utility")
 endif(UNIVERSAL_BUILD_UTILITY)
+
+# traits api demos (error_tracking_traits and the trackers that read them)
+if(UNIVERSAL_BUILD_TRAITS)
+add_subdirectory("static/traits")
+endif(UNIVERSAL_BUILD_TRAITS)
 
 ##################################################################
 ###          mixed-precision environment

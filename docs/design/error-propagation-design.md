@@ -157,6 +157,14 @@ Some number systems track uncertainty at the type level:
 
 #### Areal (Faithful Floating-Point with Uncertainty Bit)
 
+> **Update (#2203):** the ubit flags that a value was rounded. It is not an enclosure (#1970):
+> after more than one operation the true value need not lie in `(v, next(v))`. So
+> `error_tracking_traits<areal>` now reports `is_interval_type = false`,
+> `tracks_uncertainty = false` and the `Shadow` strategy, and `Tracked<areal<...>>` is a
+> `TrackedShadow`. `TrackedAreal`, sketched below, is what
+> `Tracked<areal<...>, ErrorStrategy::Inherent>` selects. `static/traits/api/error_tracking_traits.cpp`
+> shows the traits for each number system.
+
 ```cpp
 // Areal encoding: [sign | exponent | fraction | ubit]
 // When ubit=0: value is exact
