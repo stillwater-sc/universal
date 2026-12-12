@@ -590,6 +590,9 @@ namespace {
 				E ee(1.0, std::ldexp(1.0, -600), 1);
 				E qe = ee / E(std::ldexp(1.0, 600));
 				fails += expect_true(!qe.is_exact(), "(1 +/- 2^-600) / 2^600 is not exact", reportTestCases);
+				// but an infinite divisor makes the quotient exactly 0, error and all
+				E qi = (E(1.0) + E(std::ldexp(1.0, -60))) / E(std::numeric_limits<double>::infinity());
+				fails += expect_true(qi.value() == 0.0 && qi.is_exact(), "(1 +/- 2^-60) / inf is exactly 0", reportTestCases);
 			}
 			// an exact quotient whose divisor squared underflows: 2^-600 / 2^-600 (0/0 gave NaN)
 			E t = E(std::ldexp(1.0, -600)) / E(std::ldexp(1.0, -600));

@@ -466,7 +466,9 @@ public:
 		double total_error = static_cast<double>(prop) + round_error;
 		// a nonzero propagated error below double's range is stored as denorm_min, not 0, as the
 		// rounding error is: an inexact operand never makes an exact quotient
-		const bool propagates = cumulative_error_ != 0.0 || (rhs.cumulative_error_ != 0.0 && quot != T(0));
+		// (x +/- e) / inf is exactly 0: only a finite divisor leaves a propagated error to keep
+		const bool propagates = std::isfinite(rhs.value_)
+		    && (cumulative_error_ != 0.0 || (rhs.cumulative_error_ != 0.0 && quot != T(0)));
 		if (propagates && total_error == 0.0) total_error = std::numeric_limits<double>::denorm_min();
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
