@@ -130,7 +130,10 @@ int verify_shadow_conversions() {
 		static_assert(!std::is_same_v<error_tracking_traits<C>::shadow_type, dd>, "maxExpValues widens the shadow");
 		C top; top.setbits(0x7FF0000000000000ull);   // 2^1024, finite
 		TrackedShadow<C> t(top);
-		if (!t.is_exact() || !(t.shadow() == detail::to_shadow<error_tracking_traits<C>::shadow_type>(top)) || t.shadow() != t.shadow())
+		using SH = error_tracking_traits<C>::shadow_type;
+		// compared with 2^512 * 2^512 formed in the shadow type, not with the same conversion
+		const SH want = SH(std::ldexp(1.0, 512)) * SH(std::ldexp(1.0, 512));
+		if (!t.is_exact() || !(t.shadow() == want) || isinf(t.shadow()) || t.shadow() != t.shadow())
 			fails += fail("TrackedShadow<cfloat<64,11,maxExp>> keeps 2^1024");
 	}
 	{
@@ -138,10 +141,14 @@ int verify_shadow_conversions() {
 		// (2^-14 for es = 5): 1 + 2^-60 peeled to 1.0 and reported exact
 		using C = cfloat<128, 5, std::uint32_t, false, false, false>;
 		using SH = error_tracking_traits<C>::shadow_type;
-		C v(1.0); v.setbit(62);   // 1 + 2^-60: fraction bit 122 - 60
+		C v(1.0); v.setbit(98); v.setbit(62);   // 1 + 2^-24 + 2^-60: fraction bits 122 - 24, 122 - 60
+		// compared with a qd built independently, through construction and through assignment
+		const SH want = SH(1.0) + SH(std::ldexp(1.0, -24)) + SH(std::ldexp(1.0, -60));
 		TrackedShadow<C> x(v);
-		const SH want = SH(1.0) + SH(std::ldexp(1.0, -60));
-		if (!(x.shadow() == want)) fails += fail("TrackedShadow<cfloat<128,5,no subnormals>> keeps 1 + 2^-60");
+		if (!(x.shadow() == want)) fails += fail("TrackedShadow<cfloat<128,5,no subnormals>> constructed keeps 1 + 2^-24 + 2^-60");
+		TrackedShadow<C> y;
+		y = v;
+		if (!(y.shadow() == want)) fails += fail("TrackedShadow<cfloat<128,5,no subnormals>> assigned keeps 1 + 2^-24 + 2^-60");
 	}
 	{
 		// an integer's ulp is 1, not 0/0
