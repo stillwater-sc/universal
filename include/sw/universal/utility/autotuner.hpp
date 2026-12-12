@@ -23,6 +23,7 @@
 // Universal number types
 #include <universal/number/cfloat/cfloat.hpp>
 #include <universal/number/posit/posit.hpp>
+#include <universal/number/dd/dd.hpp>   // the default reference type
 
 // Energy estimation
 #include <universal/utility/occurrence.hpp>
@@ -31,18 +32,55 @@
 namespace sw { namespace universal {
 
 /// Result of tuning a single precision configuration
+// Every member starts at zero: execution_time_ns was left uninitialized when timing was off,
+// and the reduction path never set it (#2203).
 struct TuningPoint {
-    std::string precision_name;
-    unsigned bit_width;
-    double relative_error;     // Max relative error vs reference
-    double mean_ulp_error;     // Mean ULP error
-    double estimated_energy_factor;  // Energy relative to FP32
-    double estimated_bandwidth_factor;  // Bandwidth relative to FP32
-    double execution_time_ns;  // Actual execution time
-    uint64_t operations;       // Total operations performed
-    bool meets_accuracy;       // Does it meet accuracy requirement?
-    bool meets_energy;         // Does it meet energy budget?
+    std::string precision_name{};
+    unsigned bit_width{ 0 };
+    double relative_error{ 0.0 };     // Max relative error vs reference
+    double mean_ulp_error{ 0.0 };     // Mean error in ulps of the reference's magnitude
+    double estimated_energy_factor{ 0.0 };  // Energy relative to FP32
+    double estimated_bandwidth_factor{ 0.0 };  // Bandwidth relative to FP32
+    double execution_time_ns{ 0.0 };  // Actual execution time (0 when not timed)
+    uint64_t operations{ 0 };       // Total operations performed
+    bool meets_accuracy{ false };       // Does it meet accuracy requirement?
+    bool meets_energy{ false };         // Does it meet energy budget?
 };
+
+namespace detail {
+    /// The error of a result in Real against a reference held in RefType (dd by default):
+    /// relative error, and the error in ulps of Real at the reference's magnitude (eps * |ref|,
+    /// floored at Real's smallest normal). The difference is taken in RefType: a reference
+    /// rounded to double equals a correctly rounded FP64 result, so FP64 measured 0 (#2203), and
+    /// the ulp error divided by epsilon alone, so it scaled with |ref|.
+    template<typename Real, typename RefType>
+    void measure_error(double computed, const RefType& ref, double& rel_err, bool& has_rel, double& ulp_err) {
+        RefType diff = RefType(computed) - ref;
+        if (diff < RefType(0)) diff = -diff;
+        if (ref == RefType(0)) {
+            // a zero reference has no relative scale, but a nonzero result against it is wrong:
+            // {2^54, B, -2^54, -B} sums to 0 in dd and to -2^25 in float, which measured 0 error
+            // and met any accuracy requirement. An exact zero stays exact.
+            has_rel = true;
+            rel_err = (diff == RefType(0)) ? 0.0 : std::numeric_limits<double>::infinity();
+        }
+        else {
+            // in RefType: a long double reference of 1e-400 is 0 in double, and a double
+            // magnitude test skipped it, so FP64's result of 0 measured no error
+            has_rel = true;
+            rel_err = static_cast<double>(diff / (ref < RefType(0) ? -ref : ref));
+        }
+        // the ulp ratio in RefType too, narrowing only the ratio: a long double difference of
+        // 2^-1075 is 0 in double, and FP64's 0 against it measured 0 ulps, not 0.5
+        const double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
+        if (!(eps > 0.0)) { ulp_err = 0.0; return; }
+        RefType mag = (ref < RefType(0)) ? -ref : ref;
+        const RefType floorMag = RefType(static_cast<double>(std::numeric_limits<Real>::min()));
+        if (floorMag > RefType(0) && mag < floorMag) mag = floorMag;
+        if (!(mag > RefType(0))) mag = RefType(std::numeric_limits<double>::min());
+        ulp_err = static_cast<double>(diff / (RefType(eps) * mag));
+    }
+}
 
 /// Complete result of autotuning a kernel
 struct AutotuneResult {
@@ -120,8 +158,8 @@ public:
     Autotuner& setIterations(size_t iters) { iterations_ = iters; return *this; }
 
     /// Tune a unary function (e.g., sqrt, sin, exp)
-    /// Reference is computed using double precision
-    template<typename Func>
+    /// Reference is computed in ReferenceType (dd by default)
+    template<typename ReferenceType = dd, typename Func>
     AutotuneResult tuneUnaryFunction(const std::string& name, Func&& func,
                                       const std::vector<double>& test_inputs) {
         AutotuneResult result;
@@ -129,10 +167,12 @@ public:
         result.accuracy_requirement = accuracy_req_;
         result.energy_budget = energy_budget_;
 
-        // Compute reference results with double precision
-        std::vector<double> reference(test_inputs.size());
+        // The reference is computed in ReferenceType, dd by default, and kept in it: in double
+        // it was the FP64 row's own computation, so FP64 always measured 0 error (#2203).
+        // Pass a ReferenceType your kernel supports, e.g. tuneUnaryFunction<long double>(...).
+        std::vector<ReferenceType> reference(test_inputs.size());
         for (size_t i = 0; i < test_inputs.size(); ++i) {
-            reference[i] = func(test_inputs[i]);
+            reference[i] = func(static_cast<ReferenceType>(test_inputs[i]));
         }
 
         // Test each precision
@@ -149,7 +189,7 @@ public:
     }
 
     /// Tune a binary function (e.g., add, multiply, pow)
-    template<typename Func>
+    template<typename ReferenceType = dd, typename Func>
     AutotuneResult tuneBinaryFunction(const std::string& name, Func&& func,
                                        const std::vector<std::pair<double, double>>& test_inputs) {
         AutotuneResult result;
@@ -157,10 +197,13 @@ public:
         result.accuracy_requirement = accuracy_req_;
         result.energy_budget = energy_budget_;
 
-        // Compute reference results with double precision
-        std::vector<double> reference(test_inputs.size());
+        // The reference is computed in ReferenceType, dd by default, and kept in it: in double
+        // it was the FP64 row's own computation, so FP64 always measured 0 error (#2203).
+        // Pass a ReferenceType your kernel supports, e.g. tuneUnaryFunction<long double>(...).
+        std::vector<ReferenceType> reference(test_inputs.size());
         for (size_t i = 0; i < test_inputs.size(); ++i) {
-            reference[i] = func(test_inputs[i].first, test_inputs[i].second);
+            reference[i] = func(static_cast<ReferenceType>(test_inputs[i].first),
+                                static_cast<ReferenceType>(test_inputs[i].second));
         }
 
         // Test each precision
@@ -177,7 +220,7 @@ public:
     }
 
     /// Tune a reduction function (e.g., dot product, sum)
-    template<typename Func>
+    template<typename ReferenceType = dd, typename Func>
     AutotuneResult tuneReduction(const std::string& name, Func&& func,
                                   const std::vector<std::vector<double>>& test_vectors) {
         AutotuneResult result;
@@ -185,10 +228,14 @@ public:
         result.accuracy_requirement = accuracy_req_;
         result.energy_budget = energy_budget_;
 
-        // Compute reference results with double precision
-        std::vector<double> reference(test_vectors.size());
+        // The reference is computed in ReferenceType, dd by default, and kept in it: in double
+        // it was the FP64 row's own computation, so FP64 always measured 0 error (#2203).
+        // Pass a ReferenceType your kernel supports, e.g. tuneUnaryFunction<long double>(...).
+        std::vector<ReferenceType> reference(test_vectors.size());
         for (size_t i = 0; i < test_vectors.size(); ++i) {
-            reference[i] = func(test_vectors[i]);
+            std::vector<ReferenceType> wide(test_vectors[i].size());
+            for (size_t j = 0; j < test_vectors[i].size(); ++j) wide[j] = static_cast<ReferenceType>(test_vectors[i][j]);
+            reference[i] = func(wide);
         }
 
         // Test each precision
@@ -207,6 +254,7 @@ public:
     /// Generate test inputs for common ranges
     static std::vector<double> generateTestInputs(double min_val, double max_val, size_t count) {
         std::vector<double> inputs(count);
+        if (count == 1) { inputs[0] = min_val; return inputs; }   // count - 1 = 0 was a division by zero (#2203)
         double step = (max_val - min_val) / static_cast<double>(count - 1);
         for (size_t i = 0; i < count; ++i) {
             inputs[i] = min_val + static_cast<double>(i) * step;
@@ -219,6 +267,7 @@ public:
         std::vector<double> inputs(count);
         double log_min = std::log10(min_val);
         double log_max = std::log10(max_val);
+        if (count == 1) { inputs[0] = min_val; return inputs; }   // count - 1 = 0 was a division by zero (#2203)
         double step = (log_max - log_min) / static_cast<double>(count - 1);
         for (size_t i = 0; i < count; ++i) {
             inputs[i] = std::pow(10.0, log_min + static_cast<double>(i) * step);
@@ -253,10 +302,10 @@ private:
     size_t iterations_;
 
     /// Test a unary function at a specific precision
-    template<typename Real, typename Func>
+    template<typename Real, typename Func, typename RefType>
     void testPrecision(AutotuneResult& result, const std::string& name, unsigned bits,
                        Func&& func, const std::vector<double>& inputs,
-                       const std::vector<double>& reference) {
+                       const std::vector<RefType>& reference) {
         TuningPoint pt;
         pt.precision_name = name;
         pt.bit_width = bits;
@@ -268,22 +317,15 @@ private:
             Real x = static_cast<Real>(inputs[i]);
             Real y = func(x);
             double computed = static_cast<double>(y);
-            double ref = reference[i];
-
-            // Relative error
-            if (std::abs(ref) > std::numeric_limits<double>::min()) {
-                double rel_err = std::abs((computed - ref) / ref);
-                max_rel_error = std::max(max_rel_error, rel_err);
-            }
-
-            // ULP error estimation (simplified)
-            double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
-            double ulp_err = (eps > 0) ? (std::abs(computed - ref) / eps) : 0.0;
+            double rel_err = 0.0, ulp_err = 0.0;
+            bool has_rel = false;
+            detail::measure_error<Real>(computed, reference[i], rel_err, has_rel, ulp_err);
+            if (has_rel) max_rel_error = std::max(max_rel_error, rel_err);
             sum_ulp_error += ulp_err;
         }
 
         pt.relative_error = max_rel_error;
-        pt.mean_ulp_error = sum_ulp_error / static_cast<double>(inputs.size());
+        pt.mean_ulp_error = inputs.empty() ? 0.0 : sum_ulp_error / static_cast<double>(inputs.size());
         pt.operations = inputs.size();
 
         // Energy and bandwidth estimation
@@ -312,10 +354,10 @@ private:
     }
 
     /// Test a binary function at a specific precision
-    template<typename Real, typename Func>
+    template<typename Real, typename Func, typename RefType>
     void testBinaryPrecision(AutotuneResult& result, const std::string& name, unsigned bits,
                               Func&& func, const std::vector<std::pair<double, double>>& inputs,
-                              const std::vector<double>& reference) {
+                              const std::vector<RefType>& reference) {
         TuningPoint pt;
         pt.precision_name = name;
         pt.bit_width = bits;
@@ -328,20 +370,15 @@ private:
             Real b = static_cast<Real>(inputs[i].second);
             Real y = func(a, b);
             double computed = static_cast<double>(y);
-            double ref = reference[i];
-
-            if (std::abs(ref) > std::numeric_limits<double>::min()) {
-                double rel_err = std::abs((computed - ref) / ref);
-                max_rel_error = std::max(max_rel_error, rel_err);
-            }
-
-            double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
-            double ulp_err = (eps > 0) ? (std::abs(computed - ref) / eps) : 0.0;
+            double rel_err = 0.0, ulp_err = 0.0;
+            bool has_rel = false;
+            detail::measure_error<Real>(computed, reference[i], rel_err, has_rel, ulp_err);
+            if (has_rel) max_rel_error = std::max(max_rel_error, rel_err);
             sum_ulp_error += ulp_err;
         }
 
         pt.relative_error = max_rel_error;
-        pt.mean_ulp_error = sum_ulp_error / static_cast<double>(inputs.size());
+        pt.mean_ulp_error = inputs.empty() ? 0.0 : sum_ulp_error / static_cast<double>(inputs.size());
         pt.operations = inputs.size();
 
         estimateResources(pt, inputs.size());
@@ -353,10 +390,10 @@ private:
     }
 
     /// Test a reduction function at a specific precision
-    template<typename Real, typename Func>
+    template<typename Real, typename Func, typename RefType>
     void testReductionPrecision(AutotuneResult& result, const std::string& name, unsigned bits,
                                  Func&& func, const std::vector<std::vector<double>>& inputs,
-                                 const std::vector<double>& reference) {
+                                 const std::vector<RefType>& reference) {
         TuningPoint pt;
         pt.precision_name = name;
         pt.bit_width = bits;
@@ -374,21 +411,16 @@ private:
 
             // Compute using the user-supplied reduction function
             double computed = static_cast<double>(func(typed_input));
-            double ref = reference[i];
-
-            if (std::abs(ref) > std::numeric_limits<double>::min()) {
-                double rel_err = std::abs((computed - ref) / ref);
-                max_rel_error = std::max(max_rel_error, rel_err);
-            }
-
-            double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
-            double ulp_err = (eps > 0) ? (std::abs(computed - ref) / eps) : 0.0;
+            double rel_err = 0.0, ulp_err = 0.0;
+            bool has_rel = false;
+            detail::measure_error<Real>(computed, reference[i], rel_err, has_rel, ulp_err);
+            if (has_rel) max_rel_error = std::max(max_rel_error, rel_err);
             sum_ulp_error += ulp_err;
             total_ops += inputs[i].size();
         }
 
         pt.relative_error = max_rel_error;
-        pt.mean_ulp_error = sum_ulp_error / static_cast<double>(inputs.size());
+        pt.mean_ulp_error = inputs.empty() ? 0.0 : sum_ulp_error / static_cast<double>(inputs.size());
         pt.operations = total_ops;
 
         estimateResources(pt, total_ops);
