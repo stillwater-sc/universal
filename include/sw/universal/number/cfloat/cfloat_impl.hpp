@@ -4279,29 +4279,34 @@ namespace cfloat_detail {
 
 	// round a blocktriple<W, ADD> result once into a cfloat with fewer fraction bits.
 	// convert(blocktriple, cfloat) rounds at the triple's own fbits, so the result is handed over in
-	// a MUL window of the target's width: the leading one at 2 * TF, and every bit below the window
-	// folded into bit 0, the sticky bit (as the exact intermediate of #2209 does)
+	// the layout cfloat's own addition hands to convert(): a blocktriple<TF, ADD>, its hidden bit at
+	// TF + rbits, the rbits guard, round and sticky bits below the fraction, and every bit below
+	// those folded into bit 0, the sticky bit. A MUL window of the target's width did the same for
+	// two or more fraction bits, but for one its single bit below the fraction was guard and sticky
+	// at once, and fma of a cfloat<4,2> was wrong in 536 of 1728 cases (#2206).
 	template<typename Cfloat, unsigned W, typename bt>
 	constexpr Cfloat round_add_result(const blocktriple<W, BlockTripleOperator::ADD, bt>& z) {
 		using Layout = blocktriple<W, BlockTripleOperator::ADD, bt>;
-		constexpr int TF = static_cast<int>(Cfloat::fbits);
-		constexpr int TW = (TF >= 2) ? TF : 2;
+		constexpr unsigned TF = Cfloat::fbits;
+		using Window = blocktriple<TF, BlockTripleOperator::ADD, bt>;
+		constexpr int top = static_cast<int>(TF + Window::rbits);   // the hidden bit of the window
 		Cfloat r{};
 		int h = -1;
 		for (int i = static_cast<int>(Layout::bfbits) - 1; i >= 0; --i) {
 			if (z.test(static_cast<unsigned>(i))) { h = i; break; }
 		}
 		if (z.iszero() || h < 0) { r.setzero(); return r; }   // exact cancellation: +0
-		blocktriple<static_cast<unsigned>(TW), BlockTripleOperator::MUL, bt> m;
+		Window m;
+		m.clear();
 		m.setnormal();
 		m.setsign(z.sign());
-		m.setscale(z.scale() + h - Layout::radix);
-		m.setradix();
+		m.setscale(z.scale() + h - static_cast<int>(Layout::radix));
 		for (int j = h; j >= 0; --j) {
 			if (!z.test(static_cast<unsigned>(j))) continue;
-			const int d = 2 * TW - (h - j);
+			const int d = top - (h - j);
 			m.setbit(static_cast<unsigned>(d >= 0 ? d : 0));
 		}
+		m.setradix();
 		convert(m, r);
 		return r;
 	}

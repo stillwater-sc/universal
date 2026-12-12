@@ -66,6 +66,32 @@ Cfloat FmaReference(const Cfloat& a, const Cfloat& b, const Cfloat& c) {
 	return Cfloat(s);
 }
 
+// every triple of finite encodings of a small cfloat. One fraction bit is the narrowest layout the
+// fused rounding has to hand over: its single bit below the fraction was both guard and sticky
+template<typename Cfloat>
+int VerifyFmaExhaustive(bool reportTestCases) {
+	using namespace sw::universal;
+	constexpr unsigned NR_ENCODINGS = (1u << Cfloat::nbits);
+	int nrOfFailedTestCases = 0;
+	for (unsigned i = 0; i < NR_ENCODINGS; ++i) {
+		for (unsigned j = 0; j < NR_ENCODINGS; ++j) {
+			for (unsigned k = 0; k < NR_ENCODINGS; ++k) {
+				Cfloat a, b, c;
+				a.setbits(i);
+				b.setbits(j);
+				c.setbits(k);
+				if (a.isnan() || b.isnan() || c.isnan() || a.isinf() || b.isinf() || c.isinf()) continue;
+				Cfloat result = fma(a, b, c), ref = FmaReference(a, b, c);
+				if (result != ref && !(result.iszero() && ref.iszero())) {
+					++nrOfFailedTestCases;
+					if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: fma(" << a << ", " << b << ", " << c << ") = " << result << " reference " << ref << '\n';
+				}
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // random operands of moderate scale (half of the cases cancel the product against c), or random
 // encodings over the whole range, so products land below the smallest normal and past maxpos
 template<typename Cfloat>
@@ -190,6 +216,10 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyFmaSpecialCases< C16_5 >(reportTestCases), type_tag(C16_5()), "fma special cases");
 	nrOfFailedTestCases += ReportTestResult(VerifyFmaSpecialCases< C32_8 >(reportTestCases), type_tag(C32_8()), "fma special cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaExhaustive< cfloat<4, 2, uint8_t, true, true, false> >(reportTestCases), "cfloat<4,2>", "fma exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaExhaustive< cfloat<5, 3, uint8_t, false, false, false> >(reportTestCases), "cfloat<5,3>", "fma exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaExhaustive< cfloat<6, 3, uint8_t, true, false, true> >(reportTestCases), "cfloat<6,3,sat>", "fma exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaExhaustive< cfloat<6, 4, uint8_t, true, true, false> >(reportTestCases), "cfloat<6,4>", "fma exhaustive");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C12_4 >(reportTestCases, 10000, 1,  3, false), type_tag(C12_4()), "fma");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C16_5 >(reportTestCases, 10000, 2,  6, false), type_tag(C16_5()), "fma");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C24_8 >(reportTestCases, 10000, 3, 30, false), type_tag(C24_8()), "fma");
