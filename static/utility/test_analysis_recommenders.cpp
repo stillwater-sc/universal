@@ -146,15 +146,21 @@ namespace sw { namespace universal {
 			nrOfFailedTests += check(cfg.output_type != "float", "1e-19 output is not float", reportTestCases);
 		}
 		{
-			// an energy budget below every type: the cheapest type, flagged over budget. It was float
-			// at 1.169.
+			// an energy budget below every type: flagged over budget (it was float at 1.169). The
+			// compute and input roles still meet their guard, 100x the 1e-7 accuracy: the budget's
+			// own choice, posit<8,0> at 0.125, is refused for both
 			PrecisionConfigGenerator gen;
 			gen.setEnergyBudget(0.05);
 			auto cfg = gen.generateConfig();
-			nrOfFailedTests += check(cfg.compute_type == "sw::universal::posit<8,0>", "0.05 budget compute is the cheapest type, got " + cfg.compute_type, reportTestCases);
 			nrOfFailedTests += check(!cfg.meets_energy_budget, "0.05 budget is reported as unmet", reportTestCases);
-			// the input still meets its guard, 100x the 1e-7 accuracy: not posit<8,0> (0.125)
+			nrOfFailedTests += check(cfg.compute_type != "sw::universal::posit<8,0>", "0.05 budget compute meets the accuracy guard, got " + cfg.compute_type, reportTestCases);
 			nrOfFailedTests += check(cfg.input_type != "sw::universal::posit<8,0>", "0.05 budget input meets the input accuracy guard, got " + cfg.input_type, reportTestCases);
+			// a budget whose choice meets the guard keeps it: 1e-1 accuracy, guard 10
+			PrecisionConfigGenerator loose;
+			loose.setEnergyBudget(0.05);
+			loose.setAccuracyRequirement(1e-1);
+			auto lc = loose.generateConfig();
+			nrOfFailedTests += check(lc.compute_type == "sw::universal::posit<8,0>", "a loose accuracy keeps the cheapest compute type, got " + lc.compute_type, reportTestCases);
 		}
 		{
 			// a default-constructed config is float, whose 1.2e-7 misses its own 1e-7 requirement
