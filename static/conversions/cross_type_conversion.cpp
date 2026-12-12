@@ -1176,6 +1176,70 @@ int VerifyNarrowingRangeTies(bool reportTestCases) {
 	return fails;
 }
 
+// Mixed-type operations in the blocktriple intermediate, rounded once (#2209): the promoted type
+// truncated or rounded one operand before the operation, and comparisons went through a conversion
+int VerifyExactIntermediate(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+
+	// an integer past double's range with a fixpnt: the promoted integer truncated 0.5 to 0
+	using I = integer<1100, uint32_t>;
+	using F = fixpnt<32, 16>;
+	if (!(I(4) / F(0.5) == I(8))) fail("integer<1100>(4) / fixpnt<32,16>(0.5) is not 8");
+	if (!(I(2) * F(0.5) == I(1))) fail("integer<1100>(2) * fixpnt<32,16>(0.5) is not 1");
+	if (!(I(3) * F(0.5) == I(1))) fail("integer<1100>(3) * fixpnt<32,16>(0.5) does not truncate 1.5 to 1");
+	if (!(I(-3) * F(0.5) == I(-1))) fail("integer<1100>(-3) * fixpnt<32,16>(0.5) does not truncate -1.5 to -1");
+	if (!(I(1) + F(0.75) == I(1)) || !(I(2) - F(0.75) == I(1))) fail("integer<1100> +- fixpnt<32,16>(0.75) does not truncate once");
+	if (!(F(0.75) + F(0.75) + I(1) == I(2))) fail("fixpnt<32,16>(1.5) + integer<1100>(1) is not 2");
+	{
+		I x(2); x *= F(0.5);
+		if (!(x == I(1))) fail("integer<1100>(2) *= fixpnt<32,16>(0.5) is not 1");
+		I y(4); y /= F(0.5);
+		if (!(y == I(8))) fail("integer<1100>(4) /= fixpnt<32,16>(0.5) is not 8");
+	}
+	{
+		// the compound form inside double's range: 0.5 was converted to the integer first
+		integer<64> x(2); x *= F(0.5);
+		if (!(x == integer<64>(1))) fail("integer<64>(2) *= fixpnt<32,16>(0.5) is not 1");
+	}
+	{
+		// a product past the integer's range saturates, as integer(double) does
+		const I top = std::numeric_limits<I>::max();
+		if (!(top * F(2.0) == top)) fail("integer<1100>(max) * fixpnt<32,16>(2) does not saturate");
+	}
+	// comparisons from the normalized forms: the promoted integer read fixpnt(0.5) as 0
+	if (I(0) == F(0.5) || !(I(0) < F(0.5)) || !(I(1) > F(0.5)) || !(F(0.5) > I(0))) fail("integer<1100> against fixpnt<32,16>(0.5)");
+	if (!(I(-1) < F(-0.5)) || !(I(3) == F(3.0))) fail("integer<1100> against fixpnt<32,16>(-0.5) and 3");
+
+	// a tiny operand and a narrow promoted type: 1.0625 was rounded to cfloat<16,12> (4 digits) first
+	using A = cfloat<16, 12, uint16_t, true, false, false>;
+	using B = cfloat<32, 8, uint32_t, true, false, false>;
+	static_assert(std::is_same_v<promote_t<A, B>, A>, "cfloat<16,12> covers cfloat<32,8> by range");
+	if (!(A(std::ldexp(1.5, -1000)) * B(1.0625) == A(std::ldexp(1.625, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^-1000");
+	if (!(A(std::ldexp(1.5, 1000)) * B(1.0625) == A(std::ldexp(1.625, 1000)))) fail("cfloat<16,12>(1.5 * 2^1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^1000");
+	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
+	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
+
+	// an lns in the exponent domain: lns<24,0>(2^1100) overflowed double and compared unordered
+	using L = lns<24, 0, uint32_t>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	L l1100; l1100.setbits(1100u);
+	const C c1100(std::ldexp(1.0, 600)), c2(std::ldexp(1.0, 500));
+	const C p1100 = c1100 * c2;   // 2^1100, exactly
+	if (!(l1100 == p1100) || l1100 != p1100 || l1100 < p1100 || l1100 > p1100) fail("lns<24,0>(2^1100) against cfloat<32,12>(2^1100)");
+	if (!(l1100 < p1100 * C(1.5)) || !(p1100 * C(1.5) > l1100)) fail("lns<24,0>(2^1100) against cfloat<32,12>(1.5 * 2^1100)");
+	if (!(l1100 > p1100 * C(0.75))) fail("lns<24,0>(2^1100) against cfloat<32,12>(0.75 * 2^1100)");
+	if (!(-l1100 < -(p1100 * C(0.75))) || !(-l1100 == -p1100)) fail("-lns<24,0>(2^1100) against negative cfloat<32,12>");
+	// a fractional lns exponent: lns<16,4> with E = 1/2 is sqrt(2), between two cfloat<32,12> neighbours
+	using L4 = lns<16, 4, uint16_t>;
+	L4 r2; r2.setbits(8u);   // E = 8 / 2^4
+	const C below(std::ldexp(std::floor(std::sqrt(2.0) * 524288.0), -19));   // 19 fraction bits
+	const C above(std::ldexp(std::floor(std::sqrt(2.0) * 524288.0) + 1.0, -19));
+	if (!(r2 > below) || !(r2 < above) || r2 == below || r2 == above) fail("lns<16,4>(sqrt 2) between its cfloat<32,12> neighbours");
+	if (!(below < r2) || !(above > r2)) fail("cfloat<32,12> neighbours against lns<16,4>(sqrt 2)");
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -1472,6 +1536,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyBridgeEdges(reportTestCases), "cfloat<128,15>/cfloat<14,12>/dd", "bridge edges, compound assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
+	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediate(reportTestCases), "integer/fixpnt/cfloat/lns", "blocktriple intermediate, exact compares");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)
