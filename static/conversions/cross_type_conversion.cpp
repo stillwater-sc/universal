@@ -1176,6 +1176,222 @@ int VerifyNarrowingRangeTies(bool reportTestCases) {
 	return fails;
 }
 
+// Mixed-type operations in the blocktriple intermediate, rounded once (#2209): the promoted type
+// truncated or rounded one operand before the operation, and comparisons went through a conversion
+int VerifyExactIntermediate(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+
+	// an integer past double's range with a fixpnt: the promoted integer truncated 0.5 to 0
+	using I = integer<1100, uint32_t>;
+	using F = fixpnt<32, 16>;
+	if (!(I(4) / F(0.5) == I(8))) fail("integer<1100>(4) / fixpnt<32,16>(0.5) is not 8");
+	if (!(I(2) * F(0.5) == I(1))) fail("integer<1100>(2) * fixpnt<32,16>(0.5) is not 1");
+	if (!(I(3) * F(0.5) == I(1))) fail("integer<1100>(3) * fixpnt<32,16>(0.5) does not truncate 1.5 to 1");
+	if (!(I(-3) * F(0.5) == I(-1))) fail("integer<1100>(-3) * fixpnt<32,16>(0.5) does not truncate -1.5 to -1");
+	if (!(I(1) + F(0.75) == I(1)) || !(I(2) - F(0.75) == I(1))) fail("integer<1100> +- fixpnt<32,16>(0.75) does not truncate once");
+	if (!(F(0.75) + F(0.75) + I(1) == I(2))) fail("fixpnt<32,16>(1.5) + integer<1100>(1) is not 2");
+	{
+		I x(2); x *= F(0.5);
+		if (!(x == I(1))) fail("integer<1100>(2) *= fixpnt<32,16>(0.5) is not 1");
+		I y(4); y /= F(0.5);
+		if (!(y == I(8))) fail("integer<1100>(4) /= fixpnt<32,16>(0.5) is not 8");
+	}
+	{
+		// the compound form inside double's range: 0.5 was converted to the integer first
+		integer<64> x(2); x *= F(0.5);
+		if (!(x == integer<64>(1))) fail("integer<64>(2) *= fixpnt<32,16>(0.5) is not 1");
+		// and with two types double holds exactly (CodeRabbit on #2209)
+		integer<32> y(2); y *= F(0.5);
+		if (!(y == integer<32>(1))) fail("integer<32>(2) *= fixpnt<32,16>(0.5) is not 1");
+		integer<32> z(3); z -= F(0.75);
+		if (!(z == integer<32>(2))) fail("integer<32>(3) -= fixpnt<32,16>(0.75) is not 2");
+	}
+	{
+		// a product past the integer's range saturates, as integer(double) does
+		const I top = std::numeric_limits<I>::max();
+		if (!(top * F(2.0) == top)) fail("integer<1100>(max) * fixpnt<32,16>(2) does not saturate");
+	}
+	{
+		// 0 / b for a nonzero b: the promoted integer made fixpnt(0.5) a zero divisor (CodeRabbit on #2209)
+		try {
+			if (!(integer<64>(0) / F(0.5) == integer<64>(0))) fail("integer<64>(0) / fixpnt<32,16>(0.5) is not 0");
+			integer<64> q(0); q /= F(-0.5);
+			if (!(q == integer<64>(0))) fail("integer<64>(0) /= fixpnt<32,16>(-0.5) is not 0");
+			if (!(I(0) / F(0.5) == I(0))) fail("integer<1100>(0) / fixpnt<32,16>(0.5) is not 0");
+		}
+		catch (...) { fail("integer(0) / fixpnt<32,16>(0.5) throws"); }
+	}
+	// comparisons from the normalized forms: the promoted integer read fixpnt(0.5) as 0
+	if (I(0) == F(0.5) || !(I(0) < F(0.5)) || !(I(1) > F(0.5)) || !(F(0.5) > I(0))) fail("integer<1100> against fixpnt<32,16>(0.5)");
+	if (!(I(-1) < F(-0.5)) || !(I(3) == F(3.0))) fail("integer<1100> against fixpnt<32,16>(-0.5) and 3");
+
+	// a tiny operand and a narrow promoted type: 1.0625 was rounded to cfloat<16,12> (4 digits) first
+	using A = cfloat<16, 12, uint16_t, true, false, false>;
+	using B = cfloat<32, 8, uint32_t, true, false, false>;
+	static_assert(std::is_same_v<promote_t<A, B>, A>, "cfloat<16,12> covers cfloat<32,8> by range");
+	if (!(A(std::ldexp(1.5, -1000)) * B(1.0625) == A(std::ldexp(1.625, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^-1000");
+	if (!(A(std::ldexp(1.5, 1000)) * B(1.0625) == A(std::ldexp(1.625, 1000)))) fail("cfloat<16,12>(1.5 * 2^1000) * cfloat<32,8>(1.0625) is not 1.625 * 2^1000");
+	{
+		// a zero times or over a huge operand: the residual's split overflowed and moved +0 to 2^-1074
+		// (CodeRabbit on #2209)
+		using B60 = cfloat<60, 11, uint32_t, true, false, false>;
+		const B60 huge(std::ldexp(1.0, 1000));
+		const A z0 = A(0) * huge, z1 = A(0) / huge;
+		if (!z0.iszero() || z0.sign()) fail("cfloat<16,12>(0) * cfloat<60,11>(2^1000) is not +0");
+		if (!z1.iszero() || z1.sign()) fail("cfloat<16,12>(0) / cfloat<60,11>(2^1000) is not +0");
+	}
+	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
+	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
+
+	// an lns in the exponent domain: lns<24,0>(2^1100) overflowed double and compared unordered
+	using L = lns<24, 0, uint32_t>;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	L l1100; l1100.setbits(1100u);
+	const C c1100(std::ldexp(1.0, 600)), c2(std::ldexp(1.0, 500));
+	const C p1100 = c1100 * c2;   // 2^1100, exactly
+	if (!(l1100 == p1100) || l1100 != p1100 || l1100 < p1100 || l1100 > p1100) fail("lns<24,0>(2^1100) against cfloat<32,12>(2^1100)");
+	if (!(l1100 < p1100 * C(1.5)) || !(p1100 * C(1.5) > l1100)) fail("lns<24,0>(2^1100) against cfloat<32,12>(1.5 * 2^1100)");
+	if (!(l1100 > p1100 * C(0.75))) fail("lns<24,0>(2^1100) against cfloat<32,12>(0.75 * 2^1100)");
+	if (!(-l1100 < -(p1100 * C(0.75))) || !(-l1100 == -p1100)) fail("-lns<24,0>(2^1100) against negative cfloat<32,12>");
+	// a fractional lns exponent: lns<16,4> with E = 1/2 is sqrt(2), between two cfloat<32,12> neighbours
+	using L4 = lns<16, 4, uint16_t>;
+	L4 r2; r2.setbits(8u);   // E = 8 / 2^4
+	const C below(std::ldexp(std::floor(std::sqrt(2.0) * 524288.0), -19));   // 19 fraction bits
+	const C above(std::ldexp(std::floor(std::sqrt(2.0) * 524288.0) + 1.0, -19));
+	if (!(r2 > below) || !(r2 < above) || r2 == below || r2 == above) fail("lns<16,4>(sqrt 2) between its cfloat<32,12> neighbours");
+	if (!(below < r2) || !(above > r2)) fail("cfloat<32,12> neighbours against lns<16,4>(sqrt 2)");
+	{
+		// inside double's range: the double image of sqrt(2) is rounded, and cfloat<64,11> holds it, so a
+		// comparison in double read them as equal (CodeRabbit on #2209)
+		using C64 = cfloat<64, 11, uint64_t, true, false, false>;
+		const double d = static_cast<double>(r2);
+		const C64 img{ d };
+		if (r2 == img || !(r2 != img)) fail("lns<16,4>(sqrt 2) equals its rounded double image in cfloat<64,11>");
+		// the image lies above sqrt 2 exactly when d * d > 2: the sign of (d * d - 2) + its fma residual
+		const double p = d * d;
+		const bool above2 = ((p - 2.0) + std::fma(d, d, -p)) > 0.0;
+		if (!(r2 < img) == above2 || (r2 > img) == above2) fail("lns<16,4>(sqrt 2) against its rounded double image is misordered");
+	}
+	return fails;
+}
+
+// an accumulator with the compound operators and no binary ones: a mixed += keeps its own += (CodeRabbit
+// on #2209: the fallback computed lhs + rhs, which does not compile for it)
+struct compound_only_accumulator {
+	double v;
+	constexpr compound_only_accumulator() : v(0.0) {}
+	explicit constexpr compound_only_accumulator(double d) : v(d) {}
+	explicit constexpr operator double() const { return v; }
+	constexpr bool iszero() const { return v == 0.0; }
+	constexpr bool sign() const { return v < 0.0; }
+	constexpr compound_only_accumulator& operator+=(const compound_only_accumulator& r) { v += r.v; return *this; }
+	constexpr compound_only_accumulator& operator-=(const compound_only_accumulator& r) { v -= r.v; return *this; }
+	constexpr compound_only_accumulator& operator*=(const compound_only_accumulator& r) { v *= r.v; return *this; }
+	constexpr compound_only_accumulator& operator/=(const compound_only_accumulator& r) { v /= r.v; return *this; }
+};
+
+// an accumulator whose op= takes a temporary only: the converted operand is passed on as one
+struct rvalue_only_accumulator {
+	double v;
+	constexpr rvalue_only_accumulator() : v(0.0) {}
+	explicit constexpr rvalue_only_accumulator(double d) : v(d) {}
+	explicit constexpr operator double() const { return v; }
+	constexpr bool iszero() const { return v == 0.0; }
+	constexpr bool sign() const { return v < 0.0; }
+	constexpr rvalue_only_accumulator& operator+=(rvalue_only_accumulator&& r) { v += r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator-=(rvalue_only_accumulator&& r) { v -= r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator*=(rvalue_only_accumulator&& r) { v *= r.v; return *this; }
+	constexpr rvalue_only_accumulator& operator/=(rvalue_only_accumulator&& r) { v /= r.v; return *this; }
+};
+
+// integer op= fixpnt in a constant expression: the intermediate reaches integer and fixpnt normalize()
+constexpr integer<64> constexpr_integer_compound(unsigned fixbits) {
+	integer<64> x(2);
+	fixpnt<32, 16> h{};
+	h.setbits(fixbits);
+	x += h;
+	return x;
+}
+
+// the lns comparison past int exponents and past 16 fraction bits, and the compound fallback
+int VerifyExactIntermediateLns(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+
+	{
+		// an exponent field of 32 bits or more: scale() is an int and wrapped, so 2^(2^32) compared
+		// equal to 1 and 2^(2^31) below it (CodeRabbit on #2209)
+		using LW = lns<40, 0, uint64_t>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		LW big32, big31, tiny32;
+		big32.setbits(1ull << 32);                                   // 2^(2^32)
+		big31.setbits(1ull << 31);                                   // 2^(2^31)
+		tiny32.setbits(((1ull << 39) - 1) & ~((1ull << 32) - 1));    // 2^(-2^32)
+		const C one(1.0), tiny(std::ldexp(1.0, -100));
+		if (!(big32 > one) || big32 == one) fail("lns<40,0>(2^(2^32)) is not above cfloat<32,8>(1)");
+		if (!(big31 > one)) fail("lns<40,0>(2^(2^31)) is not above cfloat<32,8>(1)");
+		if (!(tiny32 < tiny) || !(tiny32 > C(0.0))) fail("lns<40,0>(2^(-2^32)) is not between 0 and 2^-100");
+	}
+	{
+		// 20 fraction bits: the exact squares declined, and the fallback converted the cfloat to the lns,
+		// which rounded the double image of sqrt 2 back to sqrt 2 (CodeRabbit on #2209)
+		using L20 = lns<40, 20, uint64_t>;
+		using C64 = cfloat<64, 11, uint64_t, true, false, false>;
+		L20 r2;
+		r2.setbits(1ull << 19);   // 2^(1/2)
+		const double d = static_cast<double>(r2);
+		const C64 img{ d };
+		if (r2 == img || !(r2 != img)) fail("lns<40,20>(sqrt 2) equals its rounded double image in cfloat<64,11>");
+		const double p = d * d;
+		const bool above2 = ((p - 2.0) + std::fma(d, d, -p)) > 0.0;
+		if (!(r2 < img) == above2 || (r2 > img) == above2) fail("lns<40,20>(sqrt 2) against its rounded double image is misordered");
+		// and the neighbours of 2^(1/2^20) in a cfloat<64,11>
+		L20 e1;
+		e1.setbits(1ull);
+		const double t = std::exp2(std::ldexp(1.0, -20));
+		const C64 below{ std::nextafter(t, 0.0) }, above{ std::nextafter(t, 4.0) };
+		if (!(e1 > below) || !(e1 < above)) fail("lns<40,20>(2^(2^-20)) against the doubles around it");
+	}
+	{
+		// lns against a zero, in a constant expression (CodeRabbit on #2209)
+		using L8 = lns<8, 0, uint8_t>;
+		using C16 = cfloat<16, 5, uint16_t, true, false, false>;
+		constexpr bool zeroEqual = [] { L8 a{}; a.setzero(); C16 b{}; b.setzero(); return a == b; }();
+		static_assert(zeroEqual, "lns<8,0>(0) == cfloat<16,5>(0) in a constant expression");
+		// a nonzero fraction reaches the squares: sqrt 2 against 1.5 (CodeRabbit on #2209)
+		constexpr bool sqrt2Below = [] { lns<16, 4, uint16_t> a{}; a.setbits(8); C16 b{}; b.setbits(0x3E00); return a < b && b > a; }();
+		static_assert(sqrt2Below, "lns<16,4>(sqrt 2) < cfloat<16,5>(1.5) in a constant expression");
+		// and integer op= fixpnt, exact and fractional right operands (CodeRabbit on #2209)
+		static_assert(constexpr_integer_compound(1u << 16) == integer<64>(3), "integer<64>(2) += fixpnt(1) in a constant expression");
+		static_assert(constexpr_integer_compound(1u << 15) == integer<64>(2), "integer<64>(2) += fixpnt(0.5) in a constant expression");
+	}
+	{
+		compound_only_accumulator acc(1.0);
+		acc += cfloat<16, 5, uint16_t, true, false, false>(0.5);
+		acc *= cfloat<16, 5, uint16_t, true, false, false>(2.0);
+		if (static_cast<double>(acc) != 3.0) fail("compound_only_accumulator(1) += 0.5, *= 2 is not 3");
+	}
+	{
+		rvalue_only_accumulator acc(1.0);
+		acc += cfloat<16, 5, uint16_t, true, false, false>(0.5);
+		acc -= cfloat<16, 5, uint16_t, true, false, false>(0.25);
+		if (static_cast<double>(acc) != 1.25) fail("rvalue_only_accumulator(1) += 0.5, -= 0.25 is not 1.25");
+	}
+	{
+		// a wide fixpnt counted only its 16 fraction bits and took the double route: maxpos = 2^47 - 2^-16
+		// rounded to 2^47 there (CodeRabbit on #2209)
+		using FX = fixpnt<64, 16, Saturate, uint32_t>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		const FX mx = std::numeric_limits<FX>::max();
+		const C p47(std::ldexp(1.0, 47));
+		if (!(mx < p47) || mx == p47) fail("fixpnt<64,16>(maxpos) is not below cfloat<32,8>(2^47)");
+		const auto d = mx - p47;
+		if (!(d == decltype(d)(-std::ldexp(1.0, -16)))) fail("fixpnt<64,16>(maxpos) - cfloat<32,8>(2^47) is not -2^-16");
+	}
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -1472,6 +1688,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyBridgeEdges(reportTestCases), "cfloat<128,15>/cfloat<14,12>/dd", "bridge edges, compound assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
+	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediate(reportTestCases), "integer/fixpnt/cfloat/lns", "blocktriple intermediate, exact compares");
+	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediateLns(reportTestCases), "lns/cfloat", "lns exponent domain, compound fallback");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

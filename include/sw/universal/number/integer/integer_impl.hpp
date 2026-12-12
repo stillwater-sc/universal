@@ -1254,7 +1254,7 @@ public:
 	}
 	// normalize: decompose integer value into a blocktriple<nbits-1, REP> for quire accumulation
 	template<typename TargetBlockType = BlockType>
-	void normalize(blocktriple<nbits - 1, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
+	constexpr void normalize(blocktriple<nbits - 1, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
 		if (iszero()) { tgt.setzero(); return; }
 		tgt.setzero();
 		tgt.setnormal();

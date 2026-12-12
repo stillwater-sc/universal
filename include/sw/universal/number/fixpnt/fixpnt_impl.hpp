@@ -692,7 +692,7 @@ public:
 	// deduced from tgt. tgt is cleared first: the loop writes only the bits below the source's msb, and a
 	// reused triple kept its earlier bits above them (CodeRabbit on #2208).
 	template<typename TargetBlockType = bt, unsigned tfbits>
-	void normalize(blocktriple<tfbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
+	constexpr void normalize(blocktriple<tfbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
 		if (iszero()) { tgt.setzero(); return; }
 		tgt.clear();
 		tgt.setnormal();
