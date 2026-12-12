@@ -110,9 +110,13 @@ public:
         auto acc_cfg = byAccuracy(accuracy_ * 1e-3);
         config.accumulator_type = mapToUniversalType(acc_cfg.name);
 
-        // Compute: balance accuracy and energy
+        // Compute: balance accuracy and energy. The budget's choice is held to the same guard as
+        // the input (100x the accuracy): at a 0.05 budget it was posit<8,0>, whose 0.125 error
+        // is useless against 1e-7. The guard's type then costs more than the budget, and
+        // meets_energy_budget reports that.
         if (energy_budget_ < 0.5) {
             auto comp_cfg = byEnergy(energy_budget_);
+            if (comp_cfg.relative_accuracy > accuracy_ * 100) comp_cfg = byAccuracy(accuracy_ * 100);
             config.compute_type = mapToUniversalType(comp_cfg.name);
         } else {
             config.compute_type = config.output_type;
