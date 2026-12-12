@@ -23,8 +23,10 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
 #include <cmath>
+#include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include <universal/native/ieee754.hpp>
@@ -524,6 +526,181 @@ namespace {
 	}
 #endif  // MANUAL_TESTING
 
+	// ---- the edges of the error model (#2203) ---------------------------------------
+
+	int VerifyEdges2203(bool reportTestCases) {
+		int fails = 0;
+		{
+			// the quotient's own rounding: 1/3 is inexact, and a * (1/b) never counted the
+			// rounding of 1/b; the error is the residual, at most half an ulp of 1/3
+			TrackedExact<double> q = TrackedExact<double>(1.0) / TrackedExact<double>(3.0);
+			const double halfUlp = std::ldexp(1.0, -55);
+			fails += expect_true(q.error() > 0.0 && q.error() <= halfUlp, "1/3 carries its rounding error, <= half an ulp", reportTestCases);
+			// a quotient that is exact is reported exact: 1/4
+			fails += expect_true((TrackedExact<double>(1.0) / TrackedExact<double>(4.0)).is_exact(), "1/4 is exact", reportTestCases);
+			// 7/3 versus dd: the reported error is the true one
+			TrackedExact<double> r = TrackedExact<double>(7.0) / TrackedExact<double>(3.0);
+			dd truth = dd(7.0) / dd(3.0);
+			const double actual = std::abs(double(truth - dd(r.value())));
+			fails += expect_true(std::abs(r.error() - actual) <= actual * 1e-3, "7/3 error matches dd", reportTestCases);
+		}
+		{
+			// float operands with a double error below float's range: 2^-156 narrowed to 0
+			using F = TrackedExact<float>;
+			F x = (F(1.0f) + F(0x1p-30f)) * F(0x1p-126f);
+			F q = x / F(0x1p-126f);
+			const double want = std::ldexp(1.0, -30);
+			fails += expect_true(q.value() == 1.0f && std::abs(q.error() - want) <= want * 1e-9,
+				"(1 + 2^-30) * 2^-126 / 2^-126 keeps the error 2^-30", reportTestCases);
+		}
+		{
+			using E = TrackedExact<double>;
+			const double inf = std::numeric_limits<double>::infinity();
+			// an infinite divisor: 1/inf = 0 exactly (0 * inf in the residual gave NaN)
+			E q = E(1.0) / E(inf);
+			fails += expect_true(q.value() == 0.0 && q.error() == 0.0, "1/inf is exactly 0", reportTestCases);
+			// a huge divisor: Dekker's split of DBL_MAX overflowed without FMA
+			E z = E(0.0) / E(std::numeric_limits<double>::max());
+			fails += expect_true(z.is_exact() && z.error() == 0.0, "0/DBL_MAX is exact", reportTestCases);
+			E h = E(1.0) / E(std::numeric_limits<double>::max());
+			fails += expect_true(std::isfinite(h.error()), "1/DBL_MAX has a finite error", reportTestCases);
+			// small operands: the residual 2^-1075 of 3*min / 5*min underflowed in fma to 0
+			{
+				const double m = std::numeric_limits<double>::min();
+				E s = E(3.0 * m) / E(5.0 * m);
+				const double q = 3.0 / 5.0;
+				const double r = std::fma(-q, 5.0, 3.0) / 5.0;   // exact at normal scale
+				fails += expect_true(!s.is_exact() && std::abs(s.error() - std::abs(r)) <= std::abs(r) * 1e-12,
+					"3*min / 5*min carries the error of 3/5", reportTestCases);
+			}
+			// a divisor carrying an error, whose square overflows: 1 / (2^600 +/- 2^540)
+			E b(std::ldexp(1.0, 600), std::ldexp(1.0, 540), 1);
+			E r = E(1.0) / b;
+			const double want = std::ldexp(1.0, -660);
+			fails += expect_true(!r.is_exact() && std::abs(r.error() - want) <= want * 1e-12,
+				"1 / (2^600 +/- 2^540) carries 2^-660", reportTestCases);
+			// a propagated divisor error whose ratio eb / |b| underflows: 2^1000 / (2^600 + 2^-600)
+			// is exactly 2^400 with propagated error 2^400 * 2^-600 / 2^600 = 2^-800
+			{
+				E bb = E(std::ldexp(1.0, 600)) + E(std::ldexp(1.0, -600));
+				E qq = E(std::ldexp(1.0, 1000)) / bb;
+				fails += expect_true(qq.value() == std::ldexp(1.0, 400) && qq.error() == std::ldexp(1.0, -800),
+					"2^1000 / (2^600 +/- 2^-600) carries 2^-800", reportTestCases);
+				// a propagated error below double's range stays inexact: (1 +/- 2^-600) / 2^600
+				E ee(1.0, std::ldexp(1.0, -600), 1);
+				E qe = ee / E(std::ldexp(1.0, 600));
+				fails += expect_true(!qe.is_exact(), "(1 +/- 2^-600) / 2^600 is not exact", reportTestCases);
+				// but an infinite divisor makes the quotient exactly 0, error and all
+				E qi = (E(1.0) + E(std::ldexp(1.0, -60))) / E(std::numeric_limits<double>::infinity());
+				fails += expect_true(qi.value() == 0.0 && qi.is_exact(), "(1 +/- 2^-60) / inf is exactly 0", reportTestCases);
+			}
+			// an exact quotient whose divisor squared underflows: 2^-600 / 2^-600 (0/0 gave NaN)
+			E t = E(std::ldexp(1.0, -600)) / E(std::ldexp(1.0, -600));
+			fails += expect_true(t.value() == 1.0 && t.is_exact(), "2^-600 / 2^-600 is exactly 1", reportTestCases);
+		}
+		{
+			const double maxd = std::numeric_limits<double>::max();
+			TrackedExact<double> s = TrackedExact<double>(maxd) + TrackedExact<double>(maxd);
+			fails += expect_true(!s.is_exact() && std::isinf(s.error()), "max + max is not exact", reportTestCases);
+			TrackedExact<double> p = TrackedExact<double>(maxd) * TrackedExact<double>(2.0);
+			fails += expect_true(p.error() == std::numeric_limits<double>::infinity(), "max * 2 has an infinite error", reportTestCases);
+			TrackedExact<double> q = TrackedExact<double>(maxd) / TrackedExact<double>(0.5);
+			fails += expect_true(q.error() == std::numeric_limits<double>::infinity(), "max / 0.5 has an infinite error", reportTestCases);
+			TrackedExact<double> sq = TrackedExact<double>(maxd).sqr();
+			fails += expect_true(sq.error() == std::numeric_limits<double>::infinity(), "sqr(max) has an infinite error, not NaN", reportTestCases);
+			fails += expect_true(TrackedExact<double>(2.0).sqr().is_exact(), "sqr(2) is exact", reportTestCases);
+			// a quotient that underflows to 0 is not exact; one that stays subnormal and exact is
+			const double dmin = std::numeric_limits<double>::denorm_min();
+			TrackedExact<double> u = TrackedExact<double>(dmin) / TrackedExact<double>(2.0);
+			fails += expect_true(!u.is_exact(), "denorm_min / 2 is not exact", reportTestCases);
+			TrackedExact<double> v = TrackedExact<double>(2.0 * dmin) / TrackedExact<double>(2.0);
+			fails += expect_true(v.value() == dmin && v.is_exact(), "2 denorm_min / 2 is exact", reportTestCases);
+			// an exact zero product of max(): Dekker's split rescaled max()'s high part past max(),
+			// and 0 * inf gave a NaN residual (any target without FMA, and MinGW's long double)
+			{
+				double r = 1.0;
+				detail::tracked_two_prod(0.0, maxd, r);
+				fails += expect_true(r == 0.0, "two_prod(0, max) has residual 0", reportTestCases);
+				fails += expect_true(detail::tracked_dekker_residual(0.0, maxd, 0.0) == 0.0, "Dekker residual of 0 * max is 0", reportTestCases);
+				const double h = std::ldexp(1.0, 1000);
+				const double ph = h * 1.5;
+				fails += expect_true(detail::tracked_dekker_residual(h, 1.5, ph) == 0.0, "Dekker residual of 2^1000 * 1.5 is 0", reportTestCases);
+				const double third = 1.0 / 3.0, big = maxd / 4.0;
+				const double pb = big * third;
+				fails += expect_true(detail::tracked_dekker_residual(big, third, pb) == std::fma(big, third, -pb), "Dekker residual near max matches fma", reportTestCases);
+				const long double ldmax = std::numeric_limits<long double>::max();
+				fails += expect_true(detail::tracked_dekker_residual(0.0L, ldmax, 0.0L) == 0.0L, "long double Dekker residual of 0 * max is 0", reportTestCases);
+				TrackedExact<double> z = TrackedExact<double>(0.0) * TrackedExact<double>(maxd);
+				fails += expect_true(z.is_exact(), "0 * max is exact", reportTestCases);
+			}
+			if constexpr (std::numeric_limits<long double>::max_exponent > 1024) {
+				// propagation in long double: 2^2000 narrowed to inf in double, and inf * 0 = NaN
+				using L = long double;
+				TrackedExact<L> p2 = TrackedExact<L>(std::ldexp(L(1), 2000)) * TrackedExact<L>(L(2));
+				fails += expect_true(p2.is_exact(), "2^2000 * 2 in long double is exact", reportTestCases);
+			}
+			// an infinite operand propagates without inventing an error
+			TrackedExact<double> i = TrackedExact<double>(std::numeric_limits<double>::infinity()) + TrackedExact<double>(1.0);
+			fails += expect_true(i.is_exact(), "inf + 1 propagates", reportTestCases);
+		}
+		{
+			// long double products: the split width follows the significand
+			using L = long double;
+			std::uint64_t state = 0x2203u;
+			int wrong = 0;
+			for (int i = 0; i < 2000; ++i) {
+				state = state * 6364136223846793005ull + 1442695040888963407ull;
+				const L a = L(1) + std::ldexp(L(state >> 11), -53);
+				state = state * 6364136223846793005ull + 1442695040888963407ull;
+				const L b = L(1) + std::ldexp(L(state >> 11), -53);
+				TrackedExact<L> p = TrackedExact<L>(a) * TrackedExact<L>(b);
+				// p + e = a * b exactly, and fma gives e; error() holds |e| in a double, so it is
+				// compared to double precision (the old 27-bit split was wrong outright)
+				const L e = static_cast<L>(p.error());
+				const L fe = std::abs(std::fma(a, b, -p.value()));
+				if (!(std::abs(fe - e) <= fe * L(1e-15))) ++wrong;   // a NaN error fails too
+			}
+			fails += expect_count(static_cast<std::uint64_t>(wrong), 0, "long double two_prod errors", reportTestCases);
+		}
+		if constexpr (std::numeric_limits<long double>::digits == 64 || std::numeric_limits<long double>::digits == 113) {
+			// an analytic product residual, independent of fma: (1 + eps)^2 = 1 + 2 eps + eps^2, so
+			// the product rounds to 1 + 2 eps with residual eps^2. The sampled operands above have
+			// 54 bits, whose products are exact in binary128.
+			using L = long double;
+			const L eps = std::numeric_limits<L>::epsilon();
+			TrackedExact<L> p = TrackedExact<L>(L(1) + eps) * TrackedExact<L>(L(1) + eps);
+			const double want = static_cast<double>(eps * eps);
+			fails += expect_true(p.value() == L(1) + L(2) * eps && p.error() == want, "(1 + eps)^2 in long double has residual eps^2", reportTestCases);
+			// relative error and ulps are formed before narrowing to double
+			if constexpr (std::numeric_limits<L>::max_exponent > 1024) {
+				TrackedExact<L> big(std::ldexp(L(1), 1024), std::ldexp(1.0, 1000), 1);
+				fails += expect_true(big.valid_bits() == 24.0, ("2^1024 +/- 2^1000 has 24 valid bits, got " + std::to_string(big.valid_bits())).c_str(), reportTestCases);
+				TrackedExact<L> tiny(std::ldexp(L(1), -1050), std::ldexp(1.0, -1074), 1);
+				const double ulpsWant = std::ldexp(1.0, -1074 + 1050 + std::numeric_limits<L>::digits - 1);
+				fails += expect_true(tiny.ulps_error() == ulpsWant, ("2^-1050 +/- 2^-1074 ulps, got " + std::to_string(tiny.ulps_error())).c_str(), reportTestCases);
+			}
+		}
+		{
+			// sqrt(0): exact, not NaN
+			TrackedExact<double> z = sqrt(TrackedExact<double>(0.0));
+			fails += expect_true(z.is_exact() && z.error() == 0.0, "sqrt(0) is exact", reportTestCases);
+		}
+		{
+			// a cancellation to zero with an error has an infinite relative error
+			TrackedExact<double> a = TrackedExact<double>(0.1) + TrackedExact<double>(0.2);
+			TrackedExact<double> c = a - TrackedExact<double>(0.30000000000000004);
+			fails += expect_true(c.value() == 0.0 && std::isinf(c.relative_error()), "(0.1 + 0.2) - 0.30000000000000004 has relative error inf", reportTestCases);
+			fails += expect_exact(c.valid_bits(), 0.0, "and no valid bits", reportTestCases);
+			fails += expect_exact(TrackedExact<double>(0.0).relative_error(), 0.0, "an exact zero has relative error 0", reportTestCases);
+		}
+		{
+			// ulps at -1.0 are the gap above 1.0, 2^-52, not the 2^-53 gap toward zero
+			TrackedExact<double> m(-1.0, std::ldexp(1.0, -52), 1);
+			fails += expect_exact(m.ulps_error(), 1.0, "an error of 2^-52 at -1.0 is 1 ulp", reportTestCases);
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -570,6 +747,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyResetOnAssignment(reportTestCases), test_tag, "reset on assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyAbsorptionThreshold(reportTestCases), test_tag, "absorption threshold");
 	nrOfFailedTestCases += ReportTestResult(VerifyDivision(reportTestCases), test_tag, "division");
+	nrOfFailedTestCases += ReportTestResult(VerifyEdges2203(reportTestCases), test_tag, "division, overflow, long double, sqrt(0), zero, ulps");
 	nrOfFailedTestCases += ReportTestResult(VerifySoundnessAgainstDoubleDouble(reportTestCases), test_tag,
 		"soundness against double-double");
 #endif

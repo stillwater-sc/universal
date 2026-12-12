@@ -117,11 +117,33 @@ inline T two_sum_roundoff(T a, T b, T s) noexcept {
 	return T(lhs) + T(rhs);
 }
 
+/// A rounded result that overflowed from finite operands: the true result is finite, so the
+/// lower bound of +inf is max() and the upper bound of -inf is -max(). Returning the infinity
+/// itself made the interval [+inf, ...] or [..., -inf], which excludes the true value (#2203).
+/// An infinite or NaN operand propagates as before.
+template<typename T>
+inline T overflow_down(T r, bool finiteOperands) noexcept {
+	return (finiteOperands && r == std::numeric_limits<T>::infinity()) ? std::numeric_limits<T>::max() : r;
+}
+
+template<typename T>
+inline T overflow_up(T r, bool finiteOperands) noexcept {
+	return (finiteOperands && r == -std::numeric_limits<T>::infinity()) ? -std::numeric_limits<T>::max() : r;
+}
+
+/// Below this magnitude an fma residual can underflow: a result within `digits` binades of the
+/// smallest normal has a roundoff below it, which rounds (to zero, or to a subnormal of the
+/// wrong value), so a zero or small residual proves nothing and the bound is widened (#2203).
+template<typename T>
+inline T residual_floor() noexcept {
+	return std::ldexp(std::numeric_limits<T>::min(), std::numeric_limits<T>::digits);
+}
+
 /// a + b, rounded toward -infinity
 template<typename T>
 inline T add_down(T a, T b) noexcept {
 	T s = a + b;
-	if (!std::isfinite(s)) return s;
+	if (!std::isfinite(s)) return overflow_down(s, std::isfinite(a) && std::isfinite(b));
 	return (two_sum_roundoff(a, b, s) < T(0)) ? next_down(s) : s;
 }
 
@@ -129,7 +151,7 @@ inline T add_down(T a, T b) noexcept {
 template<typename T>
 inline T add_up(T a, T b) noexcept {
 	T s = a + b;
-	if (!std::isfinite(s)) return s;
+	if (!std::isfinite(s)) return overflow_up(s, std::isfinite(a) && std::isfinite(b));
 	return (two_sum_roundoff(a, b, s) > T(0)) ? next_up(s) : s;
 }
 
@@ -139,14 +161,16 @@ inline T sub_down(T a, T b) noexcept { return add_down(a, T(-b)); }
 template<typename T>
 inline T sub_up(T a, T b) noexcept { return add_up(a, T(-b)); }
 
-/// The exact roundoff of a * b is fma(a, b, -p), which holds whenever the product
-/// neither overflows nor falls into the subnormal range; below the smallest normal
-/// the roundoff itself is no longer representable, so the sign cannot be trusted
-/// and the bound is widened unconditionally. An exactly zero operand is exact.
+/// The exact roundoff of a * b is fma(a, b, -p) when that roundoff is representable: the
+/// product must not overflow, and must lie at least `digits` binades above the smallest
+/// normal, since the roundoff sits about that far below p. Nearer the underflow threshold --
+/// not only for a subnormal p -- the roundoff underflows and a zero residual proves nothing:
+/// (1 + 2^-52) * DBL_MIN (1 + 2^-52) was reported exact (#2203). There the bound is widened
+/// unconditionally. An exactly zero operand is exact.
 template<typename T>
 inline bool product_roundoff(T a, T b, T p, T& roundoff) noexcept {
 	if (a == T(0) || b == T(0)) { roundoff = T(0); return true; }
-	if (std::abs(p) < std::numeric_limits<T>::min()) return false;
+	if (std::abs(p) < residual_floor<T>()) return false;
 	// Without a correctly rounded fma the roundoff is not exact, so it cannot be trusted
 	// and the bound is widened -- the same conservative answer this function already gives
 	// for a subnormal product. Containment is the guarantee; tightness is not (#1578).
@@ -162,7 +186,7 @@ inline bool product_roundoff(T a, T b, T p, T& roundoff) noexcept {
 template<typename T>
 inline T mul_down(T a, T b) noexcept {
 	T p = a * b;
-	if (!std::isfinite(p)) return p;
+	if (!std::isfinite(p)) return overflow_down(p, std::isfinite(a) && std::isfinite(b));
 	T e;
 	if (!product_roundoff(a, b, p, e)) return next_down(p);
 	return (e < T(0)) ? next_down(p) : p;
@@ -171,7 +195,7 @@ inline T mul_down(T a, T b) noexcept {
 template<typename T>
 inline T mul_up(T a, T b) noexcept {
 	T p = a * b;
-	if (!std::isfinite(p)) return p;
+	if (!std::isfinite(p)) return overflow_up(p, std::isfinite(a) && std::isfinite(b));
 	T e;
 	if (!product_roundoff(a, b, p, e)) return next_up(p);
 	return (e > T(0)) ? next_up(p) : p;
@@ -182,11 +206,13 @@ enum class quotient_position { exact, above, below, unknown };
 
 /// For a quotient q of a / b, fma(-q, b, a) is the exact residual a - q*b, and the
 /// true quotient lies above q exactly when that residual has the same sign as b.
-/// The residual is not to be trusted for a subnormal quotient, as for the product.
+/// The residual is about |a| * epsilon, so it is not to be trusted when a, or the quotient,
+/// lies within `digits` binades of the smallest normal: (1.5 DBL_MIN) / (1 + 2^-52) was
+/// reported exact (#2203).
 template<typename T>
 inline quotient_position locate_quotient(T a, T b, T q) noexcept {
 	if (a == T(0)) return quotient_position::exact;
-	if (std::abs(q) < std::numeric_limits<T>::min()) return quotient_position::unknown;
+	if (std::abs(q) < residual_floor<T>() || std::abs(a) < residual_floor<T>()) return quotient_position::unknown;
 	// an inexact residual can carry the wrong sign, and the sign is the whole answer (#1578)
 	if constexpr (!fma_is_trusted<T>()) return quotient_position::unknown;
 	T r = std::fma(-q, b, a);
@@ -198,7 +224,7 @@ inline quotient_position locate_quotient(T a, T b, T q) noexcept {
 template<typename T>
 inline T div_down(T a, T b) noexcept {
 	T q = a / b;
-	if (!std::isfinite(q)) return q;
+	if (!std::isfinite(q)) return overflow_down(q, std::isfinite(a) && std::isfinite(b) && b != T(0));
 	const quotient_position where = locate_quotient(a, b, q);
 	return (where == quotient_position::below || where == quotient_position::unknown)
 		? next_down(q) : q;
@@ -207,18 +233,20 @@ inline T div_down(T a, T b) noexcept {
 template<typename T>
 inline T div_up(T a, T b) noexcept {
 	T q = a / b;
-	if (!std::isfinite(q)) return q;
+	if (!std::isfinite(q)) return overflow_up(q, std::isfinite(a) && std::isfinite(b) && b != T(0));
 	const quotient_position where = locate_quotient(a, b, q);
 	return (where == quotient_position::above || where == quotient_position::unknown)
 		? next_up(q) : q;
 }
 
 /// sqrt(x) is exact when x - r*r is zero; otherwise the true root lies above r
-/// when r*r undershoots x.
+/// when r*r undershoots x. The residual is about x * epsilon, so below residual_floor the
+/// bound is widened: sqrt(2 * denorm_min) came back as a point interval (#2203).
 template<typename T>
 inline T sqrt_down(T x) noexcept {
 	T r = std::sqrt(x);
 	if (!std::isfinite(r) || r == T(0)) return r;
+	if (x < residual_floor<T>()) return next_down(r);
 	// cannot prove which side r is on, so widen (#1578)
 	if constexpr (!fma_is_trusted<T>()) return next_down(r);
 	T e = std::fma(-r, r, x);
@@ -230,6 +258,7 @@ template<typename T>
 inline T sqrt_up(T x) noexcept {
 	T r = std::sqrt(x);
 	if (!std::isfinite(r) || r == T(0)) return r;
+	if (x < residual_floor<T>()) return next_up(r);
 	// cannot prove which side r is on, so widen (#1578)
 	if constexpr (!fma_is_trusted<T>()) return next_up(r);
 	T e = std::fma(-r, r, x);
@@ -548,21 +577,23 @@ public:
 	friend TrackedBounded pow(const TrackedBounded& base, int exp) {
 		if (exp == 0) return TrackedBounded(T(1));
 		if (exp == 1) return base;
+		// 1 * base widened a tiny base to [0, 2 denorm_min], and 1 / that lost the sign
+		if (exp == -1) return TrackedBounded(T(1)) / base;
 
-		if (exp < 0) {
-			return TrackedBounded(T(1)) / pow(base, -exp);
-		}
+		// the magnitude in unsigned: -INT_MIN wrapped back to INT_MIN, and the negative branch
+		// recursed until the stack overflowed (#2203)
+		const unsigned magnitude = (exp < 0) ? (0u - static_cast<unsigned>(exp)) : static_cast<unsigned>(exp);
 
 		// Use binary exponentiation
 		TrackedBounded result(T(1));
 		TrackedBounded b = base;
-		int e = exp;
+		unsigned e = magnitude;
 		while (e > 0) {
-			if (e & 1) result = result * b;
-			b = b * b;
+			if (e & 1u) result = result * b;
 			e >>= 1;
+			if (e > 0) b = b * b;
 		}
-		return result;
+		return (exp < 0) ? TrackedBounded(T(1)) / result : result;
 	}
 
 	// ------------------------------------------------------------------------
