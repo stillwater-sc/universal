@@ -348,6 +348,16 @@ namespace detail {
 		return z;
 	}
 
+	// a op= b in the left type's own compound operator: an accumulator may define += without +
+	// (CodeRabbit on #2209)
+	template<char op, typename X>
+	constexpr void apply_compound(X& a, const X& b) {
+		if constexpr (op == '+') a += b;
+		else if constexpr (op == '-') a -= b;
+		else if constexpr (op == '*') a *= b;
+		else a /= b;
+	}
+
 	template<char op, typename X>
 	constexpr X apply_op(const X& a, const X& b) {
 		if constexpr (op == '+') return a + b;
@@ -411,17 +421,17 @@ namespace detail {
 			}
 			if (takes_triple<T1>(lhs, rhs)) { lhs = op_in_triple<op, T1>(lhs, rhs); return; }
 			if constexpr (op == '/') { if (lhs.iszero() && is_regular(rhs)) { lhs = zero_quotient<T1>(lhs, rhs); return; } }
-			lhs = apply_op<op>(lhs, to_promoted<T1>(rhs));
+			apply_compound<op>(lhs, to_promoted<T1>(rhs));
 		}
 		else if constexpr (computes_in_double_v<T1, T2>) {
-			lhs = apply_op<op>(lhs, T1(static_cast<double>(rhs)));
+			apply_compound<op>(lhs, T1(static_cast<double>(rhs)));
 		}
 		else {
 			if constexpr (narrow_values_v<T1, T2, T1>) {
 				double r{};
 				if (op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
 			}
-			lhs = apply_op<op>(lhs, to_promoted<T1>(rhs));
+			apply_compound<op>(lhs, to_promoted<T1>(rhs));
 		}
 	}
 
@@ -439,10 +449,9 @@ namespace detail {
 			std::partial_ordering order = std::partial_ordering::unordered;
 			if constexpr (is_lns_type<T1>::value) { if (lns_compare(lhs, rhs, order)) return order; }
 			else { if (lns_compare(rhs, lhs, order)) return 0 <=> order; }
-			using R = promote_t<T1, T2>;
-			if constexpr (exact_in_double_v<T1, T2>) return static_cast<double>(lhs) <=> static_cast<double>(rhs);
-			else if constexpr (std::is_same_v<R, T1>) return compare_promoted(lhs, rhs);
-			else return 0 <=> compare_promoted(rhs, lhs);
+			// undecided within lns_compare_bits of the squares: unordered, never a false equality. A double
+			// or promoted image of the lns is rounded, and the other operand can hold it (CodeRabbit on #2209)
+			return std::partial_ordering::unordered;
 		}
 		else if constexpr (exact_in_double_v<T1, T2>) {
 			return static_cast<double>(lhs) <=> static_cast<double>(rhs);

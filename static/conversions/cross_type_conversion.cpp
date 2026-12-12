@@ -1276,6 +1276,76 @@ int VerifyExactIntermediate(bool reportTestCases) {
 	return fails;
 }
 
+// an accumulator with the compound operators and no binary ones: a mixed += keeps its own += (CodeRabbit
+// on #2209: the fallback computed lhs + rhs, which does not compile for it)
+struct compound_only_accumulator {
+	double v;
+	constexpr compound_only_accumulator() : v(0.0) {}
+	explicit constexpr compound_only_accumulator(double d) : v(d) {}
+	explicit constexpr operator double() const { return v; }
+	constexpr bool iszero() const { return v == 0.0; }
+	constexpr bool sign() const { return v < 0.0; }
+	constexpr compound_only_accumulator& operator+=(const compound_only_accumulator& r) { v += r.v; return *this; }
+	constexpr compound_only_accumulator& operator-=(const compound_only_accumulator& r) { v -= r.v; return *this; }
+	constexpr compound_only_accumulator& operator*=(const compound_only_accumulator& r) { v *= r.v; return *this; }
+	constexpr compound_only_accumulator& operator/=(const compound_only_accumulator& r) { v /= r.v; return *this; }
+};
+
+// the lns comparison past int exponents and past 16 fraction bits, and the compound fallback
+int VerifyExactIntermediateLns(bool reportTestCases) {
+	int fails = 0;
+	auto fail = [&](const std::string& what) { ++fails; if (reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+
+	{
+		// an exponent field of 32 bits or more: scale() is an int and wrapped, so 2^(2^32) compared
+		// equal to 1 and 2^(2^31) below it (CodeRabbit on #2209)
+		using LW = lns<40, 0, uint64_t>;
+		using C = cfloat<32, 8, uint32_t, true, false, false>;
+		LW big32, big31, tiny32;
+		big32.setbits(1ull << 32);                                   // 2^(2^32)
+		big31.setbits(1ull << 31);                                   // 2^(2^31)
+		tiny32.setbits(((1ull << 39) - 1) & ~((1ull << 32) - 1));    // 2^(-2^32)
+		const C one(1.0), tiny(std::ldexp(1.0, -100));
+		if (!(big32 > one) || big32 == one) fail("lns<40,0>(2^(2^32)) is not above cfloat<32,8>(1)");
+		if (!(big31 > one)) fail("lns<40,0>(2^(2^31)) is not above cfloat<32,8>(1)");
+		if (!(tiny32 < tiny) || !(tiny32 > C(0.0))) fail("lns<40,0>(2^(-2^32)) is not between 0 and 2^-100");
+	}
+	{
+		// 20 fraction bits: the exact squares declined, and the fallback converted the cfloat to the lns,
+		// which rounded the double image of sqrt 2 back to sqrt 2 (CodeRabbit on #2209)
+		using L20 = lns<40, 20, uint64_t>;
+		using C64 = cfloat<64, 11, uint64_t, true, false, false>;
+		L20 r2;
+		r2.setbits(1ull << 19);   // 2^(1/2)
+		const double d = static_cast<double>(r2);
+		const C64 img{ d };
+		if (r2 == img || !(r2 != img)) fail("lns<40,20>(sqrt 2) equals its rounded double image in cfloat<64,11>");
+		const double p = d * d;
+		const bool above2 = ((p - 2.0) + std::fma(d, d, -p)) > 0.0;
+		if (!(r2 < img) == above2 || (r2 > img) == above2) fail("lns<40,20>(sqrt 2) against its rounded double image is misordered");
+		// and the neighbours of 2^(1/2^20) in a cfloat<64,11>
+		L20 e1;
+		e1.setbits(1ull);
+		const double t = std::exp2(std::ldexp(1.0, -20));
+		const C64 below{ std::nextafter(t, 0.0) }, above{ std::nextafter(t, 4.0) };
+		if (!(e1 > below) || !(e1 < above)) fail("lns<40,20>(2^(2^-20)) against the doubles around it");
+	}
+	{
+		// lns against a zero, in a constant expression (CodeRabbit on #2209)
+		using L8 = lns<8, 0, uint8_t>;
+		using C16 = cfloat<16, 5, uint16_t, true, false, false>;
+		constexpr bool zeroEqual = [] { L8 a{}; a.setzero(); C16 b{}; b.setzero(); return a == b; }();
+		static_assert(zeroEqual, "lns<8,0>(0) == cfloat<16,5>(0) in a constant expression");
+	}
+	{
+		compound_only_accumulator acc(1.0);
+		acc += cfloat<16, 5, uint16_t, true, false, false>(0.5);
+		acc *= cfloat<16, 5, uint16_t, true, false, false>(2.0);
+		if (static_cast<double>(acc) != 3.0) fail("compound_only_accumulator(1) += 0.5, *= 2 is not 3");
+	}
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -1573,6 +1643,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediate(reportTestCases), "integer/fixpnt/cfloat/lns", "blocktriple intermediate, exact compares");
+	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediateLns(reportTestCases), "lns/cfloat", "lns exponent domain, compound fallback");
 
 	////////////////////////////////////////////////////////////////////
 	// Section 8: Exhaustive cfloat-to-cfloat conversions (narrowing)

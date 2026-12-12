@@ -27,11 +27,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <compare>
 #include <limits>
 #include <type_traits>
 #include <utility>
-#include <vector>
 #include <universal/internal/blocktriple/blocktriple.hpp>
 #include <universal/number/integer/integer_fwd.hpp>
 #include <universal/number/fixpnt/fixpnt_fwd.hpp>
@@ -302,70 +302,137 @@ namespace detail {
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// lns against a source, in the exponent domain
 	//
-	// An lns holds +-2^E with E = m / 2^rbits, a two's complement fixed-point exponent: scale() is
-	// floor(E), and the low rbits bits are its fraction. A source y = +-f * 2^s with f in [1, 2).
-	// |x| against |y|: floor(E) against s first; in the same binade, E - floor(E) against log2(f).
-	// That is decided exactly by squaring: log2(f) has binary digits d1 d2 ..., where squaring f
-	// and halving it when it reaches 2 yields the next digit, and the first digit that differs from
-	// the lns fraction's orders them. f is a ratio of integers, so the squares are exact integers.
-	// They double in width each step: up to rbits steps of a significand of p bits need p * 2^rbits
-	// bits, so a configuration past lns_exact_compare_bits declines and keeps the promoted compare.
+	// An lns holds +-2^E with E = m / 2^rbits, a two's complement fixed-point exponent in the low nbits - 1
+	// bits: floor(E) is its integer field, and the low rbits bits are its fraction. A source
+	// y = +-f * 2^s with f in [1, 2). |x| against |y|: floor(E) against s first; in the same binade,
+	// E - floor(E) against log2(f). log2(f) has binary digits d1 d2 ..., where squaring f and halving it
+	// when it reaches 2 yields the next digit; the first digit that differs from the lns fraction's
+	// orders them. f is not a power of two there, so log2(f) is irrational and never equals the fraction.
+	//
+	// f is a ratio of integers, so the squares are exact integers, but they double in width each step.
+	// Past lns_compare_bits they are carried as a lower and an upper bound, truncated to that width;
+	// a digit is taken when both bounds give it. Storage is fixed, so the comparison neither allocates
+	// nor leaves constant evaluation (CodeRabbit on #2209). The bounds widen by about a bit per step,
+	// so an undecided digit needs an lns with about lns_compare_bits fraction bits, or a square within
+	// 2^-lns_compare_bits of 2: lns_compare then reports it undecided.
 
-	inline constexpr std::size_t lns_exact_compare_bits = std::size_t(1) << 16;
+	inline constexpr unsigned lns_compare_bits = 2048;
 
 	template<typename T> struct is_lns_type : std::false_type {};
 	template<unsigned nbits, unsigned rbits, typename bt, auto... x>
 	struct is_lns_type<lns<nbits, rbits, bt, x...>> : std::true_type {};
 
-	// a little unsigned big integer, 32-bit limbs, least significant first: enough for the squares
-	struct square_digits {
-		std::vector<std::uint32_t> limb;
-		std::size_t bitlength() const {
-			for (std::size_t i = limb.size(); i-- > 0;) {
+	// an unsigned integer of at most 2 * lns_compare_bits + 64 bits, 32-bit limbs, least significant first
+	struct bounded_digits {
+		static constexpr unsigned capacity = 2u * (lns_compare_bits / 32u) + 2u;
+		std::array<std::uint32_t, capacity> limb{};
+		unsigned n{ 0 };   // limbs in use
+
+		constexpr unsigned bitlength() const noexcept {
+			for (unsigned i = n; i-- > 0;) {
 				if (limb[i] != 0) {
-					std::size_t b = 32;
+					unsigned b = 32;
 					while (!((limb[i] >> (b - 1)) & 1u)) --b;
-					return i * 32 + b;
+					return i * 32u + b;
 				}
 			}
 			return 0;
 		}
-		void square() {
-			std::vector<std::uint32_t> out(limb.size() * 2 + 1, 0u);
-			for (std::size_t i = 0; i < limb.size(); ++i) {
+		constexpr bool test(unsigned k) const noexcept {
+			return (k / 32u < n) && ((limb[k / 32u] >> (k % 32u)) & 1u);
+		}
+		constexpr void trim() noexcept { while (n > 0 && limb[n - 1] == 0) --n; }
+		// the square, for n <= capacity / 2 limbs
+		constexpr void square() noexcept {
+			std::array<std::uint32_t, capacity> out{};
+			for (unsigned i = 0; i < n; ++i) {
 				std::uint64_t carry = 0;
-				for (std::size_t j = 0; j < limb.size(); ++j) {
+				for (unsigned j = 0; j < n; ++j) {
 					const std::uint64_t t = static_cast<std::uint64_t>(limb[i]) * limb[j] + out[i + j] + carry;
 					out[i + j] = static_cast<std::uint32_t>(t);
 					carry = t >> 32;
 				}
-				std::size_t k = i + limb.size();
-				while (carry != 0) {
+				for (unsigned k = i + n; carry != 0 && k < capacity; ++k) {
 					const std::uint64_t t = static_cast<std::uint64_t>(out[k]) + carry;
 					out[k] = static_cast<std::uint32_t>(t);
 					carry = t >> 32;
-					++k;
 				}
 			}
-			while (out.size() > 1 && out.back() == 0) out.pop_back();
-			limb = std::move(out);
+			limb = out;
+			n = (2u * n < capacity) ? 2u * n : capacity;
+			trim();
 		}
-		bool isone() const {
-			if (limb.empty() || limb[0] != 1u) return false;
-			for (std::size_t i = 1; i < limb.size(); ++i) if (limb[i] != 0) return false;
-			return true;
+		// shift right by s bits; true when a nonzero bit dropped
+		constexpr bool shift_right(unsigned s) noexcept {
+			bool sticky = false;
+			for (unsigned k = 0; k < s; ++k) if (test(k)) { sticky = true; break; }
+			const unsigned w = s / 32u, b = s % 32u;
+			for (unsigned i = 0; i < n; ++i) {
+				std::uint32_t v = 0;
+				if (i + w < n) v = limb[i + w] >> b;
+				if (b != 0 && i + w + 1 < n) v |= limb[i + w + 1] << (32u - b);
+				limb[i] = v;
+			}
+			trim();
+			return sticky;
+		}
+		constexpr void increment() noexcept {
+			for (unsigned i = 0; i < capacity; ++i) {
+				if (++limb[i] != 0) { if (i >= n) n = i + 1; return; }
+			}
 		}
 	};
 
-	// |x| (an lns) against |y| (a source), both regular; false when the exact decision is too wide
+	// one bound of f = N / 2^q: square it, halve it at 2, truncate it to lns_compare_bits; the digit
+	struct log2_digit_bound {
+		bounded_digits N{};
+		long long q{ 0 };
+		bool upper{ false };
+
+		constexpr void narrow() noexcept {
+			const unsigned len = N.bitlength();
+			if (len > lns_compare_bits) {
+				const unsigned s = len - lns_compare_bits;
+				const bool dropped = N.shift_right(s);
+				if (upper && dropped) N.increment();
+				q -= s;
+			}
+		}
+		constexpr bool next_digit() noexcept {
+			N.square();
+			q *= 2;
+			const bool digit = static_cast<long long>(N.bitlength()) >= q + 2;   // N / 2^q >= 2
+			if (digit) ++q;
+			narrow();
+			return digit;
+		}
+	};
+
+	// |x| (an lns) against |y| (a source), both regular; false when undecided
 	template<typename L, typename Y>
-	bool lns_magnitude_compare(const L& x, const Y& y, int& order) {
+	constexpr bool lns_magnitude_compare(const L& x, const Y& y, int& order) noexcept {
 		constexpr unsigned R = L::rbits;
+		constexpr unsigned top = L::nbits - 2;   // the exponent's sign bit
 		constexpr unsigned Fy = triple_source<Y>::fbits;
 		blocktriple<Fy, BlockTripleOperator::REP, typename triple_source<Y>::block_type> ry;
 		y.normalize(ry);
-		const long long ei = static_cast<long long>(x.scale());   // floor(E)
 		const long long sy = ry.scale();
+		// floor(E) from the encoding: scale() is an int, and an integer field of 32 bits or more
+		// wrapped there (CodeRabbit on #2209). Bits past the low 32 of the field that are not all the
+		// sign put floor(E) beyond any int scale.
+		const bool eneg = x.at(top);
+		long long ei = 0;
+		if constexpr (top < R) {
+			ei = eneg ? -1 : 0;
+		}
+		else {
+			constexpr unsigned hi = (top < R + 31u) ? top : R + 31u;
+			for (unsigned i = hi; i <= top; ++i) {
+				if (x.at(i) != eneg) { order = eneg ? -1 : 1; return true; }
+			}
+			for (unsigned i = R; i < hi; ++i) if (x.at(i)) ei += (1ll << (i - R));
+			if (eneg) ei -= (1ll << (hi - R));
+		}
 		if (ei != sy) { order = (ei > sy) ? 1 : -1; return true; }
 		// the lns fraction's digits, most significant first: bit R - 1 of the encoding down to bit 0
 		bool fracZero = true;
@@ -377,32 +444,53 @@ namespace detail {
 		if (fracZero) { order = fIsOne ? 0 : -1; return true; }   // |x| = 2^s
 		if (fIsOne) { order = 1; return true; }                    // |y| = 2^s < |x|
 		const unsigned p = Fy - low;                                 // fraction bits of f
-		if constexpr (R >= 16) return false;
-		else if ((static_cast<std::size_t>(p + 1) << R) > lns_exact_compare_bits) return false;
-		// f = F / 2^q, F an integer of p + 1 bits
-		square_digits fv;
-		fv.limb.assign((p + 1) / 32 + 1, 0u);
+		// f = F / 2^p, F an integer of p + 1 bits; lower and upper bounds, equal while they fit
+		log2_digit_bound lo{}, up{};
+		up.upper = true;
 		for (unsigned k = 0; k <= p; ++k) {
-			if (ry.test(low + k)) fv.limb[k / 32] |= (std::uint32_t(1) << (k % 32));
+			if (ry.test(low + k)) {
+				const unsigned w = k / 32u;
+				if (w < bounded_digits::capacity) lo.N.limb[w] |= (std::uint32_t(1) << (k % 32u));
+			}
 		}
-		std::size_t q = p;   // f = fv / 2^q
+		lo.N.n = (p + 1 + 31) / 32;
+		if (lo.N.n > bounded_digits::capacity) lo.N.n = bounded_digits::capacity;
+		lo.q = p;
+		if (p + 1 > lns_compare_bits) {
+			// a source wider than the bounds: take the top lns_compare_bits bits of F
+			lo.N = bounded_digits{};
+			const unsigned s = p + 1 - lns_compare_bits;
+			bool dropped = false;
+			for (unsigned k = 0; k < s; ++k) if (ry.test(low + k)) dropped = true;
+			for (unsigned k = 0; k < lns_compare_bits; ++k) {
+				if (ry.test(low + s + k)) lo.N.limb[k / 32u] |= (std::uint32_t(1) << (k % 32u));
+			}
+			lo.N.n = lns_compare_bits / 32u;
+			lo.N.trim();
+			lo.q = static_cast<long long>(p) - s;
+			up.N = lo.N;
+			up.q = lo.q;
+			if (dropped) up.N.increment();
+		}
+		else {
+			up.N = lo.N;
+			up.q = lo.q;
+		}
 		for (unsigned d = 0; d < R; ++d) {
-			fv.square();
-			q *= 2;
-			// the next digit of log2(f): f^2 >= 2, then halve it (2^q grows by one)
-			const bool digit = fv.bitlength() > q + 1;   // fv >= 2^(q+1): f^2 >= 2, never equal to 2
-			if (digit) ++q;
+			const bool dl = lo.next_digit();
+			const bool du = up.next_digit();
+			if (dl != du) return false;   // the bounds straddle 2
 			const bool xd = x.at(R - 1 - d);
-			if (digit != xd) { order = digit ? -1 : 1; return true; }
+			if (dl != xd) { order = dl ? -1 : 1; return true; }
 		}
-		// every lns fraction digit matched: log2(f) >= E - floor(E), with equality only at f = 1
+		// every lns fraction digit matched: log2(f) > E - floor(E), as log2(f) is irrational
 		order = -1;
 		return true;
 	}
 
-	// x (an lns) against y (a source), exactly; false to decline
+	// x (an lns) against y (a source), exactly; false when undecided
 	template<typename L, typename Y>
-	bool lns_compare(const L& x, const Y& y, std::partial_ordering& result) {
+	constexpr bool lns_compare(const L& x, const Y& y, std::partial_ordering& result) noexcept {
 		if (x.isnan()) { result = std::partial_ordering::unordered; return true; }
 		if constexpr (requires { y.isnar(); }) { if (y.isnar()) { result = std::partial_ordering::unordered; return true; } }
 		if constexpr (requires { y.isnan(); }) { if (y.isnan()) { result = std::partial_ordering::unordered; return true; } }
