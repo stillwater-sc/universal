@@ -67,8 +67,10 @@ namespace detail {
             rel_err = (diff == RefType(0)) ? 0.0 : std::numeric_limits<double>::infinity();
         }
         else {
-            has_rel = mag > std::numeric_limits<double>::min();
-            rel_err = has_rel ? static_cast<double>(diff / (ref < RefType(0) ? -ref : ref)) : 0.0;
+            // in RefType: a long double reference of 1e-400 is 0 in double, and a double
+            // magnitude test skipped it, so FP64's result of 0 measured no error
+            has_rel = true;
+            rel_err = static_cast<double>(diff / (ref < RefType(0) ? -ref : ref));
         }
         const double eps = static_cast<double>(std::numeric_limits<Real>::epsilon());
         if (!(eps > 0.0)) { ulp_err = 0.0; return; }

@@ -180,6 +180,20 @@ namespace sw { namespace universal {
 				}
 			}
 		}
+		if constexpr (std::numeric_limits<long double>::max_exponent > 1024) {
+			// a long double reference below double's range: 1e-200 * 1e-200 = 1e-400 is nonzero,
+			// and FP64's 0 has relative error 1. The double magnitude test skipped it.
+			Autotuner tiny;
+			tiny.enableTiming(false);
+			tiny.setAccuracyRequirement(1e-6);
+			std::vector<std::pair<double, double>> pairs{ { 1e-200, 1e-200 } };
+			auto r = tiny.tuneBinaryFunction<long double>("tiny", [](auto a, auto b) { return a * b; }, pairs);
+			for (const auto& pt : r.all_points) {
+				if (pt.precision_name == "FP64") {
+					nrOfFailedTests += check(!pt.meets_accuracy && pt.relative_error == 1.0, "FP64's 0 against a 1e-400 reference has relative error 1, got " + std::to_string(pt.relative_error), reportTestCases);
+				}
+			}
+		}
 		return nrOfFailedTests;
 	}
 
