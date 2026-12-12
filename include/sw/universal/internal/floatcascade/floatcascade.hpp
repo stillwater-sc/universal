@@ -170,16 +170,20 @@ public:
             size_t np = 0;
             if (exact_partials(e.data(), N, p, np)) return round_partials(p, np);
             // a partial sum passed the largest double although the components are finite. Redo it a
-            // factor 16 smaller: x = 16 * xh + xl, with xh exact after scaling and xl the low four bits
-            // a subnormal x loses, so the sum is 16 * H + L, both parts exact
+            // factor F = 2^s >= 2N smaller, so no scaled partial sum reaches 2^1023: x = F * xh + xl,
+            // with xh exact after scaling and xl the low s bits a subnormal x loses, so the sum is
+            // F * H + L, both parts exact. A fixed factor 16 still overflowed past 16 components
+            constexpr int s = (std::bit_width(2 * N - 1) < 4) ? 4 : static_cast<int>(std::bit_width(2 * N - 1));
+            constexpr double F = static_cast<double>(std::uint64_t(1) << s);
+            constexpr double unscaledLimit = static_cast<double>(std::uint64_t(1) << s) * 0x1p-1022;   // F * 2^-1022: normal after scaling
             double scaled[N]{}, low[N]{};
             for (size_t k = 0; k < N; ++k) {
                 const double x = e[k];
-                if (x >= 0x1p-1018 || x <= -0x1p-1018) { scaled[k] = x * 0x1p-4; continue; }
+                if (x >= unscaledLimit || x <= -unscaledLimit) { scaled[k] = x / F; continue; }
                 // x in units of 2^-1074, an integer below 2^56; two exact steps, as 2^1074 is not a double
                 const std::int64_t m = static_cast<std::int64_t>(x * 0x1p537 * 0x1p537);
-                const std::int64_t r = m % 16;
-                scaled[k] = static_cast<double>((m - r) / 16) * std::numeric_limits<double>::denorm_min();   // xh / 16, exact
+                const std::int64_t r = m % static_cast<std::int64_t>(F);
+                scaled[k] = static_cast<double>((m - r) / static_cast<std::int64_t>(F)) * std::numeric_limits<double>::denorm_min();   // xh / F, exact
                 low[k] = static_cast<double>(r) * std::numeric_limits<double>::denorm_min();               // xl, exact
             }
             double lp[N]{};
@@ -188,21 +192,21 @@ public:
             const double L = round_partials(lp, nlp);       // exact: a sum of a few units of 2^-1074
             double H[N]{};
             size_t nh = 0;
-            exact_partials(scaled, N, H, nh);               // at most N * 2^1019: cannot overflow
+            exact_partials(scaled, N, H, nh);               // below N * 2^1024 / F <= 2^1023: cannot overflow
             const double top = H[nh - 1];
             if (top == 0.0) return L;                       // the large parts cancel exactly
-            if (top < 0x1p1019 && top > -0x1p1019) {
-                // 16 * H fits: scale its partials back exactly and round them with L
+            if (top < 0x1p1023 / F && top > -0x1p1023 / F) {
+                // F * H fits: scale its partials back exactly and round them with L
                 double u[N + 1]{};
                 size_t nu = 0;
-                for (size_t k = 0; k < nh; ++k) u[nu++] = H[k] * 16.0;
+                for (size_t k = 0; k < nh; ++k) u[nu++] = H[k] * F;
                 u[nu++] = L;
                 double q[N + 1]{};
                 size_t nq = 0;
                 exact_partials(u, nu, q, nq);
                 return round_partials(q, nq);
             }
-            // the sum is in the top binades: r = RN(H) is the answer unless L / 16 carries H + L / 16
+            // the sum is in the top binades: r = RN(H) is the answer unless L / F carries H + L / F
             // across the midpoint next to r, which it can only do when H lies within a few units of
             // 2^-1074 of it. H's partials reach down to those units, so the sign of L alone does not
             // decide: the exact distance from H to each midpoint does
@@ -221,10 +225,10 @@ public:
                     exact_partials(d, nd, dp, ndp);                  // D = H - midpoint, exact
                     double sign = round_partials(dp, ndp);           // RN(D): D's sign, and its size
                     if (sign < 0x1p-1000 && sign > -0x1p-1000) {
-                        // D is small: 16 * D + L is exact, and its sign is that of H + L / 16 - midpoint
+                        // D is small: F * D + L is exact, and its sign is that of H + L / F - midpoint
                         double w[N + 3]{};
                         size_t nw = 0;
-                        for (size_t k = 0; k < ndp; ++k) w[nw++] = dp[k] * 16.0;
+                        for (size_t k = 0; k < ndp; ++k) w[nw++] = dp[k] * F;
                         w[nw++] = L;
                         double wp[N + 3]{};
                         size_t nwp = 0;
@@ -241,9 +245,10 @@ public:
                 }
             }
             // exact scaling; a result at or past 2^1024 rounds to infinity, returned without overflowing
-            if (r >= 0x1p1020) return inf;
-            if (r <= -0x1p1020) return -inf;
-            return r * 16.0;
+            const double overflowAt = 0x1p1023 / F * 2.0;   // 2^1024 / F, exact
+            if (r >= overflowAt) return inf;
+            if (r <= -overflowAt) return -inf;
+            return r * F;
         }
     }
 

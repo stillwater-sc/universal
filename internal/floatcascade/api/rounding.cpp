@@ -90,6 +90,24 @@ namespace sw::universal {
 		    check({ -maxd, -0x1p970, 16 * dmin, -dmin }, -maxd, "-(max + 2^970 - 15 dmin) is -max");
 		    check({ maxd, -0x1p970, 0x1p1023, -0x1p1023 - 0x1p971 }, maxd - 0x1p971, "{max, -2^970, ...}: the tie below max, to even");
 		    check({ 0x1p1023, 0x1p1023, -0x1p1022, 0.0 }, 0x1p1023 + 0x1p1022, "{2^1023, 2^1023, -2^1022} is 1.5 * 2^1023");
+		    check({ maxd, maxd, -maxd, 0.0 }, maxd, "{max, max, -max} is max");
+		    // wide cascades: the scale must grow with the number of components, or the scaled sum
+		    // overflows again; a fixed factor 16 covered at most 16 components
+		    {
+			    std::array<double, 64> w{};
+			    for (size_t k = 0; k < 32; ++k) { w[k] = 0x1p1023; w[32 + k] = -0x1p1023; }
+			    const double z = floatcascade<64>(w).to_double();
+			    w[63] = 0.0; w[62] = 3 * dmin;
+			    const double t = floatcascade<64>(w).to_double();   // 32 up, 30 down: 2^1024, then a tail
+			    w = {};
+			    for (size_t k = 0; k < 32; ++k) { w[k] = 0x1p1023; w[32 + k] = -0x1p1023; }
+			    w[0] = 0x1p1000;                                      // 31 up, 32 down, plus 2^1000
+			    const double u = floatcascade<64>(w).to_double();
+			    if (z != 0.0 || t != std::numeric_limits<double>::infinity() || u != -0x1p1023 + 0x1p1000) {
+				    ++nrTestFailures;
+				    if (reportTestCases) std::cerr << "FAIL: floatcascade<64> sums of +/-2^1023: " << z << ", " << t << ", " << u << '\n';
+			    }
+		    }
 		    // the large parts cancel but leave partials below them: a zero top partial must not read as
 		    // an exact cancellation of everything
 		    check({ -0x1p1023, -15 * dmin, 0x1p968, 0x1p1023 }, 0x1p968, "{-2^1023, -15 dmin, 2^968, 2^1023} is 2^968");
