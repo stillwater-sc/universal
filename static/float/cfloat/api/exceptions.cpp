@@ -66,6 +66,22 @@ namespace sw { namespace universal {
 		try { Cfloat r = x / snan; (void)r; }
 		catch (const cfloat_divide_by_nan&) { threw = true; }
 		if (!threw) fail("x / sNaN did not throw");
+		// fma: a signalling NaN in any position throws; a quiet NaN propagates (#2206)
+		for (int position = 0; position < 3; ++position) {
+			Cfloat a = (position == 0) ? snan : x, b = (position == 1) ? snan : x, c = (position == 2) ? snan : x;
+			threw = false;
+			try { Cfloat r = fma(a, b, c); (void)r; }
+			catch (const cfloat_operand_is_nan&) { threw = true; }
+			if (!threw) fail("fma with a sNaN operand did not throw");
+		}
+		try {
+			Cfloat q;
+			q.setnan(NAN_TYPE_QUIET);
+			if (!fma(q, x, x).isnan(NAN_TYPE_QUIET) || !fma(x, x, q).isnan(NAN_TYPE_QUIET)) fail("fma with a qNaN operand is not a quiet NaN");
+		}
+		catch (const cfloat_arithmetic_exception&) {
+			fail("fma with a qNaN operand threw");
+		}
 		threw = false;
 		try { Cfloat r = x / Cfloat(0); (void)r; }
 		catch (const cfloat_divide_by_zero&) { threw = true; }

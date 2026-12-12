@@ -157,7 +157,9 @@ int VerifyPrintRoundTrip(bool reportTestCases, std::streamsize precision, int nr
 		if (!std::isfinite(d)) continue;
 		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific) }) {
 			std::string s = PrintWith(v, flags, precision);
-			if (std::strtod(s.c_str(), nullptr) != d) {
+			char* end = nullptr;
+			double parsed = std::strtod(s.c_str(), &end);
+			if (end == s.c_str() || *end != '\0' || parsed != d) {   // all of the string, and its value
 				++nrOfFailedTestCases;
 				if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " printed " << s << " for " << std::setprecision(17) << d << '\n';
 			}

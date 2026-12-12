@@ -4327,7 +4327,13 @@ fma(cfloat<nbits, es, bt, hasSubnormals, hasMaxExpValues, isSaturating> x,
 	constexpr unsigned F = Cfloat::fbits;
 	constexpr unsigned W = 2 * F + 1;   // 2 * F + 2 significant bits: the exact product, and z
 
-	// special values follow IEEE-754: NaN in, NaN out; inf * 0 and inf - inf are NaN
+	// special values follow IEEE-754: NaN in, NaN out; inf * 0 and inf - inf are NaN. A signalling
+	// NaN operand is an invalid operation, which throws when exceptions are on, as in operator+=
+#if CFLOAT_THROW_ARITHMETIC_EXCEPTION
+	if (x.isnan(NAN_TYPE_SIGNALLING) || y.isnan(NAN_TYPE_SIGNALLING) || z.isnan(NAN_TYPE_SIGNALLING)) {
+		throw cfloat_operand_is_nan{};
+	}
+#endif
 	if (x.isnan() || y.isnan() || z.isnan()) { Cfloat r; r.setnan(NAN_TYPE_QUIET); return r; }
 	const bool productSign = (x.sign() != y.sign());
 	if (x.isinf() || y.isinf()) {

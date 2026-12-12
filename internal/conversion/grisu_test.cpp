@@ -104,7 +104,9 @@ int VerifyGrisu3Shortest(bool reportTestCases, int nrOfRandoms, std::uint64_t se
 		std::string shortest(ref, r.ptr);
 		int shortestLength = 0;
 		for (char c : shortest.substr(0, shortest.find('e'))) if (c >= '0' && c <= '9') ++shortestLength;
-		if (std::strtod(s.c_str(), nullptr) != d || length != shortestLength) {
+		char* end = nullptr;
+		double parsed = std::strtod(s.c_str(), &end);
+		if (end == s.c_str() || *end != '\0' || parsed != d || length != shortestLength) {
 			++nrOfFailedTestCases;
 			if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << std::setprecision(17) << d << " -> " << s << " shortest " << shortest << '\n';
 		}

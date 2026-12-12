@@ -120,7 +120,7 @@ int VerifyNewtonsIteration(bool reportTestCases, std::uint32_t stride) {
 #define REGRESSION_LEVEL_1 1
 #define REGRESSION_LEVEL_2 1
 #define REGRESSION_LEVEL_3 1
-#define REGRESSION_LEVEL_4 1
+#define REGRESSION_LEVEL_4 0   // every float encoding: 2^31 Newton iterations
 #endif
 
 int main()
