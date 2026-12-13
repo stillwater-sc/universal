@@ -804,7 +804,7 @@ inline bool operator< (long lhs, const edecimal& rhs) {
 	return operator<(edecimal(lhs), rhs);
 }
 inline bool operator> (long lhs, const edecimal& rhs) {
-	return operator< (edecimal(lhs), rhs);
+	return operator< (rhs, edecimal(lhs));   // it was lhs < rhs: 3 > edecimal(5) was true (#2207)
 }
 inline bool operator<=(long lhs, const edecimal& rhs) {
 	return operator< (edecimal(lhs), rhs) || operator==(edecimal(lhs), rhs);

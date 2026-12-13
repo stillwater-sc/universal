@@ -24,7 +24,9 @@
 //   static Wide exact_limit(bool negative)          the largest integer magnitude in range: maxpos or -maxneg
 //   bool exact_store(const Wide& p, const Wide& q, bool negative)   store |p| / |q| with the sign, if it fits
 //   void setzero(), setnan(), maxpos(), maxneg()
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <universal/internal/blockbinary/blockbinary.hpp>
 #include <universal/number/rational/best_rational.hpp>
 #include <universal/number/rational/exceptions.hpp>
@@ -87,6 +89,70 @@ Wide magnitude(const Wide& v) {
 	if (m.sign()) m.twosComplement();
 	return m;
 }
+
+// the number of significant bits of v >= 0
+template<typename Bits>
+int bit_length(const Bits& v) {
+	for (int i = static_cast<int>(Bits::nbits) - 1; i >= 0; --i) if (v.test(static_cast<unsigned>(i))) return i + 1;
+	return 0;
+}
+
+// n / d correctly rounded to a native floating-point type: a single rounding, to nearest, ties to
+// even, at Real's precision -- fewer bits for a subnormal result. Real(n) / Real(d) rounds n and d
+// first when they are wider than Real's significand, and then the quotient: rational<64> of
+// 24249718805775055 / 495414775939 came out one ulp off, as did about one in ten random rb64 (#2207).
+// A zero denominator gives NaN for 0 / 0 and a signed infinity otherwise, as the division did.
+template<typename Real, typename Wide>
+Real to_native(const Wide& n, const Wide& d) {
+	constexpr int P = std::numeric_limits<Real>::digits;
+	const bool negative = (n.sign() != d.sign()) && !n.iszero();
+	if (d.iszero()) {
+		if (n.iszero()) return std::numeric_limits<Real>::quiet_NaN();
+		return negative ? -std::numeric_limits<Real>::infinity() : std::numeric_limits<Real>::infinity();
+	}
+	if (n.iszero()) return Real(0);
+	// a wide unsigned workspace: the dividend shifted up by at most P + 2 + bit_length(d) bits
+	using Work = blockbinary<2 * Wide::nbits + static_cast<unsigned>(P) + 8u, typename Wide::BlockType, BinaryNumberType::Signed>;
+	Work a, b;
+	a.clear();
+	b.clear();
+	const Wide na = magnitude(n), nb = magnitude(d);
+	for (unsigned i = 0; i < Wide::nbits; ++i) {
+		if (na.test(i)) a.setbit(i);
+		if (nb.test(i)) b.setbit(i);
+	}
+	const int la = bit_length(a), lb = bit_length(b);
+	std::uint64_t x = 0, y = 0;
+	if (la <= P && lb <= P && fits_uint64(a, x) && fits_uint64(b, y)) {
+		// both exact in Real: one IEEE division, rounded once
+		const Real q = Real(x) / Real(y);
+		return negative ? -q : q;
+	}
+	// a quotient of at least P + 2 bits, and a sticky bit for the remainder
+	int shift = P + 2 - (la - lb);
+	if (shift < 0) shift = 0;
+	a <<= shift;
+	Work q = a / b;
+	const bool remainder = !(a % b).iszero();
+	const int lq = bit_length(q);
+	// the value is q * 2^-shift, in [2^(lq-1-shift), 2^(lq-shift)); keep fewer bits below the normal range
+	const int exponent = lq - 1 - shift;
+	int p = P;
+	constexpr int emin = std::numeric_limits<Real>::min_exponent - 1;
+	if (exponent < emin) p -= (emin - exponent);
+	if (p < 0) p = 0;
+	const int drop = lq - p;   // >= 2 here, since lq >= P + 2 or the subnormal cut is below that
+	Real kept = 0;
+	for (int i = lq - 1; i >= drop; --i) kept = kept * Real(2) + (q.test(static_cast<unsigned>(i)) ? Real(1) : Real(0));
+	const bool guard = (drop >= 1) && (drop - 1 < lq) && q.test(static_cast<unsigned>(drop - 1));
+	bool sticky = remainder;
+	for (int i = 0; i < drop - 1 && i < lq && !sticky; ++i) if (q.test(static_cast<unsigned>(i))) sticky = true;
+	const bool odd = (p > 0) && q.test(static_cast<unsigned>(drop));
+	if (guard && (sticky || odd)) kept += Real(1);
+	const Real result = std::ldexp(kept, drop - shift);
+	return negative ? -result : result;
+}
+
 
 // a digit component (blockdigit, sign and magnitude) as a signed Wide
 template<typename Wide, typename Component>

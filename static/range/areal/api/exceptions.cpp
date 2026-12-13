@@ -11,7 +11,7 @@
 #include <universal/verification/test_suite.hpp>
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -32,25 +32,46 @@ try {
 
 	std::string test_suite  = "areal arithmetic exceptions ";
 	std::string test_tag    = "exceptions";
-//	bool reportTestCases    = false;
+	bool reportTestCases    = false;
 	int nrOfFailedTestCases = 0;
 
-	std::cout << test_suite << '\n';
+	ReportTestSuiteHeader(test_suite, reportTestCases);
 
 #if MANUAL_TESTING
 
-//	using Number = sw::universal::areal<16,2>;
-
-	// TODO: implement arithmetic operators for areal<>
-//	nrOfFailedTestCases += TestDivisionByZero<Number>(reportTestCases);
-
-//	nrOfFailedTestCases += TestNegativeSqrtArgument<Number>(reportTestCases);
+	using Number = sw::universal::areal<16, 5>;
+	nrOfFailedTestCases += TestDivisionByZero<Number>(reportTestCases);
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS; // ignore failures
 #else // !MANUAL_TESTING
 
 #if REGRESSION_LEVEL_1
+	{
+		// x / 0 and a signalling NaN throw under AREAL_THROW_ARITHMETIC_EXCEPTION; a quiet NaN gives
+		// NaN (#2207). areal has no sqrt, so there is no negative-argument case to check.
+		using Number = sw::universal::areal<16, 5>;
+		nrOfFailedTestCases += ReportTestResult(TestDivisionByZero<Number>(reportTestCases), "areal<16,5>", "1 / 0 throws");
+		nrOfFailedTestCases += ReportTestResult(TestDivisionByZero<sw::universal::areal<32, 8, std::uint32_t>>(reportTestCases), "areal<32,8>", "1 / 0 throws");
+		int nrOfFailures = 0;
+		auto throwsAs = [](auto f, auto tag) {
+			using Expected = decltype(tag);
+			try { f(); }
+			catch (const Expected&) { return true; }
+			catch (...) { return false; }
+			return false;
+		};
+		if (!throwsAs([] { Number a(1), b(SpecificValue::snan); Number c = a / b; (void)c; }, areal_divide_by_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(SpecificValue::snan), b(1); Number c = a / b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(0), b(0); Number c = a / b; (void)c; }, areal_divide_by_zero{})) ++nrOfFailures;
+		try {
+			Number a(1), b(SpecificValue::qnan);
+			Number c = a / b;
+			if (!c.isnan()) ++nrOfFailures;
+		}
+		catch (...) { ++nrOfFailures; }
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "NaN operands");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

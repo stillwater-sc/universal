@@ -421,7 +421,7 @@ protected:
 	UnsignedInt to_unsigned() const { return static_cast<UnsignedInt>(n / d); }
 	template<typename Real,
 		typename = typename std::enable_if< std::is_floating_point<Real>::value, Real >::type>
-	Real to_ieee754() const { return Real(n) / Real(d); }
+	Real to_ieee754() const { return rational_exact::to_native<Real>(exact_numerator(), exact_denominator()); }   // rounded once (#2207)
 
 	template<typename SignedInt,
 		typename = typename std::enable_if< std::is_integral<SignedInt>::value, SignedInt >::type>
@@ -447,19 +447,16 @@ protected:
 		// rational<8> of 1/3's double came out as 21/64 (#1523).
 		constexpr unsigned wideBits = 64u * (nbits / 64u + 3u);  // the bound, a 113-bit significand, and room
 		using Wide = blockbinary<wideBits, bt, BinaryNumberType::Signed>;
-		Wide qBound;  // the largest denominator, and the largest positive numerator: 2^(nbits-1) - 1
-		qBound.clear();
-		for (unsigned i = 0; i + 1 < nbits; ++i) qBound.setbit(i);
-		// two's complement reaches one further down, so a negative value gets -2^(nbits-1) as well:
-		// rational<4> of -8/7 used to come back as -7/6 (#1525)
-		Wide pBound{ qBound };
-		if (std::signbit(rhs)) {
-			pBound.clear();
-			pBound.setbit(nbits - 1);
-		}
+		// a field reaches 2^(nbits-1) in magnitude when the sign moves to the other field, as the
+		// arithmetic's exact_store does: 1/128 in a rational<8> is -1/-128. The bounds used to stop at
+		// 2^(nbits-1) - 1 for a positive value, so rb8(0.004) gave 1/127 for the closer 1/128 (#2207);
+		// -8/7 in a rational<4> needed the same reach (#1525)
+		Wide bound;
+		bound.clear();
+		bound.setbit(nbits - 1);
 		bool negative{ false };
 		Wide p, q;
-		switch (best_rational_from_native<Wide, Real>(rhs, pBound, qBound, negative, p, q)) {
+		switch (best_rational_from_native<Wide, Real>(rhs, bound, bound, negative, p, q)) {
 		case rational_conversion::nan:
 			n = 0;
 			d = 0;
@@ -475,14 +472,20 @@ protected:
 		default:
 			break;
 		}
-		// the low nbits bits, two's complement for a negative numerator
-		if (negative) p.twosComplement();
-		n.clear();
-		d.clear();
+		// 2^(nbits-1) / 1 is past maxpos = 2^(nbits-1) - 1: the closest value in range is maxpos
+		Wide one;
+		one.clear();
+		one.setbit(0);
+		if (!negative && p == bound && q == one) { maxpos(); return *this; }
+		// p, q <= 2^(nbits-1): they fit the exact interface's wide type, and exact_store places the sign
+		typename rational::Wide P, Q;
+		P.clear();
+		Q.clear();
 		for (unsigned i = 0; i < nbits; ++i) {
-			if (p.test(i)) n.setbit(i);
-			if (q.test(i)) d.setbit(i);
+			if (p.test(i)) P.setbit(i);
+			if (q.test(i)) Q.setbit(i);
 		}
+		exact_store(P, Q, negative);
 		normalize();
 		return *this;
 	}
@@ -596,7 +599,7 @@ public:
 	explicit operator int()       const noexcept { return static_cast<int>(to_double()); }
 	explicit operator long()      const noexcept { return static_cast<long>(to_double()); }
 	explicit operator long long() const noexcept { return static_cast<long long>(to_double()); }
-	explicit operator float()     const noexcept { return static_cast<float>(to_double()); }
+	explicit operator float()     const noexcept { return rational_exact::to_native<float>(exact_numerator(), exact_denominator()); }
 	explicit operator double()    const noexcept { return to_double(); }
 
 	rational operator-() const { rational tmp; tmp.n = -n; tmp.d = d; return tmp; }
@@ -700,7 +703,7 @@ private:
 		d /= b;
 	}
 
-	double to_double() const { return static_cast<double>(n) / static_cast<double>(d); }
+	double to_double() const { return rational_exact::to_native<double>(exact_numerator(), exact_denominator()); }   // rounded once (#2207)
 };
 
 template<unsigned _ndigits, typename bt>
@@ -783,7 +786,7 @@ public:
 	explicit operator int()       const noexcept { return static_cast<int>(to_double()); }
 	explicit operator long()      const noexcept { return static_cast<long>(to_double()); }
 	explicit operator long long() const noexcept { return static_cast<long long>(to_double()); }
-	explicit operator float()     const noexcept { return static_cast<float>(to_double()); }
+	explicit operator float()     const noexcept { return rational_exact::to_native<float>(exact_numerator(), exact_denominator()); }
 	explicit operator double()    const noexcept { return to_double(); }
 
 	rational operator-() const { rational tmp; tmp.n = -n; tmp.d = d; return tmp; }
@@ -885,7 +888,7 @@ private:
 		d /= b;
 	}
 
-	double to_double() const { return static_cast<double>(n) / static_cast<double>(d); }
+	double to_double() const { return rational_exact::to_native<double>(exact_numerator(), exact_denominator()); }   // rounded once (#2207)
 };
 
 template<unsigned _ndigits, typename bt>
@@ -968,7 +971,7 @@ public:
 	explicit operator int()       const noexcept { return static_cast<int>(to_double()); }
 	explicit operator long()      const noexcept { return static_cast<long>(to_double()); }
 	explicit operator long long() const noexcept { return static_cast<long long>(to_double()); }
-	explicit operator float()     const noexcept { return static_cast<float>(to_double()); }
+	explicit operator float()     const noexcept { return rational_exact::to_native<float>(exact_numerator(), exact_denominator()); }
 	explicit operator double()    const noexcept { return to_double(); }
 
 	rational operator-() const { rational tmp; tmp.n = -n; tmp.d = d; return tmp; }
@@ -1070,7 +1073,7 @@ private:
 		d /= b;
 	}
 
-	double to_double() const { return static_cast<double>(n) / static_cast<double>(d); }
+	double to_double() const { return rational_exact::to_native<double>(exact_numerator(), exact_denominator()); }   // rounded once (#2207)
 };
 
 

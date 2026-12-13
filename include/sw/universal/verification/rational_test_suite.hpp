@@ -5,9 +5,15 @@
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+#include <cmath>
+#include <cstdint>
+#include <iomanip>
 #include <iostream>  // std::cerr, for the failure reports this file writes itself
+#include <limits>
 #include <numeric>   // std::gcd, to skip the encodings that are not normalized
+#include <random>
 #include <type_traits>
+#include <universal/internal/blockbinary/blockbinary.hpp>
 #include <universal/verification/test_reporters.hpp>
 
 // the rational number class, and its is_rational trait, are configured by the test that includes this
@@ -288,6 +294,155 @@ namespace sw { namespace universal {
 		else {
 			return VerifyBinaryRationalAssignment<RationalType>(reportTestCases);
 		}
+	}
+
+	// Exact oracles for the conversions between rationals and native floating-point (#2207). They
+	// work in a wide blockbinary with multiplications, shifts and comparisons only, so they share no
+	// code with the division rational_exact::to_native uses, and they need no 128-bit integer.
+	namespace rational_oracle {
+		using Big = blockbinary<320, std::uint64_t, BinaryNumberType::Signed>;
+
+		inline Big big(std::uint64_t v) { Big b; b.clear(); b.setbits(v); return b; }
+
+		template<typename Wide>
+		Big widen(const Wide& v) {   // a signed blockbinary of at most 320 bits, sign-extended
+			Big b;
+			b.clear();
+			for (unsigned i = 0; i < Big::nbits; ++i) {
+				const unsigned src = (i < Wide::nbits) ? i : Wide::nbits - 1;
+				if (v.test(src)) b.setbit(i);
+			}
+			return b;
+		}
+
+		inline Big abs(Big v) { if (v.sign()) v.twosComplement(); return v; }
+
+		// the significand of a positive finite Real as an integer m < 2^digits, with got = m * 2^e
+		template<typename Real>
+		Big significand(Real got, int& e) {
+			constexpr int P = std::numeric_limits<Real>::digits;
+			int exponent = 0;
+			Real t = std::ldexp(std::frexp(got, &exponent), P);
+			e = exponent - P;
+			Big m;
+			m.clear();
+			for (int i = P - 1; i >= 0; --i) {
+				const Real bit = std::ldexp(Real(1), i);
+				if (t >= bit) { t -= bit; m.setbit(static_cast<unsigned>(i)); }
+			}
+			return m;
+		}
+
+		// got is n / d (n, d > 0) rounded to nearest, ties to even, as a normal Real
+		template<typename Real>
+		bool correctly_rounded(const Big& n, const Big& d, Real got) {
+			constexpr int P = std::numeric_limits<Real>::digits;
+			if (!(got > Real(0)) || !std::isfinite(got) || got < std::numeric_limits<Real>::min()) return false;
+			int e = 0;
+			const Big m = significand(got, e);
+			const int a = (e < 0) ? -e : 0, b = (e > 0) ? e : 0;
+			// (n/d - m 2^e) scaled by 4 d 2^-e: 4 n 2^a - 4 m d 2^b, against half an ulp (2 d 2^b)
+			// above and below, or a quarter ulp below a power of two, where the gap below halves
+			Big A = n;          A <<= (a + 2);
+			Big B = m * d;      B <<= (b + 2);
+			Big half = d;       half <<= (b + 1);
+			Big quarter = d;    quarter <<= b;
+			Big top;            top.clear(); top.setbit(static_cast<unsigned>(P - 1));
+			const Big low = (m == top) ? quarter : half;
+			const bool odd = m.test(0);
+			if (A > B) {
+				Big diff = A - B;
+				return diff < half || (diff == half && !odd);
+			}
+			Big diff = B - A;
+			return diff < low || (diff == low && !odd);
+		}
+	}
+
+	// rational -> float, double and long double rounds once: random n / d with fields up to the
+	// type's own bound (capped at 2^62), and both signs
+	template<typename RationalType, typename Real>
+	int VerifyRationalToNative(bool reportTestCases, int nrOfRandoms, std::uint64_t seed) {
+		using namespace rational_oracle;
+		std::mt19937_64 rng(seed);
+		const double maxpos = double(RationalType(SpecificValue::maxpos));
+		const std::uint64_t bound = (maxpos >= 4.6e18) ? (1ull << 62) : static_cast<std::uint64_t>(maxpos);
+		int nrOfFailedTestCases = 0;
+		for (int i = 0; i < nrOfRandoms; ++i) {
+			const std::uint64_t n = (rng() % bound + 1) >> (rng() % 32);
+			const std::uint64_t dd = (rng() % bound + 1) >> (rng() % 48);
+			if (n == 0 || dd == 0) continue;
+			const bool negative = (rng() & 1u) != 0;
+			RationalType r(negative ? -static_cast<long long>(n) : static_cast<long long>(n), static_cast<long long>(dd));
+			Real got = Real(r);
+			if (negative) got = -got;
+			if (!correctly_rounded(big(n), big(dd), got)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) {
+					std::cerr << "FAIL: " << type_tag(r) << ' ' << (negative ? "-" : "") << n << " / " << dd << " -> "
+					          << std::setprecision(std::numeric_limits<Real>::max_digits10) << got << " is not rounded once\n";
+				}
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+
+	// native -> rational is the closest rational the type holds: brute force over every denominator
+	// up to the type's bound, against an exact error measure; for types with a bound of a few thousand
+	template<typename RationalType>
+	int VerifyNativeToRational(bool reportTestCases, int nrOfRandoms, std::uint64_t seed) {
+		using namespace rational_oracle;
+		std::uint64_t PB = 0, QB = 0;
+		rational_exact::fits_uint64(rational_oracle::abs(widen(RationalType::exact_bound(false, true))), PB);
+		rational_exact::fits_uint64(rational_oracle::abs(widen(RationalType::exact_bound(false, false))), QB);
+		std::mt19937_64 rng(seed);
+		std::uniform_real_distribution<double> unit(0.5, 1.0);
+		int nrOfFailedTestCases = 0;
+		const int maxScale = static_cast<int>(std::log2(double(PB)));
+		for (int i = 0; i < nrOfRandoms; ++i) {
+			const double x = std::ldexp(unit(rng), static_cast<int>(rng() % static_cast<unsigned>(2 * maxScale + 8)) - maxScale - 8);
+			if (x > double(PB)) continue;
+			// x = M 2^E, and every error is measured as |p 2^K - X q| / (q 2^K), with K = max(0, -E)
+			int E = 0;
+			const Big M = significand(x, E);
+			const int K = (E < 0) ? -E : 0;
+			Big X = M;
+			if (E > 0) X <<= E;
+			auto errorNumerator = [&](std::uint64_t p, std::uint64_t q) {
+				Big lhs = big(p);
+				lhs <<= K;
+				const Big rhs = X * big(q);
+				return (lhs > rhs) ? Big(lhs - rhs) : Big(rhs - lhs);
+			};
+			// the best p / q: for each q, the two integers around x q, clamped to the bound
+			std::uint64_t bestP = 0, bestQ = 1;
+			Big bestErr = errorNumerator(0, 1);
+			for (std::uint64_t q = 1; q <= QB; ++q) {
+				Big xq = X * big(q);
+				xq >>= K;                    // floor(x q)
+				std::uint64_t p0 = 0;
+				rational_exact::fits_uint64(xq, p0);
+				for (std::uint64_t p : { p0, p0 + 1 }) {
+					if (p > PB) continue;
+					const Big err = errorNumerator(p, q);
+					if (err * big(bestQ) < bestErr * big(q)) { bestErr = err; bestP = p; bestQ = q; }
+				}
+			}
+			// the conversion's own p / q, through the type's exact interface
+			const RationalType r(x);
+			const Big rp = rational_oracle::abs(widen(r.exact_numerator()));
+			const Big rq = rational_oracle::abs(widen(r.exact_denominator()));
+			std::uint64_t p = 0, q = 0;
+			const bool fits = rational_exact::fits_uint64(rp, p) && rational_exact::fits_uint64(rq, q) && q != 0;
+			if (!fits || r.isneg() || errorNumerator(p, q) * big(bestQ) > bestErr * big(q)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) {
+					std::cerr << "FAIL: " << type_tag(r) << '(' << std::setprecision(17) << x << ") = " << p << " / " << q
+					          << ", the closest is " << bestP << " / " << bestQ << '\n';
+				}
+			}
+		}
+		return nrOfFailedTestCases;
 	}
 
 }}  // namespace sw::universal

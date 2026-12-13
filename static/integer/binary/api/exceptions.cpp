@@ -11,7 +11,7 @@
 #include <universal/verification/test_suite.hpp>
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -63,6 +63,25 @@ try {
 #else // !MANUAL_TESTING
 
 #if REGRESSION_LEVEL_1
+	{
+		// x / 0 and x % 0 throw under INTEGER_THROW_ARITHMETIC_EXCEPTION, in every size and limb (#2207)
+		nrOfFailedTestCases += ReportTestResult(TestDivisionByZero<integer<16, uint16_t>>(reportTestCases), "integer<16, uint16_t>", "x / 0 throws");
+		nrOfFailedTestCases += ReportTestResult(TestDivisionByZero<integer<64, uint32_t>>(reportTestCases), "integer<64, uint32_t>", "x / 0 throws");
+		nrOfFailedTestCases += ReportTestResult(TestDivisionByZero<integer<128, uint64_t>>(reportTestCases), "integer<128, uint64_t>", "x / 0 throws");
+		int nrOfFailures = 0;
+		auto throws = [](auto f) {
+			try { f(); }
+			catch (const universal_arithmetic_exception&) { return true; }
+			catch (...) { return false; }
+			return false;
+		};
+		using Number = integer<64, uint32_t>;
+		if (!throws([] { Number a{ 7 }, z{ 0 }; Number r = a % z; (void)r; })) ++nrOfFailures;
+		if (!throws([] { Number a{ 7 }, z{ 0 }; a /= z; })) ++nrOfFailures;
+		if (!throws([] { Number a{ 7 }, z{ 0 }; a %= z; })) ++nrOfFailures;
+		if (!throws([] { integer<12, uint8_t, IntegerNumberType::WholeNumber> a{ 3 }, z{ 0 }; auto r = a / z; (void)r; })) ++nrOfFailures;
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "integer", "x % 0, /=, %= and Whole throw");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -43,78 +43,77 @@ void GenerateTestCase(Ty _a, Ty _b) {
 	std::cout << std::endl << std::endl << std::dec << std::setprecision(oldPrecision);
 }
 
+// The reference for std::complex<fixpnt<nbits, rbits, Modulo>> multiplication. std::complex<T>
+// computes (ar*br - ai*bi, ar*bi + ai*br) with T's own operators, so each of the four products is
+// rounded to the fixpnt, and the sums wrap. The oracle works on the raw two's complement
+// encodings: an exact integer product, rounded to nearest even at rbits, wrapped to nbits.
+// A complex<double> reference rounds the exact result ONCE, which is a different function: the
+// products round down where their sum rounds up, so it failed 25 cases in every format (#2207).
+namespace modulo_oracle {
+	template<unsigned nbits>
+	long long wrap(long long v) {
+		unsigned long long u = static_cast<unsigned long long>(v) & ((1ull << nbits) - 1ull);
+		long long r = static_cast<long long>(u);
+		if (r & (1ll << (nbits - 1))) r -= (1ll << nbits);
+		return r;
+	}
+	template<unsigned nbits, unsigned rbits>
+	long long mul(long long a, long long b) {
+		long long p = a * b;
+		if constexpr (rbits > 0) {
+			constexpr long long d = 1ll << rbits;
+			long long q = (p >= 0) ? p / d : -((-p + d - 1) / d);   // floor
+			long long rem = p - q * d;
+			if (rem > d / 2 || (rem == d / 2 && (q & 1))) ++q;     // to nearest, ties to even
+			p = q;
+		}
+		return wrap<nbits>(p);
+	}
+	template<typename FixedPoint>
+	long long raw(const FixedPoint& x) {
+		unsigned long long u = 0;
+		for (unsigned k = 0; k < FixedPoint::nbits; ++k) if (x.test(k)) u |= (1ull << k);
+		return wrap<FixedPoint::nbits>(static_cast<long long>(u));
+	}
+}
+
 // enumerate all complex multiplication cases for an fixpnt<nbits,rbits> configuration
-template<size_t nbits, size_t rbits, bool arithmetic, typename BlockType>
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename BlockType>
 int VerifyComplexMultiplication(bool reportTestCases) {
 	using namespace sw::universal;
 	using FixedPoint = fixpnt<nbits, rbits, arithmetic, BlockType>;
-	constexpr size_t NR_VALUES = (size_t(1) << nbits);
-	FixedPoint maxpos(SpecificValue::maxpos), maxneg(SpecificValue::maxneg);
+	static_assert(arithmetic == Modulo, "the oracle wraps: it models Modulo arithmetic");
+	constexpr unsigned NR_VALUES = (1u << nbits);
 	int nrOfFailedTests = 0;
 	FixedPoint ar, ai, br, bi;
-	std::complex<FixedPoint> a, b, result, ref;
-
-	constexpr bool statusFeedback{ true };
-	bool statusStringPresent{ false };
-	unsigned nrTests{ 0 };
-	std::complex<double> da, db, dc;
-
-	for (size_t i = 0; i < NR_VALUES; i++) {
+	for (unsigned i = 0; i < NR_VALUES; i++) {
 		ar.setbits(i);
-		for (size_t j = 0; j < NR_VALUES; j++) {
+		for (unsigned j = 0; j < NR_VALUES; j++) {
 			ai.setbits(j);
-			a = std::complex<FixedPoint>(ar, ai);
-			da = std::complex<double>(double(ar), double(ai));
-
-			// generate all the right sides
-			for (size_t k = 0; k < NR_VALUES; ++k) {
+			std::complex<FixedPoint> a(ar, ai);
+			for (unsigned k = 0; k < NR_VALUES; ++k) {
 				br.setbits(k);
-				for (size_t l = 0; l < NR_VALUES; ++l) {
+				for (unsigned l = 0; l < NR_VALUES; ++l) {
 					bi.setbits(l);
-					b = std::complex<FixedPoint>(br, bi);
-					db = std::complex<double>(double(br), double(bi));
-					dc = da * db;
-					ref = std::complex<FixedPoint>(dc.real(), dc.imag());
-
-#if FIXPNT_THROW_ARITHMETIC_EXCEPTION
-					// catching overflow
-					try {
-						result = a * b;
-					}
-					catch (...) {
-						if (ref.real() > maxpos || ref.imag() > maxpos ||
-							ref.real() < maxneg || ref.imag() < maxneg) {
-							// correctly caught the overflow exception
-							continue;
+					std::complex<FixedPoint> b(br, bi);
+					std::complex<FixedPoint> result = a * b;
+					long long rar = modulo_oracle::raw(ar), rai = modulo_oracle::raw(ai);
+					long long rbr = modulo_oracle::raw(br), rbi = modulo_oracle::raw(bi);
+					long long re = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbr) - modulo_oracle::mul<nbits, rbits>(rai, rbi));
+					long long im = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbi) + modulo_oracle::mul<nbits, rbits>(rai, rbr));
+					if (modulo_oracle::raw(result.real()) != re || modulo_oracle::raw(result.imag()) != im) {
+						++nrOfFailedTests;
+						if (reportTestCases && nrOfFailedTests < 25) {
+							FixedPoint cr, ci;
+							cr.setbits(static_cast<unsigned long long>(re));
+							ci.setbits(static_cast<unsigned long long>(im));
+							ReportBinaryArithmeticError("FAIL", "*", a, b, result, std::complex<FixedPoint>(cr, ci));
 						}
-						else {
-							nrOfFailedTests++;
-						}
-					}
-
-#else
-					result = a * b;
-#endif // FIXPNT_THROW_ARITHMETIC_EXCEPTION
-
-
-					if (result.real() != ref.real() || result.imag() != ref.imag()) {
-						nrOfFailedTests++;
-						if (reportTestCases) ReportBinaryArithmeticError("FAIL", "*", a, b, result, ref);
-					}
-					else {
-						//if (reportTestCases) ReportBinaryArithmeticSuccess("PASS", "*", a, b, result, ref);
-					}
-					if (nrOfFailedTests > 24) return nrOfFailedTests;
-					if constexpr (statusFeedback) if (nrTests > 0 && (nrTests % (64 * 1024) == 0)) {
-						++nrTests;
-						statusStringPresent = true;
-						std::cout << '.';
 					}
 				}
 			}
-		}	
+		}
 	}
-	if constexpr (statusFeedback) if (statusStringPresent) std::cout << std::endl;
 	return nrOfFailedTests;
 }
 
@@ -153,11 +152,7 @@ void complex_mul(Real far, Real fai, Real fbr, Real fbi) {
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
-// MANUAL_TESTING is intentionally ON: the complex multiplication
-// regression suite has known rounding failures for small fixpnts
-// where individual terms round down but the sum should round up.
-// See discussion at lines 216-221.
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -217,12 +212,9 @@ try {
 		fbi = 0.5f;
 		complex_mul<FixedPoint>(far, fai, fbr, fbi);
 
-		// this fails compared to a complex<double> reference computation because each individual
-		// term in the cr and ci calculation gets rounded down, but the sum would have rounded up.
-
-		// this would indicate that the regression suite algorithm isn't quite correct for
-		// small fixpnts, which are the only ones we test due to the cost of enumerating
-		// the full state space.
+		// a complex<double> reference rounds the exact product once, but complex<fixpnt> rounds each
+		// of the four products: here each term rounds down where the sum would have rounded up.
+		// VerifyComplexMultiplication models the four roundings (#2207).
 	}
 
 #undef FULL_SET
