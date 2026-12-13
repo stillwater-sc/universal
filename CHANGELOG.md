@@ -39,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: 64-bit integers convert exactly (`dd(2^53 + 1)` was 2^53); qd nextafter and nexttoward step (they returned x), `nextafter(x, x)` is x, `nextafter(max(), inf)` is a clean inf, and dd/dd_cascade nextafter after a carry returns the adjacent value; `double(td_cascade)` and `double(qd_cascade)` round once, also for unordered components and partial sums past double's range (`{1, 2^-53, 2^-200}` gave 1) ([#2228](https://github.com/stillwater-sc/universal/pull/2228))
 - **cfloat, internal, math**: cfloat fma is fused, rounding once (`fma(0.059998, 6.25, 386)` in cfloat<16,5> is 386.25, was 386.5; small products were flushed), with IEEE special values, and a signalling NaN throws when exceptions are on; newtons_iteration sqrt returns the argument for NaN and +/-0 and NaN for a negative argument (sqrt(0) was 0.83462); `value<>` printing honours the stream's scientific, fixed, showpos and uppercase flags; `isRepresentable(a, b)` tests for a finite binary fraction (1/5 was true) ([#2232](https://github.com/stillwater-sc/universal/pull/2232))
 
+- **rational, edecimal, areal**: rational -> float, double and long double rounds once (about 1 in 10 random `rational<64>` values was an ulp off); double -> `rational<nbits, base2>` uses fields up to 2^(nbits-1) (`rb8(0.004)` is 1/128, was 1/127); `long > edecimal` compares the right way round (`3 > edecimal(5)` was true); under `AREAL_THROW_ARITHMETIC_EXCEPTION` areal division by zero throws `areal_divide_by_zero` and a signalling NaN operand throws, and `SpecificValue::qnan` is the quiet NaN ([#2235](https://github.com/stillwater-sc/universal/pull/2235))
+- **posit, cfloat**: `operator<<` prints as a double of the same value does: defaultfloat is `%g` (`1.0` prints `1`, was `1.000000e+00`), the last digit rounds to nearest, ties to even (`posit<16,1>(4.5)` at `%.0e` is `4e+00`, was `5e+00`), fixed notation rounds instead of truncating, showpoint is honoured, and cfloat prints `-0` for negative zero ([#2236](https://github.com/stillwater-sc/universal/pull/2236))
+
 ### Added
 
 - **math**: A benchmark of sqrt, exp and log in 56 number systems, in evaluations per second and decimal digits of accuracy against an MPFR-checked efloat reference, with a committed baseline and a write-up in the docs site's Experiments section ([#2169](https://github.com/stillwater-sc/universal/pull/2169))
@@ -78,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd**: 24 multi-double and floatcascade regression tests run at their regression level instead of a hard-coded manual branch; exact integer conversion, nextafter, and a correctly rounded floatcascade to_double ([#2228](https://github.com/stillwater-sc/universal/pull/2228))
 - **cfloat**: 23 cfloat, bfloat16, takum, conversion, native and internal-block regression tests run real level-1 checks instead of a hard-coded manual branch or a print-out; fused fma, newtons_iteration special values, value<> stream flags, isRepresentable, and NaN handling in the cfloat mathlib verifiers ([#2232](https://github.com/stillwater-sc/universal/pull/2232))
 
+- **numeric**: 26 integer, fixpnt, rational, areal, sorn and elastic regression tests run at their regression level instead of a hard-coded manual branch; rational conversions rounded once, edecimal mixed comparison, erational `to_string`, areal exceptions; shared rational, erational and sorn verifiers ([#2235](https://github.com/stillwater-sc/universal/pull/2235))
+- **numeric**: posit and cfloat printing matches double: `%g` by default, ties to even, fixed rounding, showpoint; the extreme-exponent path keeps one exponent and the right magnitude ([#2236](https://github.com/stillwater-sc/universal/pull/2236))
+
 ### Performance
 
 - **blockbinary**: operator>>= fills the vacated bits a block at a time instead of bit by bit (544-bit shift by 448: 160 to 3.7 ns; hfloat lgamma 1.7x faster) ([#2199](https://github.com/stillwater-sc/universal/pull/2199))
@@ -97,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the blocktriple intermediate for mixed-type operations (#2209)
 - Record the multi-double tests taken off the manual branch (#2205)
 - Record the float and conversion tests taken off the manual branch (#2206)
+- Record the integer, rational, areal, sorn and elastic tests taken off the manual branch (#2207), and posit and cfloat printing as double does (#2231)
 
 ### CI/CD
 
