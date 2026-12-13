@@ -176,6 +176,21 @@ int VerifyPrintRoundTrip(bool reportTestCases, std::streamsize precision, int nr
 // exact in a double, so the strings must match. Random encodings, plus both zeros; showpoint is
 // left to VerifyShowpoint, as glibc drops a digit under %#g when rounding carries into a new power
 // of ten (%#.2g of 99.625 is 1.e+02 there; the C standard and these types give 1.0e+02).
+// %g without showpoint removes the trailing zeros of the fraction and a bare '.' (C17 7.21.6.1).
+// Apple's libc keeps one when rounding carries into a new power of ten: %.2g of -199.6 prints
+// -2.0e+02 there, -2e+02 under glibc and the standard. The host's string is normalized to the
+// standard before the comparison; on a conforming host this changes nothing.
+std::string StandardGeneral(std::string s) {
+	const std::size_t ePos = s.find_first_of("eE");
+	const std::string tail = (ePos == std::string::npos) ? std::string() : s.substr(ePos);
+	std::string body = (ePos == std::string::npos) ? s : s.substr(0, ePos);
+	if (body.find('.') != std::string::npos) {
+		while (!body.empty() && body.back() == '0') body.pop_back();
+		if (!body.empty() && body.back() == '.') body.pop_back();
+	}
+	return body + tail;
+}
+
 template<typename Number>
 int VerifyPrintAgainstDouble(bool reportTestCases, int nrOfRandoms, std::uint64_t seed) {
 	std::mt19937_64 rng(seed);
@@ -191,7 +206,9 @@ int VerifyPrintAgainstDouble(bool reportTestCases, int nrOfRandoms, std::uint64_
 			for (auto style : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::uppercase | std::ios_base::showpos) }) {
 				for (std::streamsize precision : { 0, 1, 2, 3, 6, 12, 17 }) {
 					if ((field & std::ios_base::fixed) && std::fabs(d) > 1.0e30) continue;   // hundreds of digits
-					const std::string got = PrintWith(v, field | style, precision), expected = PrintWith(d, field | style, precision);
+					const std::string got = PrintWith(v, field | style, precision);
+					const std::string host = PrintWith(d, field | style, precision);
+					const std::string expected = (field == std::ios_base::fmtflags(0)) ? StandardGeneral(host) : host;
 					if (got != expected) {
 						++nrOfFailedTestCases;
 						if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " flags " << (field | style) << " precision " << precision << " : " << got << " expected " << expected << '\n';
