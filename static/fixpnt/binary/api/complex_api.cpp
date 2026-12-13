@@ -16,6 +16,7 @@
 // second: enable fixpnt arithmetic exceptions
 #define FIXPNT_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/fixpnt/fixpnt.hpp>
+#include <universal/math/complex.hpp>   // sw::universal::complex, for the regression checks
 #include <universal/verification/fixpnt_test_suite.hpp>
 
 namespace sw::universal::complex_literals {
@@ -197,10 +198,11 @@ try {
 #if REGRESSION_LEVEL_1
 	{
 		// the manual branch's examples, checked: their results are exact in fixpnt<8,4> (#2207).
-		// Division and norm are left out: std::complex<T> for a T that is not a native float runs
-		// each standard library's own algorithm, and their roundings differ between them.
+		// They use Universal's own complex<T>: std::complex<T> for a T that is not a native float is
+		// unspecified (ISO 26.2/2), and libc++'s operator* calls std::isinf and std::copysign on T,
+		// which do not compile for fixpnt (Android NDK).
 		using Real = sw::universal::fixpnt<8, 4>;
-		using Complex = std::complex<Real>;
+		using Complex = sw::universal::complex<Real>;
 		int nrOfFailures = 0;
 		auto expect = [&](const Complex& got, double re, double im, const char* what) {
 			if (!(got.real() == Real(re)) || !(got.imag() == Real(im))) {
@@ -214,7 +216,7 @@ try {
 		expect(z4 * z5, 5.0, 0.0, "(1+2i)*(1-2i)");
 		expect(z4 + z5, 2.0, 0.0, "(1+2i)+(1-2i)");
 		expect(z4 - z5, 0.0, 4.0, "(1+2i)-(1-2i)");
-		expect(std::conj(z4), 1.0, -2.0, "conj(1+2i)");
+		expect(conj(z4), 1.0, -2.0, "conj(1+2i)");
 		expect(z4 * Real(2), 2.0, 4.0, "(1+2i)*2");
 		expect(Real(3) * z4, 3.0, 6.0, "3*(1+2i)");
 		expect(Complex(Real(0.5), Real(-0.25)) * Complex(Real(-2), Real(4)), 0.0, 2.5, "(0.5-0.25i)*(-2+4i)");
@@ -228,7 +230,7 @@ try {
 		if (!(one == FixedPoint(0.875))) ++nrOfFailures;
 		if (!(minus_one == FixedPoint(-1.0))) ++nrOfFailures;
 		if (!(copysign(one, minus_one) == FixedPoint(-0.875))) ++nrOfFailures;
-		const std::complex<FixedPoint> z1{ 1.0f, 1.0f };
+		const sw::universal::complex<FixedPoint> z1{ FixedPoint(1.0f), FixedPoint(1.0f) };
 		if (!(z1.real() == FixedPoint(0.875)) || !(z1.imag() == FixedPoint(0.875))) ++nrOfFailures;
 		const sw::universal::fixpnt<8, 4> fp = 1.0f;
 		if (isinf(fp) || isnan(fp)) ++nrOfFailures;
