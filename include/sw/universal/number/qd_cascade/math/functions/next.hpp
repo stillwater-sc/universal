@@ -29,6 +29,9 @@ namespace sw { namespace universal {
 			// x is finite, so a non-finite sum is a step past max(): the infinity alone, as the
 			// renormalization turns the overflow into inf - inf
 			if (!std::isfinite(a0)) return qd_cascade(d);
+			// a step to zero keeps the sign of the leading limb, as std::nextafter does: -denorm_min
+			// stepped up is -0, which the renormalization's cancellation made +0
+			if (a0 == 0.0) return qd_cascade(std::copysign(0.0, v[0]));
 			return qd_cascade(a0, a1, a2, a3);
 		};
 		const qd_cascade next = step(x, dir);
