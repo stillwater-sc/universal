@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **utility**: TrackedAreal valid_bits reports the significand's digits, not nbits; TrackedAreal and TrackedInterval give an infinite relative error for uncertain zeros and zero-straddling intervals; TrackedStatistical charges cancellation on a + (-b); `interval<int>` directed-rounded results no longer collapse toward zero; `ubox_trace::all_series()` returns `const std::deque<ubox_series>&` (was std::vector) ([#2220](https://github.com/stillwater-sc/universal/pull/2220))
 - **convert, integer, fixpnt**: mixed-type `+ - * /` and the compound forms between cfloat, posit, integer and fixpnt round once, through a blocktriple intermediate (`integer<1100>(2) * fixpnt<32,16>(0.5)` is 1, was 0; `integer<1100>(4) / fixpnt<32,16>(0.5)` is 8, threw divide by zero; `integer<32>(2) *= fixpnt<32,16>(0.5)` is 1, was 0); an integer result past its range saturates; a fixpnt of more than 53 significant bits no longer goes through double (`fixpnt<64,16>` maxpos was equal to `cfloat<32,8>(2^47)`); lns compares exactly with cfloat, posit, integer and fixpnt, past double's range too (`lns<24,0>(2^1100)` against `cfloat<32,12>(2^1100)` was unordered) ([#2224](https://github.com/stillwater-sc/universal/pull/2224))
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: 64-bit integers convert exactly (`dd(2^53 + 1)` was 2^53); qd nextafter and nexttoward step (they returned x), `nextafter(x, x)` is x, `nextafter(max(), inf)` is a clean inf, and dd/dd_cascade nextafter after a carry returns the adjacent value; `double(td_cascade)` and `double(qd_cascade)` round once, also for unordered components and partial sums past double's range (`{1, 2^-53, 2^-200}` gave 1) ([#2228](https://github.com/stillwater-sc/universal/pull/2228))
+- **cfloat, internal, math**: cfloat fma is fused, rounding once (`fma(0.059998, 6.25, 386)` in cfloat<16,5> is 386.25, was 386.5; small products were flushed), with IEEE special values, and a signalling NaN throws when exceptions are on; newtons_iteration sqrt returns the argument for NaN and +/-0 and NaN for a negative argument (sqrt(0) was 0.83462); `value<>` printing honours the stream's scientific, fixed, showpos and uppercase flags; `isRepresentable(a, b)` tests for a finite binary fraction (1/5 was true) ([#2232](https://github.com/stillwater-sc/universal/pull/2232))
 
 ### Added
 
@@ -75,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **utility**: test_tracked's uncertain-zero check targets TrackedAreal through ErrorStrategy::Inherent, after #2216 and #2220 met on main ([#2221](https://github.com/stillwater-sc/universal/pull/2221))
 - **convert**: mixed-type operations in a blocktriple intermediate, rounded once; exact mixed comparisons with lns; the checked double route scales tiny and huge operands; `integer::normalize` and `fixpnt::normalize` are constexpr ([#2224](https://github.com/stillwater-sc/universal/pull/2224))
 - **dd**: 24 multi-double and floatcascade regression tests run at their regression level instead of a hard-coded manual branch; exact integer conversion, nextafter, and a correctly rounded floatcascade to_double ([#2228](https://github.com/stillwater-sc/universal/pull/2228))
+- **cfloat**: 23 cfloat, bfloat16, takum, conversion, native and internal-block regression tests run real level-1 checks instead of a hard-coded manual branch or a print-out; fused fma, newtons_iteration special values, value<> stream flags, isRepresentable, and NaN handling in the cfloat mathlib verifiers ([#2232](https://github.com/stillwater-sc/universal/pull/2232))
 
 ### Performance
 
@@ -94,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record blockbinary's block-at-a-time right shift
 - Record the blocktriple intermediate for mixed-type operations (#2209)
 - Record the multi-double tests taken off the manual branch (#2205)
+- Record the float and conversion tests taken off the manual branch (#2206)
 
 ### CI/CD
 
