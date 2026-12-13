@@ -60,6 +60,10 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-13**: [posit and cfloat Print as double Does (issue #2231)](./2026-12-13_posit_cfloat_printing.md)
+  - Status: Complete -- PR #2236 merged
+- **2026-12-13**: [Integer, Rational, areal, sorn and Elastic Tests Off the Manual Branch (tracking issue #2207)](./2026-12-13_integer_elastic_manual_testing.md)
+  - Status: Complete -- PR #2235 merged
 - **2026-12-12**: [Float and Conversion Tests Off the Manual Branch (tracking issue #2206)](./2026-12-12_float_manual_testing.md)
   - Status: Complete -- PR #2232 merged
 - **2026-12-12**: [Multi-Double Tests Off the Manual Branch (tracking issue #2205)](./2026-12-12_multidouble_manual_testing.md)
@@ -348,4 +352,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-12
+**Last Updated:** 2026-12-13
