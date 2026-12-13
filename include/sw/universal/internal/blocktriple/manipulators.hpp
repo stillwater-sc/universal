@@ -152,8 +152,11 @@ std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std
 			if (effExp > 100000 || effExp < -100000) {
 				// Extreme case: an approximate scientific notation from the significand and the
 				// binary exponent, as the exact expansion would have over 30000 digits
+				// the significand's double is already scaled by 2^-radix, so the binary exponent
+				// that goes with it is the scale, not effExp: with effExp the magnitude was off by
+				// 2^radix (2^100084 printed 9.66e+30127, not 1.93e+30128)
 				double sigVal = static_cast<double>(_significand);
-				double log10Val = static_cast<double>(effExp) * 0.30102999566398119521 + std::log10(sigVal);
+				double log10Val = static_cast<double>(_scale) * 0.30102999566398119521 + std::log10(sigVal);
 				long long decExp = static_cast<long long>(std::floor(log10Val));
 				double mantissa = std::pow(10.0, log10Val - static_cast<double>(decExp));
 				if (mantissa >= 10.0) { mantissa /= 10.0; ++decExp; }

@@ -221,7 +221,8 @@ int VerifyPrintAgainstDouble(bool reportTestCases, int nrOfRandoms, std::uint64_
 }
 
 // Findings on #2236: the extreme-exponent path printed two exponents when the approximate mantissa
-// rounded up to 10 (1e+01e+30127), and cfloat's info_print dropped the sign of -0
+// rounded up to 10 (1e+01e+30127) and was off by a factor 2^radix, and cfloat's info_print dropped
+// the sign of -0
 int VerifyPrintEdgeCases(bool reportTestCases) {
 	int nrOfFailedTestCases = 0;
 	auto check = [&](const std::string& got, const std::string& expected, const char* what) {
@@ -230,11 +231,16 @@ int VerifyPrintEdgeCases(bool reportTestCases) {
 			if (reportTestCases) std::cout << "FAIL: " << what << " : " << got << " expected " << expected << '\n';
 		}
 	};
+	// past a binary exponent of 100000 the digits are approximated from the significand and the scale
 	blocktriple<1, BlockTripleOperator::REP> big;
-	big.set(false, 100084, 2);   // 2^100084 * 1.x ~= 9.66e+30127
-	check(big.to_string(1, 0, false, false), "1e+30128", "extreme exponent, %.1g");
-	check(big.to_string(0, 0, false, true), "1e+30128", "extreme exponent, %.0e");
-	check(big.to_string(2, 0, false, false), "9.7e+30127", "extreme exponent, %.2g");
+	big.set(false, 100083, 2);   // 2^100083 ~= 9.6617554e+30127: one significant digit carries to 1e+30128
+	check(big.to_string(1, 0, false, false), "1e+30128", "2^100083, %.1g");
+	check(big.to_string(0, 0, false, true), "1e+30128", "2^100083, %.0e");
+	check(big.to_string(2, 0, false, false), "9.7e+30127", "2^100083, %.2g");
+	big.set(false, 100084, 2);   // 2^100084 ~= 1.9323511e+30128 (it printed 9.66e+30127, off by 2^radix)
+	check(big.to_string(4, 0, false, true), "1.9324e+30128", "2^100084, %.4e");
+	big.set(true, -100084, 2);   // -2^-100084 ~= -5.175043e-30129
+	check(big.to_string(3, 0, false, false), "-5.18e-30129", "-2^-100084, %.3g");
 	using Cfloat = cfloat<32, 8, std::uint32_t, true, false, false>;
 	Cfloat nz(0); nz = -nz;
 	const std::string info = info_print(nz, 6);
