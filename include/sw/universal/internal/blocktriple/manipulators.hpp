@@ -158,17 +158,24 @@ std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std
 				double mantissa = std::pow(10.0, log10Val - static_cast<double>(decExp));
 				if (mantissa >= 10.0) { mantissa /= 10.0; ++decExp; }
 				if (mantissa < 1.0) { mantissa *= 10.0; --decExp; }
+				// the mantissa in scientific notation: when rounding carries it to 10, its own
+				// exponent is 1, and it folds into decExp so one exponent is emitted
 				std::ostringstream oss;
 				if (showpoint) oss << std::showpoint;
-				if (general) {
-					oss.precision(static_cast<std::streamsize>(P));   // %g of a mantissa in [1, 10) has no exponent
-				}
-				else {
-					oss.precision(precision);
-					oss << std::fixed;
-				}
+				oss << std::scientific;
+				oss.precision(general ? static_cast<std::streamsize>(P - 1) : precision);
 				oss << mantissa;
-				s += oss.str();
+				std::string m = oss.str();
+				const size_t mExp = m.find('e');
+				if (mExp != std::string::npos) {
+					decExp += std::stoll(m.substr(mExp + 1));
+					m.erase(mExp);
+				}
+				if (general && !showpoint && m.find('.') != std::string::npos) {
+					while (!m.empty() && m.back() == '0') m.pop_back();
+					if (!m.empty() && m.back() == '.') m.pop_back();
+				}
+				s += m;
 				s += uppercase ? 'E' : 'e';
 				append_exponent(s, decExp);
 				goto apply_width;

@@ -203,6 +203,28 @@ int VerifyPrintAgainstDouble(bool reportTestCases, int nrOfRandoms, std::uint64_
 	return nrOfFailedTestCases;
 }
 
+// Findings on #2236: the extreme-exponent path printed two exponents when the approximate mantissa
+// rounded up to 10 (1e+01e+30127), and cfloat's info_print dropped the sign of -0
+int VerifyPrintEdgeCases(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	auto check = [&](const std::string& got, const std::string& expected, const char* what) {
+		if (got != expected) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: " << what << " : " << got << " expected " << expected << '\n';
+		}
+	};
+	blocktriple<1, BlockTripleOperator::REP> big;
+	big.set(false, 100084, 2);   // 2^100084 * 1.x ~= 9.66e+30127
+	check(big.to_string(1, 0, false, false), "1e+30128", "extreme exponent, %.1g");
+	check(big.to_string(0, 0, false, true), "1e+30128", "extreme exponent, %.0e");
+	check(big.to_string(2, 0, false, false), "9.7e+30127", "extreme exponent, %.2g");
+	using Cfloat = cfloat<32, 8, std::uint32_t, true, false, false>;
+	Cfloat nz(0); nz = -nz;
+	const std::string info = info_print(nz, 6);
+	check(info.substr(info.find(": value ") + 8), "-0", "cfloat info_print(-0)");
+	return nrOfFailedTestCases;
+}
+
 // showpoint keeps the '.' and, under %g, the trailing zeros; the expected strings are the C standard's
 template<typename Number>
 int VerifyShowpoint(bool reportTestCases) {
@@ -285,6 +307,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< posit<32, 2> >(reportTestCases, 500, 6), test_tag, "posit<32,2> prints as double");
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< cfloat<16, 5, std::uint16_t, true, false, false> >(reportTestCases, 500, 7), test_tag, "cfloat<16,5> prints as double");
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< cfloat<32, 8, std::uint32_t, true, false, false> >(reportTestCases, 500, 8), test_tag, "cfloat<32,8> prints as double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintEdgeCases(reportTestCases), test_tag, "extreme exponent and info_print -0");
 	nrOfFailedTestCases += ReportTestResult(VerifyShowpoint< posit<32, 2> >(reportTestCases), test_tag, "posit<32,2> showpoint");
 	nrOfFailedTestCases += ReportTestResult(VerifyShowpoint< cfloat<32, 8, std::uint32_t, true, false, false> >(reportTestCases), test_tag, "cfloat<32,8> showpoint");
 #endif
