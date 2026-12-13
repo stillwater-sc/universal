@@ -65,10 +65,11 @@ int test_default_output() {
 	}
 
 	{
+		// defaultfloat is %g, as a double prints: 1.0 is "1" (#2231); it was 1.000000e+00
 		posit<32, 2> x(1.0);
 		std::string s = capture(x);
-		if (s.find("1.0") == std::string::npos) {
-			std::cout << "FAIL: default output of 1.0 = '" << s << "', expected to contain '1.0'\n";
+		if (s != "1") {
+			std::cout << "FAIL: default output of 1.0 = '" << s << "', expected '1'\n";
 			++nrOfFailedTests;
 		}
 	}

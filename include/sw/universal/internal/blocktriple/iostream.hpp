@@ -26,6 +26,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const BlockTripleOperator& o
 template<unsigned fbits, BlockTripleOperator op, typename bt>
 inline std::ostream& operator<<(std::ostream& ostr, const blocktriple<fbits, op, bt>& a) {
 	std::ios_base::fmtflags fmt = ostr.flags();
+	bool bShowpoint  = (fmt & std::ios_base::showpoint) != 0;
 	std::streamsize precision = ostr.precision();
 	std::streamsize width = ostr.width();
 	char fillChar = ostr.fill();
@@ -36,7 +37,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const blocktriple<fbits, op,
 	bool bInternal   = fmt & std::ios_base::internal;
 	bool bLeft       = fmt & std::ios_base::left;
 	return ostr << a.to_string(precision, width, bFixed, bScientific,
-	                            bInternal, bLeft, bShowpos, bUppercase, fillChar);
+	                            bInternal, bLeft, bShowpos, bUppercase, fillChar, bShowpoint);
 }
 
 template<unsigned fbits, BlockTripleOperator op, typename bt>

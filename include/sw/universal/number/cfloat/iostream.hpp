@@ -30,6 +30,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const cfloat<nbits, es, bt, 
 	std::streamsize prec  = ostr.precision();
 	std::streamsize width = ostr.width();
 	std::ios_base::fmtflags ff = ostr.flags();
+	bool bShowpoint  = (ff & std::ios_base::showpoint) != 0;
 	bool bFixed      = (ff & std::ios_base::fixed) == std::ios_base::fixed;
 	bool bScientific = (ff & std::ios_base::scientific) == std::ios_base::scientific;
 	bool bShowpos    = (ff & std::ios_base::showpos) != 0;
@@ -57,8 +58,11 @@ inline std::ostream& operator<<(std::ostream& ostr, const cfloat<nbits, es, bt, 
 	} else {
 		blocktriple<cfbits, BlockTripleOperator::REP, bt> a;
 		v.normalize(a);
+		// normalize() sets an unsigned zero, so -0 printed as 0; double prints -0 (#2231). The sign
+		// is restored here and not in normalize(), which also feeds the arithmetic.
+		if (v.iszero()) a.setzero(v.sign());
 		return ostr << a.to_string(prec, width, bFixed, bScientific,
-		                           bInternal, bLeft, bShowpos, bUppercase, fillChar);
+		                           bInternal, bLeft, bShowpos, bUppercase, fillChar, bShowpoint);
 	}
 }
 

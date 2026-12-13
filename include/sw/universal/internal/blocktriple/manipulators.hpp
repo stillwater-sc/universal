@@ -77,22 +77,30 @@ inline support::decimal power_of_five(size_t n) {
 	return result;
 }
 
+// The decimal text of the exact value, as printf and std::ostream print a double (#2231):
+//   - fixed:        %f, precision fraction digits
+//   - scientific:   %e, precision fraction digits
+//   - neither:      %g, max(precision, 1) significant digits, in fixed notation when the decimal
+//                   exponent X satisfies -4 <= X < P and in scientific otherwise, with trailing
+//                   zeros (and a bare '.') removed unless showpoint is set
+//   - the last printed digit rounds to nearest, ties to even, on the exact value
+//   - a '.' with no digits after it only with showpoint
+// It printed scientific for defaultfloat, rounded ties up, and truncated in fixed notation where the
+// value is below the last printed place: posit<16,1>(4.5) at %.0e printed 5e+00, and -0.0072 at
+// %.2f printed -0.00.
 template<unsigned fbits, BlockTripleOperator op, typename bt>
 std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std::streamsize width,
 		bool fixed, bool scientific, bool internal,
 		bool left, bool showpos, bool uppercase,
-		char fill) const
+		char fill, bool showpoint) const
 {
 	std::string s;
-	if (fixed && scientific) fixed = false; // scientific takes precedence
-	if (!fixed && !scientific) scientific = true; // defaultfloat -> scientific
-	// std::ostream::precision() accepts a negative value and operator<< forwards
-	// it unchanged. A negative precision has no meaning as a digit count, and the
-	// scientific branch below would compute neededDigits = 1 + precision < 0 and
-	// then index the digits vector with static_cast<size_t>(neededDigits), which
-	// is an out-of-bounds read. Normalise here so both branches see a digit count
-	// of at least zero. See #1404.
+	if (fixed && scientific) fixed = false; // hexfloat is not supported: scientific takes precedence
+	const bool general = !fixed && !scientific;   // defaultfloat: %g
+	// std::ostream::precision() accepts a negative value and operator<< forwards it unchanged. A
+	// negative precision has no meaning as a digit count: treat it as 0 (#1404), and %g reads 0 as 1.
 	if (precision < 0) precision = 0;
+	const long long P = (precision == 0) ? 1 : static_cast<long long>(precision);   // %g significant digits
 
 	if (_nan) {
 		s = _sign ? (uppercase ? "SNAN" : "snan") : (uppercase ? "QNAN" : "qnan");
@@ -107,12 +115,12 @@ std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std
 			s += uppercase ? "INF" : "inf";
 		}
 		else if (_zero) {
+			// as printf prints 0.0: 0.000000, 0.000000e+00, and 0 for %g (0.00000 with showpoint)
+			const long long fractionDigits = general ? (showpoint ? P - 1 : 0) : static_cast<long long>(precision);
 			s += '0';
-			if (precision > 0) {
-				s += '.';
-				s.append(static_cast<size_t>(precision), '0');
-			}
-			if (!fixed) {
+			if (fractionDigits > 0 || showpoint) s += '.';
+			s.append(static_cast<size_t>(fractionDigits), '0');
+			if (scientific) {
 				s += uppercase ? "E+00" : "e+00";
 			}
 		}
@@ -141,57 +149,39 @@ std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std
 			// If effExp >= 0: multiply sig by 2^effExp
 			// If effExp < 0:  sig * 2^(-|e|) = sig * 5^|e| / 10^|e|
 			//   so multiply sig by 5^|e| and remember |e| implied fractional digits
+			if (effExp > 100000 || effExp < -100000) {
+				// Extreme case: an approximate scientific notation from the significand and the
+				// binary exponent, as the exact expansion would have over 30000 digits
+				double sigVal = static_cast<double>(_significand);
+				double log10Val = static_cast<double>(effExp) * 0.30102999566398119521 + std::log10(sigVal);
+				long long decExp = static_cast<long long>(std::floor(log10Val));
+				double mantissa = std::pow(10.0, log10Val - static_cast<double>(decExp));
+				if (mantissa >= 10.0) { mantissa /= 10.0; ++decExp; }
+				if (mantissa < 1.0) { mantissa *= 10.0; --decExp; }
+				std::ostringstream oss;
+				if (showpoint) oss << std::showpoint;
+				if (general) {
+					oss.precision(static_cast<std::streamsize>(P));   // %g of a mantissa in [1, 10) has no exponent
+				}
+				else {
+					oss.precision(precision);
+					oss << std::fixed;
+				}
+				oss << mantissa;
+				s += oss.str();
+				s += uppercase ? 'E' : 'e';
+				append_exponent(s, decExp);
+				goto apply_width;
+			}
 
 			long long impliedFracDigits = 0;
-
 			if (effExp > 0) {
-				if (effExp > 100000) {
-					// Extreme case: compute approximate scientific notation
-					// from significand and binary exponent directly.
-					// decimal exponent = effExp * log10(2) + log10(sig_value)
-					double sigVal = static_cast<double>(_significand);
-					double log10Val = effExp * 0.30102999566398119521 + std::log10(sigVal);
-					long long decExp = static_cast<long long>(std::floor(log10Val));
-					double mantissa = std::pow(10.0, log10Val - decExp);
-					if (mantissa >= 10.0) { mantissa /= 10.0; ++decExp; }
-					if (mantissa < 1.0) { mantissa *= 10.0; --decExp; }
-					std::ostringstream oss;
-					oss.precision(precision);
-					oss << std::fixed << mantissa;
-					if (!fixed) {
-						s += oss.str();
-						s += uppercase ? 'E' : 'e';
-						append_exponent(s, decExp);
-					} else {
-						// fixed with extreme exponent: just show the approximate value
-						s += oss.str();
-						s += uppercase ? 'E' : 'e';
-						append_exponent(s, decExp);
-					}
-					goto apply_width;
-				}
 				support::decimal pow2;
 				pow2.powerOf2(static_cast<size_t>(effExp));
 				support::mul(sig, pow2);
 			}
 			else if (effExp < 0) {
 				long long absExp = -effExp;
-				if (absExp > 100000) {
-					// Extreme case: compute approximate scientific notation
-					double sigVal = static_cast<double>(_significand);
-					double log10Val = effExp * 0.30102999566398119521 + std::log10(sigVal);
-					long long decExp = static_cast<long long>(std::floor(log10Val));
-					double mantissa = std::pow(10.0, log10Val - decExp);
-					if (mantissa >= 10.0) { mantissa /= 10.0; ++decExp; }
-					if (mantissa < 1.0) { mantissa *= 10.0; --decExp; }
-					std::ostringstream oss;
-					oss.precision(precision);
-					oss << std::fixed << mantissa;
-					s += oss.str();
-					s += uppercase ? 'E' : 'e';
-					append_exponent(s, decExp);
-					goto apply_width;
-				}
 				support::decimal pow5 = power_of_five(static_cast<size_t>(absExp));
 				support::mul(sig, pow5);
 				impliedFracDigits = absExp;
@@ -199,109 +189,99 @@ std::string blocktriple<fbits, op, bt>::to_string(std::streamsize precision, std
 
 			sig.unpad();
 
-			// Step 4: determine digit layout
-			// sig now represents the exact value * 10^impliedFracDigits
-			// Total decimal digits in sig
+			// Step 4: the exact digits, most significant first: value = 0.d0 d1 d2 ... * 10^(sciExponent + 1)
 			long long totalDigits = static_cast<long long>(sig.size());
-			// Position of decimal point: sciExponent is the power-of-10 of the MSD
 			long long sciExponent = (totalDigits - 1) - impliedFracDigits;
-
-			// Step 5: extract digits MSD-first into a vector
 			std::vector<int> digits(static_cast<size_t>(totalDigits));
 			for (long long i = 0; i < totalDigits; ++i) {
 				digits[static_cast<size_t>(i)] = sig[static_cast<size_t>(totalDigits - 1 - i)];
 			}
 
-			// Step 6: determine how many digits we need and round
-			long long neededDigits;
-			if (fixed) {
-				// fixed: we need (sciExponent + 1) integer digits + precision fraction digits
-				neededDigits = sciExponent + 1 + precision;
-				if (neededDigits < 1) neededDigits = 1;
-			}
-			else {
-				// scientific: 1 integer digit + precision fraction digits
-				neededDigits = 1 + precision;
-			}
-
-			// Round at the boundary
-			if (neededDigits < totalDigits) {
-				int roundDigit = digits[static_cast<size_t>(neededDigits)];
-				if (roundDigit >= 5) {
-					// propagate carry
-					long long k = neededDigits - 1;
+			// Step 5: keep K significant digits, rounding to nearest, ties to even. K can be 0 or
+			// negative in fixed notation: the value is then below the last printed place, and rounds
+			// to 0 or, past half of that place, up to one unit of it.
+			auto roundToDigits = [&](long long K) {
+				if (K >= totalDigits) return;
+				bool up = false;
+				if (K >= 0) {
+					const int roundDigit = digits[static_cast<size_t>(K)];
+					bool sticky = false;
+					for (long long i = K + 1; i < totalDigits && !sticky; ++i) sticky = (digits[static_cast<size_t>(i)] != 0);
+					const bool odd = (K > 0) && (digits[static_cast<size_t>(K - 1)] & 1);
+					up = (roundDigit > 5) || (roundDigit == 5 && (sticky || odd));
+				}
+				const long long keep = (K > 0) ? K : 0;
+				digits.resize(static_cast<size_t>(keep));
+				if (up) {
+					long long k = keep - 1;
 					while (k >= 0) {
-						digits[static_cast<size_t>(k)]++;
-						if (digits[static_cast<size_t>(k)] < 10) break;
+						if (++digits[static_cast<size_t>(k)] < 10) break;
 						digits[static_cast<size_t>(k)] = 0;
 						--k;
 					}
 					if (k < 0) {
-						// carry out of MSD: insert a 1 at front
+						// carry out of the most significant digit, or K == 0: one unit at the next place up
 						digits.insert(digits.begin(), 1);
-						totalDigits++;
-						sciExponent++;
-						// neededDigits stays same, but we may have one more digit
+						if (K > 0) digits.pop_back();   // keep K digits: the last one is a carried 0
+						sciExponent += (K > 0) ? 1 : (1 - K);
 					}
 				}
-				digits.resize(static_cast<size_t>(neededDigits));
-				totalDigits = neededDigits;
-			}
-			else if (neededDigits > totalDigits) {
-				// pad with trailing zeros
-				digits.resize(static_cast<size_t>(neededDigits), 0);
-				totalDigits = neededDigits;
-			}
+				else if (keep == 0) {
+					sciExponent = 0;   // rounded to zero
+				}
+				totalDigits = static_cast<long long>(digits.size());
+			};
 
-			// Step 7: format the digits
-			if (fixed) {
-				long long intDigits = sciExponent + 1;
-				if (intDigits <= 0) {
-					s += "0.";
-					for (long long z = 0; z < -intDigits && z < precision; ++z) s += '0';
-					long long remaining = precision - (-intDigits);
-					if (remaining < 0) remaining = 0;
-					for (long long i = 0; i < remaining && i < totalDigits; ++i) {
-						s += static_cast<char>('0' + digits[static_cast<size_t>(i)]);
-					}
-					// pad if needed
-					long long written = (-intDigits) + std::min(remaining, totalDigits);
-					for (long long i = written; i < precision; ++i) s += '0';
+			// the digit at decimal place 10^e, 0 outside the kept digits
+			auto digitAt = [&](long long e) -> int {
+				const long long i = sciExponent - e;
+				return (i >= 0 && i < totalDigits) ? digits[static_cast<size_t>(i)] : 0;
+			};
+
+			auto formatFixed = [&](long long fractionDigits) {
+				roundToDigits(sciExponent + 1 + fractionDigits);
+				if (totalDigits == 0 || sciExponent < 0) {
+					s += '0';
 				}
 				else {
-					for (long long i = 0; i < intDigits && i < totalDigits; ++i) {
-						s += static_cast<char>('0' + digits[static_cast<size_t>(i)]);
-					}
-					// pad integer part if digits ran out
-					for (long long i = totalDigits; i < intDigits; ++i) s += '0';
-					if (precision > 0) {
-						s += '.';
-						for (long long i = intDigits; i < intDigits + precision; ++i) {
-							if (i < totalDigits)
-								s += static_cast<char>('0' + digits[static_cast<size_t>(i)]);
-							else
-								s += '0';
-						}
-					}
+					for (long long e = sciExponent; e >= 0; --e) s += static_cast<char>('0' + digitAt(e));
 				}
-			}
-			else {
-				// scientific: d.dddddde+/-EEE
-				if (totalDigits > 0)
-					s += static_cast<char>('0' + digits[0]);
-				else
-					s += '0';
-				if (precision > 0) {
-					s += '.';
-					for (long long i = 1; i <= precision; ++i) {
-						if (i < totalDigits)
-							s += static_cast<char>('0' + digits[static_cast<size_t>(i)]);
-						else
-							s += '0';
-					}
-				}
+				if (fractionDigits > 0 || showpoint) s += '.';
+				for (long long e = -1; e >= -fractionDigits; --e) s += static_cast<char>('0' + digitAt(e));
+			};
+
+			auto formatScientific = [&](long long fractionDigits) {
+				roundToDigits(1 + fractionDigits);
+				s += static_cast<char>('0' + digitAt(sciExponent));
+				if (fractionDigits > 0 || showpoint) s += '.';
+				for (long long e = sciExponent - 1; e >= sciExponent - fractionDigits; --e) s += static_cast<char>('0' + digitAt(e));
 				s += uppercase ? 'E' : 'e';
 				append_exponent(s, sciExponent);
+			};
+
+			if (fixed) {
+				formatFixed(static_cast<long long>(precision));
+			}
+			else if (scientific) {
+				formatScientific(static_cast<long long>(precision));
+			}
+			else {
+				// %g: the exponent X is that of the value rounded to P significant digits
+				roundToDigits(P);
+				const long long X = sciExponent;
+				const size_t mark = s.size();
+				if (X >= -4 && X < P) formatFixed(P - 1 - X); else formatScientific(P - 1);
+				if (!showpoint) {
+					// remove trailing zeros of the fraction, then a bare '.'
+					const size_t ePos = s.find_first_of("eE", mark);
+					std::string tail = (ePos == std::string::npos) ? std::string() : s.substr(ePos);
+					std::string body = (ePos == std::string::npos) ? s : s.substr(0, ePos);
+					if (body.find('.', mark) != std::string::npos) {
+						while (!body.empty() && body.back() == '0') body.pop_back();
+						if (!body.empty() && body.back() == '.') body.pop_back();
+					}
+					s = body + tail;
+				}
 			}
 		}
 	}

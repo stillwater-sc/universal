@@ -36,6 +36,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const posit<nbits, es, bt>& 
 	return ostr << ss.str();
 #else
 	std::ios_base::fmtflags fmt = ostr.flags();
+	bool bShowpoint  = (fmt & std::ios_base::showpoint) != 0;
 	std::streamsize prec = ostr.precision();
 	std::streamsize width = ostr.width();
 	char fillChar = ostr.fill();
@@ -65,6 +66,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const posit<nbits, es, bt>& 
 		if (bScientific) oss << std::scientific;
 		if (bUppercase) oss << std::uppercase;
 		if (bShowpos) oss << std::showpos;
+		if (bShowpoint) oss << std::showpoint;
 		oss << static_cast<double>(p);
 		std::string s = oss.str();
 		if (width > 0 && s.length() < static_cast<size_t>(width)) {
@@ -79,7 +81,7 @@ inline std::ostream& operator<<(std::ostream& ostr, const posit<nbits, es, bt>& 
 	} else {
 		auto v = p.template to_value<BlockTripleOperator::REP>();
 		return ostr << v.to_string(prec, width, bFixed, bScientific,
-		                            bInternal, bLeft, bShowpos, bUppercase, fillChar);
+		                            bInternal, bLeft, bShowpos, bUppercase, fillChar, bShowpoint);
 	}
 #endif
 }
