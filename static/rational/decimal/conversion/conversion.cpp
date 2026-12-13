@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <universal/number/rational/rational.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/rational_test_suite.hpp>
 
 
 namespace sw { namespace universal {
@@ -85,7 +86,7 @@ namespace sw { namespace universal {
 } }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -106,7 +107,7 @@ try {
 
 	std::string test_suite  = "decimal rational conversion validation";
 	std::string test_tag    = "decimal rational conversion";
-	bool reportTestCases    = false;
+	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
@@ -127,10 +128,20 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-
+	// rational -> native rounds once, and native -> rational is the closest rational the type holds (#2207)
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd8, float>(reportTestCases, 2000, 1)), "rd8 -> float", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd8, double>(reportTestCases, 2000, 2)), "rd8 -> double", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd16, float>(reportTestCases, 2000, 3)), "rd16 -> float", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd16, double>(reportTestCases, 2000, 4)), "rd16 -> double", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd32, float>(reportTestCases, 2000, 5)), "rd32 -> float", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd32, double>(reportTestCases, 2000, 6)), "rd32 -> double", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyNativeToRational<rational<2, base10>>(reportTestCases, 200, 7)), "double -> rational<2, base10>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyNativeToRational<rational<3, base10>>(reportTestCases, 50, 8)), "double -> rational<3, base10>", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
+	nrOfFailedTestCases += ReportTestResult((VerifyRationalToNative<rd32, double>(reportTestCases, 200000, 9)), "rd32 -> double", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyNativeToRational<rational<3, base10>>(reportTestCases, 2000, 10)), "double -> rational<3, base10>", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_3

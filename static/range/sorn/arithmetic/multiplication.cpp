@@ -6,59 +6,11 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
 #include <universal/number/sorn/sorn.hpp>
-#include <universal/verification/test_suite.hpp>    // there is a generic VerifyMultiplication here
-
-namespace sw { namespace universal {
-
-	//template<typename SornType,
-	//	std::enable_if_t<is_sorn<SornType>, SornType> = 0
-	//>
-	template<typename SornType>
-	int VerifyMultiplication_(bool reportTestCases) {
-		constexpr size_t nbits = SornType::nbits;
-		// using value_type = typename SornType::value_type;
-
-		SornType s;
-		std::cerr << "SORN type : " << type_tag(s) << " : nbits = " << nbits << '\n';
-
-		constexpr size_t NR_ENCODINGS = 16; // (1ull << nbits);
-
-		int nrOfFailedTestCases = 0;
-
-		SornType a, b, c, cref;
-		for (size_t i = 0; i < NR_ENCODINGS; ++i) {
-			a.setbits(i);
-			double da = double(a);
-			for (size_t j = 0; j < NR_ENCODINGS; ++j) {
-				b.setbits(j);
-				double db = double(b);
-
-				double ref = da + db;
-				c = a + b;
-				cref = ref;
-				//std::cout << "ref  : " << to_binary(ref) << " : " << ref << '\n';
-				//std::cout << "cref : " << std::setw(68) << to_binary(cref) << " : " << cref << '\n';
-				if (c != cref) {
-					if (c.isnan() && cref.isnan()) continue; // NaN non-equivalence
-					++nrOfFailedTestCases;
-					if (reportTestCases) ReportBinaryArithmeticError("FAIL", "+", a, b, c, cref);
-					//std::cout << "ref  : " << to_binary(ref) << " : " << ref << '\n';
-					//std::cout << "cref : " << std::setw(68) << to_binary(cref) << " : " << cref << '\n';
-				}
-				else {
-					if (reportTestCases) ReportBinaryArithmeticSuccess("PASS", "+", a, b, c, ref);
-				}
-				if (nrOfFailedTestCases > 24) return nrOfFailedTestCases;
-			}
-		}
-		return nrOfFailedTestCases;
-	}
-
-} }  // namespace sw::universal
-
+#include <universal/verification/test_suite.hpp>
+#include <universal/verification/sorn_test_suite.hpp>
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -79,33 +31,33 @@ try {
 
 	std::string test_suite  = "sorn multiplication validation";
 	std::string test_tag    = "multiplication";
-	bool reportTestCases    = false;
+	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
+	using SmallSorn  = sorn<0, 2, 2>;                   // linear, 7 intervals
+	using LinSorn    = sorn<0, 4, 8>;                   // linear, 19 intervals
+	using LogSorn    = sorn<-2, 2, 1, 0, 1, 1, 1, 1>;   // logarithmic
+	using NoZeroSorn = sorn<0, 2, 2, 1, 1, 1, 1, 0>;    // linear, no exact zero
+
 #if MANUAL_TESTING
-	
-	using FloatSorn = sorn<0, 4, 8 >; // set up SORN datatype (linear);
-
-	FloatSorn a, b, c;
-	c = a * b;
-
-	// TestCase< FloatSorn, float>(TestCaseOperator::ADD, 0.5f, -0.5f);
-
-	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication_<FloatSorn>(reportTestCases), "sorn<float>", test_tag);
+	SmallSorn a(0.75), b(1.25);
+	std::cout << a << " * " << b << " = " << (a * b) << '\n';
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
-	using FloatSorn = sorn;
 
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyMultiplication<FloatSorn>(reportTestCases), "sorn<float>", test_tag);
+	// every pair of contiguous finite spans; enclosure.cpp checks that the result contains x * y
+	nrOfFailedTestCases += ReportTestResult(VerifyTightness<SmallSorn>('*', reportTestCases), "sorn<0,2,2> spans", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyTightness<LogSorn>('*', reportTestCases), "sorn<-2,2,1,log> spans", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyTightness<NoZeroSorn>('*', reportTestCases), "sorn<0,2,2,nozero> spans", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyTightness<LinSorn>('*', reportTestCases), "sorn<0,4,8> spans", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_2
-	
 #endif
 
 #if REGRESSION_LEVEL_3

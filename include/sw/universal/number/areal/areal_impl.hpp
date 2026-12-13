@@ -230,10 +230,12 @@ public:
 		case SpecificValue::infneg:
 			maxneg();
 			break;
+		case SpecificValue::nar:   // as cfloat: areal has no NaR, the quiet NaN stands in
 		case SpecificValue::qnan:
+			setnan(NAN_TYPE_QUIET);  // all three set the signalling NaN, so qnan was signalling (#2207)
+			break;
 		case SpecificValue::snan:
-		case SpecificValue::nar:
-			setnan();
+			setnan(NAN_TYPE_SIGNALLING);
 			break;
 		default:
 			zero();
@@ -1002,6 +1004,19 @@ public:
 		return *this *= areal(rhs);  // injected class name preserves bt
 	}
 	constexpr areal& operator/=(const areal& rhs) {
+#if AREAL_THROW_ARITHMETIC_EXCEPTION
+		// as cfloat does: a signalling NaN operand and a zero divisor throw, a quiet NaN still gives
+		// NaN. The switch defined these exceptions and threw none of them, so x / 0 was inf (#2207).
+		if (rhs.isnan(NAN_TYPE_SIGNALLING)) throw areal_divide_by_nan();
+		if (isnan(NAN_TYPE_SIGNALLING)) throw areal_operand_is_nan();
+		if (!isnan() && !rhs.isnan() && rhs.iszero()) throw areal_divide_by_zero();
+		// past those, a NaN operand is quiet, and the result stays quiet: a signalling result would
+		// throw at the next division
+		if (isnan() || rhs.isnan()) {
+			setnan(NAN_TYPE_QUIET);
+			return *this;
+		}
+#endif
 		// special case handling of NaN
 		if (isnan() || rhs.isnan()) {
 			setnan();

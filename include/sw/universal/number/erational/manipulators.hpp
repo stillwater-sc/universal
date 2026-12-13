@@ -14,6 +14,7 @@
 #include <string>
 #include <sstream>
 
+#include <universal/number/edecimal/manipulators.hpp>   // to_string(edecimal)
 #include <universal/number/erational/core.hpp>
 
 namespace sw { namespace universal {
@@ -26,12 +27,15 @@ namespace sw { namespace universal {
 		return "erational";
 	}
 
-// generate an ASCII erational string
+// generate an ASCII erational string: the sign, then numerator/denominator, as operator<< prints
+// it. It printed "TBD", or "-TBD" for a negative value (#2207).
 inline std::string to_string(const erational& d) {
-	std::stringstream str;
-	if (d.isneg()) str << '-';
-	str << "TBD";
-	return str.str();
+	std::string str;
+	if (d.isneg()) str.push_back('-');
+	str += to_string(d.top());
+	str.push_back('/');
+	str += to_string(d.bottom());
+	return str;
 }
 
 }} // namespace sw::universal

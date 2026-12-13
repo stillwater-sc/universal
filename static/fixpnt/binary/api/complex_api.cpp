@@ -16,6 +16,7 @@
 // second: enable fixpnt arithmetic exceptions
 #define FIXPNT_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/fixpnt/fixpnt.hpp>
+#include <universal/math/complex.hpp>   // sw::universal::complex, for the regression checks
 #include <universal/verification/fixpnt_test_suite.hpp>
 
 namespace sw::universal::complex_literals {
@@ -34,7 +35,7 @@ namespace sw::universal::complex_literals {
 
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -44,9 +45,9 @@ namespace sw::universal::complex_literals {
 #undef REGRESSION_LEVEL_3
 #undef REGRESSION_LEVEL_4
 #define REGRESSION_LEVEL_1 1
-#define REGRESSION_LEVEL_2 1
-#define REGRESSION_LEVEL_3 1
-#define REGRESSION_LEVEL_4 1
+#define REGRESSION_LEVEL_2 0
+#define REGRESSION_LEVEL_3 0
+#define REGRESSION_LEVEL_4 0
 #endif
 
 int main()
@@ -195,7 +196,47 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-
+	{
+		// the manual branch's examples, checked: their results are exact in fixpnt<8,4> (#2207).
+		// They use Universal's own complex<T>: std::complex<T> for a T that is not a native float is
+		// unspecified (ISO 26.2/2), and libc++'s operator* calls std::isinf and std::copysign on T,
+		// which do not compile for fixpnt (Android NDK).
+		using Real = sw::universal::fixpnt<8, 4>;
+		using Complex = sw::universal::complex<Real>;
+		int nrOfFailures = 0;
+		auto expect = [&](const Complex& got, double re, double im, const char* what) {
+			if (!(got.real() == Real(re)) || !(got.imag() == Real(im))) {
+				++nrOfFailures;
+				if (reportTestCases) std::cerr << "FAIL: " << what << " = " << got << ", expected (" << re << ',' << im << ")\n";
+			}
+		};
+		const Complex i(Real(0), Real(1));
+		const Complex z4(Real(1), Real(2)), z5(Real(1), Real(-2));
+		expect(i * i, -1.0, 0.0, "i * i");
+		expect(z4 * z5, 5.0, 0.0, "(1+2i)*(1-2i)");
+		expect(z4 + z5, 2.0, 0.0, "(1+2i)+(1-2i)");
+		expect(z4 - z5, 0.0, 4.0, "(1+2i)-(1-2i)");
+		expect(conj(z4), 1.0, -2.0, "conj(1+2i)");
+		expect(z4 * Real(2), 2.0, 4.0, "(1+2i)*2");
+		expect(Real(3) * z4, 3.0, 6.0, "3*(1+2i)");
+		expect(Complex(Real(0.5), Real(-0.25)) * Complex(Real(-2), Real(4)), 0.0, 2.5, "(0.5-0.25i)*(-2+4i)");
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "complex<fixpnt<8,4>>", "arithmetic");
+	}
+	{
+		// fixpnt<4,3> saturates: 1 is past maxpos, 0.875
+		using FixedPoint = sw::universal::fixpnt<4, 3, sw::universal::Saturate, uint8_t>;
+		int nrOfFailures = 0;
+		const FixedPoint one = 1, minus_one = -1;
+		if (!(one == FixedPoint(0.875))) ++nrOfFailures;
+		if (!(minus_one == FixedPoint(-1.0))) ++nrOfFailures;
+		if (!(copysign(one, minus_one) == FixedPoint(-0.875))) ++nrOfFailures;
+		const sw::universal::complex<FixedPoint> z1{ FixedPoint(1.0f), FixedPoint(1.0f) };
+		if (!(z1.real() == FixedPoint(0.875)) || !(z1.imag() == FixedPoint(0.875))) ++nrOfFailures;
+		const sw::universal::fixpnt<8, 4> fp = 1.0f;
+		if (isinf(fp) || isnan(fp)) ++nrOfFailures;
+		if (nrOfFailures > 0 && reportTestCases) std::cerr << "FAIL: fixpnt<4,3,Saturate> special values\n";
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "fixpnt<4,3,Saturate>", "saturation");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2
