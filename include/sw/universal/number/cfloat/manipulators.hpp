@@ -571,6 +571,7 @@ inline std::string info_print(const CfloatType& p, int printPrecision = 17) {
 	else {
 		blocktriple<cfbits, BlockTripleOperator::REP, bt> a;
 		p.normalize(a);
+		if (p.iszero()) a.setzero(p.sign());   // normalize() drops the sign of a zero; operator<< restores it too
 		s << a.to_string(printPrecision, 0, false, false, false, false, false, false, ' ');
 	}
 	return s.str();

@@ -11,6 +11,7 @@
 #define INTEGER_THROW_ARITHMETIC_EXCEPTION 1
 // configure the posit arithmetic
 #include <universal/number/posit/posit.hpp>
+#include <universal/number/cfloat/cfloat.hpp>
 // configure the integer arithmetic class
 #include <universal/number/integer/integer.hpp>
 #include <universal/number/fixpnt/fixpnt.hpp>
@@ -18,6 +19,8 @@
 #include <random>
 #include <sstream>
 #include <cstdlib>
+#include <cmath>
+#include <cstdint>
 
 using namespace sw::universal;
 
@@ -168,31 +171,107 @@ int VerifyPrintRoundTrip(bool reportTestCases, std::streamsize precision, int nr
 	return nrOfFailedTestCases;
 }
 
-// A posit prints as the double of the same value does. It does not yet: ties round up, fixed
-// notation truncates, and defaultfloat prints scientific (#2231). Enable with POSIT_PRINT_2231_FIXED.
-#define POSIT_PRINT_2231_FIXED 0
-#if POSIT_PRINT_2231_FIXED
-template<typename Posit>
-int VerifyPositAgainstDouble(bool reportTestCases, int nrOfRandoms) {
-	std::mt19937_64 rng(2231);
+// A posit or a cfloat prints as the double of the same value does, in every float field (#2231):
+// ties round to even, fixed notation rounds, and defaultfloat is %g. Every value of these types is
+// exact in a double, so the strings must match. Random encodings, plus both zeros; showpoint is
+// left to VerifyShowpoint, as glibc drops a digit under %#g when rounding carries into a new power
+// of ten (%#.2g of 99.625 is 1.e+02 there; the C standard and these types give 1.0e+02).
+// %g without showpoint removes the trailing zeros of the fraction and a bare '.' (C17 7.21.6.1).
+// Apple's libc keeps one when rounding carries into a new power of ten: %.2g of -199.6 prints
+// -2.0e+02 there, -2e+02 under glibc and the standard. The host's string is normalized to the
+// standard before the comparison; on a conforming host this changes nothing.
+std::string StandardGeneral(std::string s) {
+	const std::size_t ePos = s.find_first_of("eE");
+	const std::string tail = (ePos == std::string::npos) ? std::string() : s.substr(ePos);
+	std::string body = (ePos == std::string::npos) ? s : s.substr(0, ePos);
+	if (body.find('.') != std::string::npos) {
+		while (!body.empty() && body.back() == '0') body.pop_back();
+		if (!body.empty() && body.back() == '.') body.pop_back();
+	}
+	return body + tail;
+}
+
+template<typename Number>
+int VerifyPrintAgainstDouble(bool reportTestCases, int nrOfRandoms, std::uint64_t seed) {
+	std::mt19937_64 rng(seed);
 	int nrOfFailedTestCases = 0;
 	for (int i = 0; i < nrOfRandoms; ++i) {
-		Posit v;
+		Number v;
 		v.setbits(rng());
-		if (v.isnar()) continue;
-		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific), std::ios_base::fmtflags(std::ios_base::fixed) }) {
-			for (std::streamsize precision : { 0, 2, 6, 12 }) {
-				std::string got = PrintWith(v, flags, precision), expected = PrintWith(double(v), flags, precision);
-				if (got != expected) {
-					++nrOfFailedTestCases;
-					if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " flags " << flags << " precision " << precision << " : " << got << " expected " << expected << '\n';
+		if (i == 0) v = Number(0);
+		if (i == 1) v = -Number(0);
+		const double d = double(v);
+		if (std::isnan(d) || std::isinf(d)) continue;
+		for (auto field : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific), std::ios_base::fmtflags(std::ios_base::fixed) }) {
+			for (auto style : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::uppercase | std::ios_base::showpos) }) {
+				for (std::streamsize precision : { 0, 1, 2, 3, 6, 12, 17 }) {
+					if ((field & std::ios_base::fixed) && std::fabs(d) > 1.0e30) continue;   // hundreds of digits
+					const std::string got = PrintWith(v, field | style, precision);
+					const std::string host = PrintWith(d, field | style, precision);
+					const std::string expected = (field == std::ios_base::fmtflags(0)) ? StandardGeneral(host) : host;
+					if (got != expected) {
+						++nrOfFailedTestCases;
+						if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << type_tag(v) << " flags " << (field | style) << " precision " << precision << " : " << got << " expected " << expected << '\n';
+					}
 				}
 			}
 		}
 	}
 	return nrOfFailedTestCases;
 }
-#endif
+
+// Findings on #2236: the extreme-exponent path printed two exponents when the approximate mantissa
+// rounded up to 10 (1e+01e+30127) and was off by a factor 2^radix, and cfloat's info_print dropped
+// the sign of -0
+int VerifyPrintEdgeCases(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	auto check = [&](const std::string& got, const std::string& expected, const char* what) {
+		if (got != expected) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: " << what << " : " << got << " expected " << expected << '\n';
+		}
+	};
+	// past a binary exponent of 100000 the digits are approximated from the significand and the scale
+	blocktriple<1, BlockTripleOperator::REP> big;
+	big.set(false, 100083, 2);   // 2^100083 ~= 9.6617554e+30127: one significant digit carries to 1e+30128
+	check(big.to_string(1, 0, false, false), "1e+30128", "2^100083, %.1g");
+	check(big.to_string(0, 0, false, true), "1e+30128", "2^100083, %.0e");
+	check(big.to_string(2, 0, false, false), "9.7e+30127", "2^100083, %.2g");
+	big.set(false, 100084, 2);   // 2^100084 ~= 1.9323511e+30128 (it printed 9.66e+30127, off by 2^radix)
+	check(big.to_string(4, 0, false, true), "1.9324e+30128", "2^100084, %.4e");
+	big.set(true, -100084, 2);   // -2^-100084 ~= -5.175043e-30129
+	check(big.to_string(3, 0, false, false), "-5.18e-30129", "-2^-100084, %.3g");
+	using Cfloat = cfloat<32, 8, std::uint32_t, true, false, false>;
+	Cfloat nz(0); nz = -nz;
+	const std::string info = info_print(nz, 6);
+	check(info.substr(info.find(": value ") + 8), "-0", "cfloat info_print(-0)");
+	return nrOfFailedTestCases;
+}
+
+// showpoint keeps the '.' and, under %g, the trailing zeros; the expected strings are the C standard's
+template<typename Number>
+int VerifyShowpoint(bool reportTestCases) {
+	struct Case { double value; std::ios_base::fmtflags field; std::streamsize precision; const char* expected; };
+	const Case cases[] = {
+		{ 1.5,    std::ios_base::fmtflags(0),             6, "1.50000" },
+		{ 2.0,    std::ios_base::fmtflags(0),             3, "2.00" },
+		{ 0.0,    std::ios_base::fmtflags(0),             6, "0.00000" },
+		{ 99.625, std::ios_base::fmtflags(0),             2, "1.0e+02" },
+		{ 9.875,  std::ios_base::fmtflags(0),             2, "9.9" },
+		{ 4.5,    std::ios_base::fixed,                   0, "4." },
+		{ 4.5,    std::ios_base::scientific,              0, "4.e+00" },
+		{ 0.0,    std::ios_base::fixed,                   0, "0." },
+	};
+	int nrOfFailedTestCases = 0;
+	for (const Case& c : cases) {
+		const std::string got = PrintWith(Number(c.value), c.field | std::ios_base::showpoint, c.precision);
+		if (got != c.expected) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: " << type_tag(Number()) << " showpoint " << c.value << " precision " << c.precision << " : " << got << " expected " << c.expected << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
@@ -247,10 +326,13 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< fixpnt<32,16> >(reportTestCases, 6, 1000, 2), test_tag, "fixpnt<32,16> exact decimal");
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< posit<16, 1> >(reportTestCases, 17, 1000, 3), test_tag, "posit<16,1> round trip");
 	nrOfFailedTestCases += ReportTestResult(VerifyPrintRoundTrip< posit<32, 2> >(reportTestCases, 17, 1000, 4), test_tag, "posit<32,2> round trip");
-#if POSIT_PRINT_2231_FIXED
-	nrOfFailedTestCases += ReportTestResult(VerifyPositAgainstDouble< posit<16, 1> >(reportTestCases, 1000), test_tag, "posit<16,1> against double");
-	nrOfFailedTestCases += ReportTestResult(VerifyPositAgainstDouble< posit<32, 2> >(reportTestCases, 1000), test_tag, "posit<32,2> against double");
-#endif
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< posit<16, 1> >(reportTestCases, 500, 5), test_tag, "posit<16,1> prints as double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< posit<32, 2> >(reportTestCases, 500, 6), test_tag, "posit<32,2> prints as double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< cfloat<16, 5, std::uint16_t, true, false, false> >(reportTestCases, 500, 7), test_tag, "cfloat<16,5> prints as double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintAgainstDouble< cfloat<32, 8, std::uint32_t, true, false, false> >(reportTestCases, 500, 8), test_tag, "cfloat<32,8> prints as double");
+	nrOfFailedTestCases += ReportTestResult(VerifyPrintEdgeCases(reportTestCases), test_tag, "extreme exponent and info_print -0");
+	nrOfFailedTestCases += ReportTestResult(VerifyShowpoint< posit<32, 2> >(reportTestCases), test_tag, "posit<32,2> showpoint");
+	nrOfFailedTestCases += ReportTestResult(VerifyShowpoint< cfloat<32, 8, std::uint32_t, true, false, false> >(reportTestCases), test_tag, "cfloat<32,8> showpoint");
 #endif
 
 #if REGRESSION_LEVEL_2

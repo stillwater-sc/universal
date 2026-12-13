@@ -408,7 +408,7 @@ public:
 	std::string to_string(std::streamsize precision = 7, std::streamsize width = 0,
 		bool fixed = false, bool scientific = true, bool internal = false,
 		bool left = false, bool showpos = false, bool uppercase = false,
-		char fill = ' ') const;
+		char fill = ' ', bool showpoint = false) const;
 
 	void constexprClassParameters() const;
 
