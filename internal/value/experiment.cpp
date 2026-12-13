@@ -13,6 +13,7 @@
 #include <universal/internal/value/value.hpp>		// TODO remove: INTERNAL class: not part of the public Universal API
 #include <universal/verification/test_suite.hpp>
 #include <sstream>
+#include <limits>
 
 using namespace sw::universal;
 using namespace sw::universal::internal;
@@ -220,6 +221,9 @@ int VerifyStreamFlags(bool reportTestCases) {
 		{ print(inf, std::ios_base::fmtflags(0), 6), "inf" },
 		{ print(inf, std::ios_base::showpos, 6), "+inf" },
 		{ print(ninf, std::ios_base::fmtflags(0), 6), "-inf" },
+		{ print(inf, std::ios_base::uppercase, 6), print(std::numeric_limits<float>::infinity(), std::ios_base::uppercase, 6) },
+		{ print(ninf, std::ios_base::uppercase | std::ios_base::showpos, 6), print(-std::numeric_limits<float>::infinity(), std::ios_base::uppercase | std::ios_base::showpos, 6) },
+		{ print(inf, std::ios_base::uppercase | std::ios_base::showpos, 6), print(std::numeric_limits<float>::infinity(), std::ios_base::uppercase | std::ios_base::showpos, 6) },
 	};
 	for (const auto& [got, expected] : specials) {
 		if (got != expected) {

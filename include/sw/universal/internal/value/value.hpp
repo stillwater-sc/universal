@@ -643,22 +643,13 @@ private:
 template<unsigned nfbits>
 inline std::string convert_to_string(std::ios_base::fmtflags flags, const value<nfbits>& v, std::streamsize precision = -1) {
 	std::stringstream s;
-	if (v.isinf()) {
-		if (v.sign()) {
-			s << "-inf";
-		}
-		else {
-			s << ((flags & std::ios_base::showpos) ? "+inf" : "inf");
-		}
-	}
-	else {
-		// the stream's format flags (scientific, fixed, showpos, uppercase, ...) and precision, as
-		// for a double; the width and fill are applied by operator<<. The flags used to be dropped:
-		// a value<23> printed in std::scientific or std::fixed came out in defaultfloat (#2206).
-		s.flags(flags & ~std::ios_base::adjustfield);
-		if (precision >= 0) s.precision(precision);   // -1: the stream default
-		s << double(v);
-	}
+	// the stream's format flags (scientific, fixed, showpos, uppercase, ...) and precision, as for a
+	// double; the width and fill are applied by operator<<. The flags used to be dropped: a value<23>
+	// printed in std::scientific or std::fixed came out in defaultfloat, and inf ignored uppercase
+	// (#2206). The infinities and NaN go through the double too, so they print as a double's do.
+	s.flags(flags & ~std::ios_base::adjustfield);
+	if (precision >= 0) s.precision(precision);   // -1: the stream default
+	s << double(v);
 	return s.str();
 }
 #else
