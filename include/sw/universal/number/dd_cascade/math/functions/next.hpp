@@ -53,29 +53,7 @@ namespace sw { namespace universal {
 		return between ? closer : next;
 	}
 		
-	/* TODO
-	inline dd nexttoward(dd x, dd target) {
-		double _x(x);
-		if (_x == target) return x;
-		if (target.isnan()) {
-			if (_x.isneg()) {
-				--_x;
-			}
-			else {
-				++_x;
-			}
-		}
-		else {
-			if (_x > target) {
-				--_x;
-			}
-			else {
-				++_x;
-			}
-		}
-		x = _x;
-		return x;
-	}
-	*/
+	// nexttoward takes its target in the type itself: the same step as nextafter (#2238)
+	inline dd_cascade nexttoward(const dd_cascade& x, const dd_cascade& target) { return nextafter(x, target); }
 
 }} // namespace sw::universal

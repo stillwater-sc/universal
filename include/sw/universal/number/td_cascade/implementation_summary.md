@@ -170,7 +170,7 @@ All currently use placeholder implementations. Port from classic td:
 - [ ] `modf()` - Integer/fractional parts
 - [ ] `fmod()`, `remainder()` - Modular arithmetic
 - [ ] `copysign()` - Copy sign
-- [ ] `nextafter()`, `nexttoward()` - Adjacent representable value
+- [x] `nextafter()`, `nexttoward()` - Adjacent representable value (#2238)
 - [ ] `fdim()` - Positive difference
 - [ ] `fmax()`, `fmin()` - Maximum and minimum
 

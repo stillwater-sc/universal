@@ -7,6 +7,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
 #include <universal/number/td_cascade/math/functions/numerics.hpp>
+#include <universal/number/td_cascade/math/functions/next.hpp>
 
 // Phase 1: Low-complexity stub functions (completed)
 #include <universal/number/td_cascade/math/functions/fractional.hpp>
@@ -28,7 +29,6 @@
 #include <universal/number/td_cascade/math/functions/hyperbolic.hpp>
 #include <universal/number/td_cascade/math/functions/error_and_gamma.hpp>
 // Note: classify (fpclassify, isinf, isnan, isfinite, isnormal) in attributes.hpp
-// Note: next (nextafter, ulp) in attributes.hpp or numerics.hpp
 
 namespace sw { namespace universal {
 
@@ -59,7 +59,6 @@ namespace sw { namespace universal {
 
 	// Additional TODO items from classic td:
 	// - modf (extract integer and fractional parts) - in fractional.hpp when ready
-	// - nextafter, nexttoward (adjacent representable value) - in next.hpp when ready
 	// - fdim (positive difference)
 
 }} // namespace sw::universal

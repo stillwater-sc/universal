@@ -55,6 +55,7 @@ int VerifyNextAfter(bool reportTestCases) {
 		if (!(nextafter(b, up) == x)) fail("a step down and back does not return x", x);
 		if (!(nextafter(x, x) == x)) fail("nextafter(x, x) is not x", x);
 		if (!(nextafter(x, a) == a)) fail("nextafter(x, next) is not next", x);
+		if (!(nexttoward(x, up) == a) || !(nexttoward(x, down) == b)) fail("nexttoward differs from nextafter", x);
 	}
 	const Real zero(0.0);
 	const Real tiny(std::numeric_limits<double>::denorm_min());
