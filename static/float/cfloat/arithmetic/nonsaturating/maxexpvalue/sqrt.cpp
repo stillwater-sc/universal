@@ -61,8 +61,25 @@ void CheckNewtonsIteration(Real value) {
 	std::cout << std::setprecision(precision);
 }
 
+// sqrt of the special values: -0 stays -0, a negative argument is NaN, +inf is +inf
+template<typename Cfloat>
+int VerifySqrtSpecialValues(bool reportTestCases) {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	Cfloat zero(0), negzero, one(1), minusone(-1), inf(SpecificValue::infpos), maxpos(SpecificValue::maxpos);
+	negzero.setzero(); negzero.setsign(true);
+	Cfloat r;
+	r = sqrt(zero);     if (!r.iszero() || r.sign())       { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(0) = " << r << '\n'; }
+	r = sqrt(negzero);  if (!r.iszero() || !r.sign())      { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(-0) = " << r << '\n'; }
+	r = sqrt(one);      if (r != one)                       { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(1) = " << r << '\n'; }
+	r = sqrt(minusone); if (!r.isnan())                     { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(-1) = " << r << '\n'; }
+	r = sqrt(inf);      if (!r.isinf() || r.sign())         { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(inf) = " << r << '\n'; }
+	r = sqrt(maxpos);   if (r != Cfloat(std::sqrt(double(maxpos)))) { ++nrOfFailedTestCases; if (reportTestCases) std::cout << "FAIL sqrt(maxpos) = " << r << '\n'; }
+	return nrOfFailedTestCases;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -112,7 +129,25 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	// exhaustive over the positive encodings, against the correctly rounded sqrt in double
+	// (double rounding is innocuous: 2p + 2 <= 53 for every configuration here)
+	{
+		using C8_2  = cfloat< 8, 2, uint8_t,  hasSubnormals, hasMaxExpValues, isSaturating>;
+		using C8_4  = cfloat< 8, 4, uint8_t,  hasSubnormals, hasMaxExpValues, isSaturating>;
+		using C12_5 = cfloat<12, 5, uint8_t,  hasSubnormals, hasMaxExpValues, isSaturating>;
+		using C16_5 = cfloat<16, 5, uint16_t, hasSubnormals, hasMaxExpValues, isSaturating>;
+		using C16_8 = cfloat<16, 8, uint16_t, hasSubnormals, hasMaxExpValues, isSaturating>;
+		nrOfFailedTestCases += ReportTestResult(VerifyCfloatSqrt< C8_2  >(reportTestCases), type_tag(C8_2()),  "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyCfloatSqrt< C8_4  >(reportTestCases), type_tag(C8_4()),  "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyCfloatSqrt< C12_5 >(reportTestCases), type_tag(C12_5()), "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyCfloatSqrt< C16_5 >(reportTestCases), type_tag(C16_5()), "sqrt");
+		nrOfFailedTestCases += ReportTestResult(VerifyCfloatSqrt< C16_8 >(reportTestCases), type_tag(C16_8()), "sqrt");
 
+		nrOfFailedTestCases += ReportTestResult(VerifySqrtSpecialValues< C8_2  >(reportTestCases), type_tag(C8_2()),  "sqrt special values");
+		nrOfFailedTestCases += ReportTestResult(VerifySqrtSpecialValues< C16_5 >(reportTestCases), type_tag(C16_5()), "sqrt special values");
+		using C32_8 = cfloat<32, 8, uint32_t, hasSubnormals, hasMaxExpValues, isSaturating>;
+		nrOfFailedTestCases += ReportTestResult(VerifySqrtSpecialValues< C32_8 >(reportTestCases), type_tag(C32_8()), "sqrt special values");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2
@@ -126,7 +161,7 @@ try {
 #if REGRESSION_LEVEL_4
 	using Cfloat64_ftf = cfloat<64, 11, uint64_t, hasSubnormals, hasMaxExpValues, isSaturating>;
 
-	nrOfFailedTestCases += ReportTestResult(VerifyUnaryOperatorThroughRandoms< Cfloat64_ftf >(reportTestCases, OPCODE_SQRT, 1000, double(Cfloat64_ftf(SpecificValue::minpos))), type_tag(Cfloat64_ftf()), "sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyUnaryOperatorThroughRandoms< Cfloat64_ftf >(reportTestCases, RandomsOp::OPCODE_SQRT, 1000), type_tag(Cfloat64_ftf()), "sqrt");
 
 #endif // REGRESSION_LEVEL_4
 

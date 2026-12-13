@@ -10,6 +10,50 @@
 #include <cfenv>
 #include <cfloat>
 #include <universal/verification/test_suite.hpp>
+#include <limits>
+#include <random>
+
+namespace sw { namespace universal {
+
+	// ulp(x) against the spacing of x's binade, 2^(max(ilogb|x|, emin) - (digits - 1)): the oracle
+	// does not go through nextafter, which ulp() uses. The binade spacing is also the gap below
+	// max(), where ulp() measures downward. ulp(inf) is inf and ulp(NaN) is NaN (#2059).
+	template<typename Real>
+	int VerifyUlp(bool reportTestCases, int nrOfRandoms) {
+		using limits = std::numeric_limits<Real>;
+		std::mt19937_64 rng(2059);
+		std::uniform_int_distribution<int> scale(limits::min_exponent - limits::digits - 2, limits::max_exponent);
+		std::uniform_real_distribution<double> significand(-2.0, 2.0);
+		int nrOfFailedTestCases = 0;
+		auto check = [&](Real x) {
+			Real m = std::fabs(x);
+			int e = (m == Real(0)) ? limits::min_exponent - 1 : std::max(static_cast<int>(std::ilogb(m)), limits::min_exponent - 1);
+			Real expected = std::ldexp(Real(1), e - (limits::digits - 1));
+			Real got = ulp(x);
+			if (got != expected) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: ulp(" << std::setprecision(limits::max_digits10) << x << ") = " << got << " expected " << expected << '\n';
+			}
+		};
+		for (int i = 0; i < nrOfRandoms; ++i) {
+			Real x = std::ldexp(static_cast<Real>(significand(rng)), scale(rng));
+			if (std::isfinite(x)) check(x);
+		}
+		const Real specials[] = { Real(0), -Real(0), Real(1), -Real(1), Real(0.1), limits::min(), -limits::min(), limits::denorm_min(),
+			std::nextafter(limits::min(), Real(0)), limits::max(), -limits::max(), limits::epsilon() };
+		for (Real x : specials) check(x);
+		if (ulp(limits::infinity()) != limits::infinity() || ulp(-limits::infinity()) != limits::infinity()) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: ulp(+/-inf) is not inf\n";
+		}
+		if (!std::isnan(ulp(limits::quiet_NaN()))) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: ulp(NaN) is not NaN\n";
+		}
+		return nrOfFailedTestCases;
+	}
+
+}}  // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
@@ -33,11 +77,12 @@ try {
 
 	std::string test_suite  = "nextafter test";
 	std::string test_tag    = "nextafter";
-	bool reportTestCases    = false;
+	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
+#if MANUAL_TESTING
     {
         float from = 0, to = std::nextafter(from, 1.f);
         std::cout << "The next representable float after " << std::setprecision(20) << from
@@ -130,6 +175,17 @@ try {
     ulp_progression("\nULP progression for double:\n", 10.0e9);
 
     std::cout << '\n';
+#endif
+
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyUlp<float>(reportTestCases, 10000), test_tag, "ulp(float)");
+	nrOfFailedTestCases += ReportTestResult(VerifyUlp<double>(reportTestCases, 10000), test_tag, "ulp(double)");
+#if LONG_DOUBLE_SUPPORT && (LDBL_MANT_DIG == 53 || LDBL_MANT_DIG == 64 || LDBL_MANT_DIG == 113)
+	// not IBM double-double (LDBL_MANT_DIG 106), whose spacing is not a binade's
+	nrOfFailedTestCases += ReportTestResult(VerifyUlp<long double>(reportTestCases, 10000), test_tag, "ulp(long double)");
+#endif
+#endif
+
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 }

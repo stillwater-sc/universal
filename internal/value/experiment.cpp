@@ -12,6 +12,8 @@
 #include <universal/number/edecimal/edecimal.hpp>
 #include <universal/internal/value/value.hpp>		// TODO remove: INTERNAL class: not part of the public Universal API
 #include <universal/verification/test_suite.hpp>
+#include <sstream>
+#include <limits>
 
 using namespace sw::universal;
 using namespace sw::universal::internal;
@@ -164,8 +166,76 @@ void TestStreamFlags() {
 	std::cout << std::defaultfloat << v << '\n';  // flags: 0b0000'0010'0000'0001
 }
 
+// value::set(sign, scale, fraction, ...) builds (1 + fraction) * 2^scale, as SetBits() prints
+int VerifySet(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	bitblock<23> bb;
+	bb.set(13, true);   // fraction 2^-10
+	const int scales[] = { -10, 0, 10 };
+	for (int scale : scales) {
+		value<23> a;
+		a.set(false, scale, bb, false, false, false);
+		float reference = std::ldexp(1.0f + 1.0f / 1024.0f, scale);
+		if (float(a) != reference) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: set(+, " << scale << ", 2^-10) = " << float(a) << " reference " << reference << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
+// a value<23> prints as the float it holds, under the stream's flags and precision
+int VerifyStreamFlags(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	auto print = [](auto v, std::ios_base::fmtflags flags, std::streamsize precision) {
+		std::ostringstream ss;
+		ss.flags(flags);
+		ss.precision(precision);
+		ss << v;
+		return ss.str();
+	};
+	const std::ios_base::fmtflags flags[] = {
+		std::ios_base::fmtflags(0), std::ios_base::scientific, std::ios_base::fixed,
+		std::ios_base::showpos, std::ios_base::scientific | std::ios_base::uppercase,
+	};
+	const float values[] = { 3.1415926535f, -0.001f, 1024.0f, 1.0e-20f, 6.0e30f, 0.0f };
+	for (float f : values) {
+		value<23> v(f);
+		for (auto fl : flags) {
+			for (std::streamsize precision : { 0, 3, 6, 9 }) {
+				std::string got = print(v, fl, precision), expected = print(f, fl, precision);
+				if (got != expected) {
+					++nrOfFailedTestCases;
+					if (reportTestCases) std::cout << "FAIL: " << f << " flags " << fl << " precision " << precision << " : " << got << " expected " << expected << '\n';
+				}
+			}
+		}
+	}
+	// the special values: setinf() defaults to the negative infinity (the posit NaR mapping)
+	value<23> nan, inf, ninf;
+	nan.setnan();
+	inf.setinf(false);
+	ninf.setinf(true);
+	const std::pair<std::string, std::string> specials[] = {
+		{ print(nan, std::ios_base::fmtflags(0), 6), "nan" },
+		{ print(inf, std::ios_base::fmtflags(0), 6), "inf" },
+		{ print(inf, std::ios_base::showpos, 6), "+inf" },
+		{ print(ninf, std::ios_base::fmtflags(0), 6), "-inf" },
+		{ print(inf, std::ios_base::uppercase, 6), print(std::numeric_limits<float>::infinity(), std::ios_base::uppercase, 6) },
+		{ print(ninf, std::ios_base::uppercase | std::ios_base::showpos, 6), print(-std::numeric_limits<float>::infinity(), std::ios_base::uppercase | std::ios_base::showpos, 6) },
+		{ print(inf, std::ios_base::uppercase | std::ios_base::showpos, 6), print(std::numeric_limits<float>::infinity(), std::ios_base::uppercase | std::ios_base::showpos, 6) },
+	};
+	for (const auto& [got, expected] : specials) {
+		if (got != expected) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: special value printed " << got << " expected " << expected << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -210,8 +280,9 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-
-	nrOfFailedTestCases += CheckConversion(reportTestCases);
+	nrOfFailedTestCases += ReportTestResult(CheckConversion(reportTestCases), test_tag, "native conversions");
+	nrOfFailedTestCases += ReportTestResult(VerifySet(reportTestCases), test_tag, "set");
+	nrOfFailedTestCases += ReportTestResult(VerifyStreamFlags(reportTestCases), test_tag, "stream flags");
 #endif
 
 #if REGRESSION_LEVEL_2

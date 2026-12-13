@@ -1,5 +1,7 @@
 #pragma once
 #include <iostream>   // std::cout/cerr used below (#1334: include what you use)
+#include <cmath>
+#include <limits>
 // newtons_iteration.hpp: Newton's Iteration to calculate the square root
 //
 // Copyright (C) 2017-2023 Stillwater Supercomputing, Inc.
@@ -54,6 +56,10 @@ and possibly a single multiplication and/or addition.
 inline float newtons_iteration(float a) {
 	if (_trace_sqrt) std::cout << "----------------------- TEST SQRT -----------------------" << std::endl;
 
+	// the special values, as std::sqrt: the iteration below assumes a positive normal or
+	// subnormal argument (it returned 0.83462 for 0 and 1 for -1, #2206)
+	if (std::isnan(a) || a == 0.0f) return a;   // NaN propagates, and sqrt(-0) is -0
+	if (a < 0.0f) return std::numeric_limits<float>::quiet_NaN();
 	if (std::isinf(a)) return a;
 
 	bool s;

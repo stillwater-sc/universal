@@ -123,7 +123,7 @@ namespace sw {
 				if (t.isnar() && std::numeric_limits<Ty>::is_exact) continue; // can't assign NaR for integer types
 				Ty value = (Ty)(t);
 				assigned = value;
-
+				if (t.isnar() && assigned.isnar()) continue;  // NaR round trips through NaN, and NaR != NaR
 				if (t != assigned) {
 					nrOfFailedTestCases++;
 					if (reportTestCases) ReportAssignmentError("FAIL", "=", t, assigned, value);
@@ -142,7 +142,7 @@ namespace sw {
 
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -340,8 +340,11 @@ FAIL =               2.91471e-77 !=               3.02266e-77 golden reference i
 
 
 #if REGRESSION_LEVEL_1
-
-
+	// every encoding round trips through double: takum -> double -> takum
+	nrOfFailedTestCases += ReportTestResult(VerifyAssignment< 8, uint8_t,  double>(reportTestCases), test_tag, "takum< 8,uint8_t>");
+	nrOfFailedTestCases += ReportTestResult(VerifyAssignment<10, uint8_t,  double>(reportTestCases), test_tag, "takum<10,uint8_t>");
+	nrOfFailedTestCases += ReportTestResult(VerifyAssignment<12, uint16_t, double>(reportTestCases), test_tag, "takum<12,uint16_t>");
+	nrOfFailedTestCases += ReportTestResult(VerifyAssignment<16, uint16_t, double>(reportTestCases), test_tag, "takum<16,uint16_t>");
 #endif
 
 #if REGRESSION_LEVEL_2

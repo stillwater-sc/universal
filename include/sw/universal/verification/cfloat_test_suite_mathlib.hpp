@@ -36,6 +36,7 @@ int VerifyLog(bool reportTestCases) {
 		double da = double(a);
 		aref = std::log(da);
 		if (alog != aref) {
+			if (alog.isnan() && aref.isnan()) continue;  // a negative argument: NaN never compares equal
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log", a, alog, aref);
 		}
@@ -61,6 +62,7 @@ int VerifyLog2(bool reportTestCases) {
 		double da = double(a);
 		aref = std::log2(da);
 		if (alog2 != aref) {
+			if (alog2.isnan() && aref.isnan()) continue;  // a negative argument: NaN never compares equal
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log2", a, alog2, aref);
 		}
@@ -87,6 +89,7 @@ int VerifyLog10(bool reportTestCases) {
 		double da = double(a);
 		aref = std::log10(da);
 		if (alog10 != aref) {
+			if (alog10.isnan() && aref.isnan()) continue;  // a negative argument: NaN never compares equal
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "log10", a, alog10, aref);
 		}
@@ -215,8 +218,7 @@ int VerifyPowerFunction(bool reportTestCases, unsigned int maxSamples = 10000) {
 			cpow = pow(a, b);
 #endif
 			cref = std::pow(da, db);
-			if (cpow != cref) {
-				if (cpow.isnan() && cref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+			if (cpow != cref && !(cpow.isnan() && cref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 				nrOfFailedTests++;
 				if (reportTestCases)	ReportTwoInputFunctionError("FAIL", "pow", a, b, cpow, cref);
 			}
@@ -248,8 +250,7 @@ int VerifySine(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::sin(da);
-		if (asin != aref) {
-			if (asin.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (asin != aref && !(asin.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "sin", a, asin, aref);
 		}
@@ -274,8 +275,7 @@ int VerifyCosine(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::cos(da);
-		if (acos != aref) {
-			if (acos.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (acos != aref && !(acos.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "cos", a, acos, aref);
 		}
@@ -300,8 +300,7 @@ int VerifyTangent(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::tan(da);
-		if (atan != aref) {
-			if (atan.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (atan != aref && !(atan.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "tan", a, atan, aref);
 		}
@@ -326,8 +325,7 @@ int VerifyAtan(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::atan(da);
-		if (aatan != aref) {
-			if (aatan.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aatan != aref && !(aatan.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "atan", a, aatan, aref);
 		}
@@ -352,8 +350,7 @@ int VerifyAsin(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::asin(da);
-		if (aasin != aref) {
-			if (aasin.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aasin != aref && !(aasin.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "asin", a, aasin, aref);
 		}
@@ -378,8 +375,7 @@ int VerifyAcos(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::acos(da);
-		if (aacos != aref) {
-			if (aacos.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aacos != aref && !(aacos.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "acos", a, aacos, aref);
 		}
@@ -404,8 +400,7 @@ int VerifySinh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::sinh(da);
-		if (asinh != aref) {
-			if (asinh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (asinh != aref && !(asinh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "sinh", a, asinh, aref);
 		}
@@ -430,8 +425,7 @@ int VerifyCosh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::cosh(da);
-		if (acosh != aref) {
-			if (acosh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (acosh != aref && !(acosh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "cosh", a, acosh, aref);
 		}
@@ -456,8 +450,7 @@ int VerifyTanh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::tanh(da);
-		if (atanh != aref) {
-			if (atanh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (atanh != aref && !(atanh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "tanh", a, atanh, aref);
 		}
@@ -482,8 +475,7 @@ int VerifyAtanh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::atanh(da);
-		if (aatanh != aref) {
-			if (aatanh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aatanh != aref && !(aatanh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "atanh", a, aatanh, aref);
 		}
@@ -508,8 +500,7 @@ int VerifyAsinh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::asinh(da);
-		if (aasinh != aref) {
-			if (aasinh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aasinh != aref && !(aasinh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "asinh", a, aasinh, aref);
 		}
@@ -534,8 +525,7 @@ int VerifyAcosh(bool reportTestCases) {
 		// generate reference
 		double da = double(a);
 		aref = std::acosh(da);
-		if (aacosh != aref) {
-			if (aacosh.isnan() && aref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+		if (aacosh != aref && !(aacosh.isnan() && aref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 			nrOfFailedTests++;
 			if (reportTestCases)	ReportOneInputFunctionError("FAIL", "acosh", a, aref, aacosh);
 		}
@@ -563,8 +553,7 @@ int VerifyHypot(bool reportTestCases) {
 			// generate reference
 			double db = double(b);
 			ref = std::hypot(da, db);
-			if (hypot != ref) {
-				if (hypot.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
+			if (hypot != ref && !(hypot.isnan() && ref.isnan())) {  // both NaN is a match: (s)nan != (s)nan
 				nrOfFailedTests++;
 				if (reportTestCases)	ReportTwoInputFunctionError("FAIL", "hypot", a, b, hypot, ref);
 			}

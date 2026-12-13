@@ -101,9 +101,21 @@ void GenerateTestCaseAtanh(Ty v) {
 }
 
 
-#define MANUAL_TESTING 1
-
-const double pi = 3.14159265358979323846;
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
@@ -117,6 +129,7 @@ try {
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
 #if MANUAL_TESTING
+	constexpr double pi = 3.14159265358979323846;
 	// generate individual testcases to hand trace/debug
 	GenerateTestCaseSinh<16, 1, uint16_t, true, true, false, double>(pi / 4.0);
 	GenerateTestCaseCosh<16, 1, uint16_t, true, true, false, double>(pi / 4.0);
@@ -138,8 +151,51 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS; // ignore failures
 #else
+	// exhaustive over all encodings, against the correctly rounded function in double
+#if REGRESSION_LEVEL_1
+	{
+		using C8_2  = cfloat< 8, 2, uint8_t>;
+		using C10_3 = cfloat<10, 3, uint8_t, true, true, false>;
+		using C12_4 = cfloat<12, 4, uint8_t>;
+		nrOfFailedTestCases += ReportTestResult(VerifySinh< C8_2 >(reportTestCases), "cfloat<8,2>", "sinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyCosh< C8_2 >(reportTestCases), "cfloat<8,2>", "cosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyTanh< C8_2 >(reportTestCases), "cfloat<8,2>", "tanh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAsinh< C8_2 >(reportTestCases), "cfloat<8,2>", "asinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAcosh< C8_2 >(reportTestCases), "cfloat<8,2>", "acosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAtanh< C8_2 >(reportTestCases), "cfloat<8,2>", "atanh");
+		nrOfFailedTestCases += ReportTestResult(VerifySinh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "sinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyCosh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "cosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyTanh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "tanh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAsinh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "asinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAcosh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "acosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAtanh< C10_3 >(reportTestCases), "cfloat<10,3,sub,max>", "atanh");
+		nrOfFailedTestCases += ReportTestResult(VerifySinh< C12_4 >(reportTestCases), "cfloat<12,4>", "sinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyCosh< C12_4 >(reportTestCases), "cfloat<12,4>", "cosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyTanh< C12_4 >(reportTestCases), "cfloat<12,4>", "tanh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAsinh< C12_4 >(reportTestCases), "cfloat<12,4>", "asinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAcosh< C12_4 >(reportTestCases), "cfloat<12,4>", "acosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAtanh< C12_4 >(reportTestCases), "cfloat<12,4>", "atanh");
+	}
+#endif
 
-	std::cout << "cfloat hyperbolic sine/cosine/tangent function validation\n";
+#if REGRESSION_LEVEL_2
+	{
+		using C16_5 = cfloat<16, 5, uint16_t, true, true, false>;
+		nrOfFailedTestCases += ReportTestResult(VerifySinh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "sinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyCosh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "cosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyTanh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "tanh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAsinh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "asinh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAcosh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "acosh");
+		nrOfFailedTestCases += ReportTestResult(VerifyAtanh< C16_5 >(reportTestCases), "cfloat<16,5,sub,max>", "atanh");
+	}
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

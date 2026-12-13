@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <math/functions/isrepresentable.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <cmath>
 
 // enumerate a couple ratios to test representability
 void ReproducibilityTestSuite() {
@@ -15,6 +16,29 @@ void ReproducibilityTestSuite() {
 			sw::universal::reportRepresentability(i, j);
 		}
 	}
+}
+
+// isRepresentable(a, b) against an independent oracle: for |a|, |b| < 2^20 the quotient a/b is a
+// finite binary fraction exactly when the double quotient is exact, i.e. when fma(q, b, -a) == 0
+int VerifyRepresentability(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	for (int a = -40; a <= 200; ++a) {
+		for (int b = -40; b <= 200; ++b) {
+			if (b == 0) continue;
+			double q = double(a) / double(b);
+			bool exact = (std::fma(q, double(b), -double(a)) == 0.0);
+			if (sw::universal::isRepresentable(a, b) != exact) {
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: isRepresentable(" << a << ", " << b << ") = " << !exact << " expected " << exact << '\n';
+			}
+		}
+	}
+	// the denominators of 10: 1/5 and 3/10 are finite decimals but not finite binary fractions
+	if (sw::universal::isRepresentable(1, 5) || sw::universal::isRepresentable(3, 10) || !sw::universal::isRepresentable(3, 8) || sw::universal::isRepresentable(1, 0)) {
+		++nrOfFailedTestCases;
+		if (reportTestCases) std::cout << "FAIL: isRepresentable(1,5), (3,10), (3,8) or (1,0)\n";
+	}
+	return nrOfFailedTestCases;
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -39,16 +63,22 @@ try {
 
 	std::string test_suite  = "float representability test";
 	std::string test_tag    = "representable";
-	bool reportTestCases    = false;
+	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
+#if MANUAL_TESTING
 	ReproducibilityTestSuite();
 
 #if LONG_DOUBLE_SUPPORT
 	constexpr long double denorm_min = std::numeric_limits<long double>::denorm_min();
 	std::cout << "smallest long double: " << to_binary(denorm_min) << " : " << denorm_min << '\n';
+#endif
+#endif
+
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyRepresentability(reportTestCases), test_tag, "isRepresentable");
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

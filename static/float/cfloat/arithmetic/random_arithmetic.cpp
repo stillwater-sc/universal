@@ -28,7 +28,7 @@ int Randoms(bool reportTestCases, const std::string& test_tag, size_t nrTests)
 }
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
-#define MANUAL_TESTING 1
+#define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
 // It is the responsibility of the regression test to organize the tests in a quartile progression.
 //#undef REGRESSION_LEVEL_OVERRIDE
@@ -106,40 +106,26 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
-
-
-	{
-		using Cfloat = cfloat<16, 5, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
-	{
-		using Cfloat = cfloat<16, 7, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
-	{
-		using Cfloat = cfloat<16, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
-	{
-		using Cfloat = cfloat<20, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
-	{
-		using Cfloat = cfloat<24, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
-	{
-		using Cfloat = cfloat<28, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating>;
-		nrOfFailedTestCases += Randoms<Cfloat>(reportTestCases, test_tag, 1000000);
-	}
+	// 10k randoms per operator: the sanitizer jobs run at -O0 under a 600 s test timeout
+	nrOfFailedTestCases += Randoms< cfloat<16, 5, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 10000);
+	nrOfFailedTestCases += Randoms< cfloat<16, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 10000);
+	nrOfFailedTestCases += Randoms< cfloat<24, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 10000);
+	nrOfFailedTestCases += Randoms< cfloat<32, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 10000);
 #endif
 
 #if REGRESSION_LEVEL_2
-
+	nrOfFailedTestCases += Randoms< cfloat<16, 5, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<16, 7, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<16, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<20, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<24, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<28, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
 #endif
 
 #if REGRESSION_LEVEL_3
-
+	nrOfFailedTestCases += Randoms< cfloat<32, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 1000000);
+	nrOfFailedTestCases += Randoms< cfloat<40, 8, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 100000);
+	nrOfFailedTestCases += Randoms< cfloat<64, 11, uint8_t, hasSubnormals, hasMaxExpValues, isSaturating> >(reportTestCases, test_tag, 100000);
 #endif
 
 #if REGRESSION_LEVEL_4
