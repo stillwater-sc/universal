@@ -68,6 +68,10 @@ try {
 			Number a(1), b(SpecificValue::qnan);
 			Number c = a / b;
 			if (!c.isnan()) ++nrOfFailures;
+			Number x(SpecificValue::qnan);   // a quiet NaN stays quiet through repeated division
+			x /= Number(1);
+			x /= Number(1);
+			if (!x.isnan(NAN_TYPE_QUIET)) ++nrOfFailures;
 		}
 		catch (...) { ++nrOfFailures; }
 		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "NaN operands");

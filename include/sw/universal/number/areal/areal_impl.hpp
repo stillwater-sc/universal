@@ -1010,6 +1010,12 @@ public:
 		if (rhs.isnan(NAN_TYPE_SIGNALLING)) throw areal_divide_by_nan();
 		if (isnan(NAN_TYPE_SIGNALLING)) throw areal_operand_is_nan();
 		if (!isnan() && !rhs.isnan() && rhs.iszero()) throw areal_divide_by_zero();
+		// past those, a NaN operand is quiet, and the result stays quiet: a signalling result would
+		// throw at the next division
+		if (isnan() || rhs.isnan()) {
+			setnan(NAN_TYPE_QUIET);
+			return *this;
+		}
 #endif
 		// special case handling of NaN
 		if (isnan() || rhs.isnan()) {

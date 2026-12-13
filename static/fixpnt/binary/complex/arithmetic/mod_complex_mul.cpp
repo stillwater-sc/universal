@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 #include <iostream>
 #include <iomanip>
+#include <random>
 // According to the C++ ISO spec, paragraph 26.2/2:
 //    The effect of instantiating the template complex for any type other than float, double or long double is unspecified.
 #include <complex>
@@ -77,41 +78,49 @@ namespace modulo_oracle {
 	}
 }
 
-// enumerate all complex multiplication cases for an fixpnt<nbits,rbits> configuration
+// complex multiplication for an fixpnt<nbits,rbits> configuration against the Modulo oracle: every
+// operand tuple when nrRandoms is 0, 2^(4*nbits) products, else nrRandoms random tuples. Past 6 bits
+// the full sweep is 2^32 products and more, so the larger formats sample (#2207).
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename BlockType>
-int VerifyComplexMultiplication(bool reportTestCases) {
+int VerifyComplexMultiplication(bool reportTestCases, unsigned long long nrRandoms = 0) {
 	using namespace sw::universal;
 	using FixedPoint = fixpnt<nbits, rbits, arithmetic, BlockType>;
 	static_assert(arithmetic == Modulo, "the oracle wraps: it models Modulo arithmetic");
-	constexpr unsigned NR_VALUES = (1u << nbits);
+	constexpr unsigned long long NR_VALUES = (1ull << nbits);
 	int nrOfFailedTests = 0;
-	FixedPoint ar, ai, br, bi;
-	for (unsigned i = 0; i < NR_VALUES; i++) {
+	auto check = [&](unsigned long long i, unsigned long long j, unsigned long long k, unsigned long long l) {
+		FixedPoint ar, ai, br, bi;
 		ar.setbits(i);
-		for (unsigned j = 0; j < NR_VALUES; j++) {
-			ai.setbits(j);
-			std::complex<FixedPoint> a(ar, ai);
-			for (unsigned k = 0; k < NR_VALUES; ++k) {
-				br.setbits(k);
-				for (unsigned l = 0; l < NR_VALUES; ++l) {
-					bi.setbits(l);
-					std::complex<FixedPoint> b(br, bi);
-					std::complex<FixedPoint> result = a * b;
-					long long rar = modulo_oracle::raw(ar), rai = modulo_oracle::raw(ai);
-					long long rbr = modulo_oracle::raw(br), rbi = modulo_oracle::raw(bi);
-					long long re = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbr) - modulo_oracle::mul<nbits, rbits>(rai, rbi));
-					long long im = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbi) + modulo_oracle::mul<nbits, rbits>(rai, rbr));
-					if (modulo_oracle::raw(result.real()) != re || modulo_oracle::raw(result.imag()) != im) {
-						++nrOfFailedTests;
-						if (reportTestCases && nrOfFailedTests < 25) {
-							FixedPoint cr, ci;
-							cr.setbits(static_cast<unsigned long long>(re));
-							ci.setbits(static_cast<unsigned long long>(im));
-							ReportBinaryArithmeticError("FAIL", "*", a, b, result, std::complex<FixedPoint>(cr, ci));
-						}
-					}
-				}
+		ai.setbits(j);
+		br.setbits(k);
+		bi.setbits(l);
+		const std::complex<FixedPoint> a(ar, ai), b(br, bi);
+		const std::complex<FixedPoint> result = a * b;
+		const long long rar = modulo_oracle::raw(ar), rai = modulo_oracle::raw(ai);
+		const long long rbr = modulo_oracle::raw(br), rbi = modulo_oracle::raw(bi);
+		const long long re = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbr) - modulo_oracle::mul<nbits, rbits>(rai, rbi));
+		const long long im = modulo_oracle::wrap<nbits>(modulo_oracle::mul<nbits, rbits>(rar, rbi) + modulo_oracle::mul<nbits, rbits>(rai, rbr));
+		if (modulo_oracle::raw(result.real()) != re || modulo_oracle::raw(result.imag()) != im) {
+			++nrOfFailedTests;
+			if (reportTestCases && nrOfFailedTests < 25) {
+				FixedPoint cr, ci;
+				cr.setbits(static_cast<unsigned long long>(re));
+				ci.setbits(static_cast<unsigned long long>(im));
+				ReportBinaryArithmeticError("FAIL", "*", a, b, result, std::complex<FixedPoint>(cr, ci));
 			}
+		}
+	};
+	if (nrRandoms == 0) {
+		for (unsigned long long i = 0; i < NR_VALUES; ++i)
+			for (unsigned long long j = 0; j < NR_VALUES; ++j)
+				for (unsigned long long k = 0; k < NR_VALUES; ++k)
+					for (unsigned long long l = 0; l < NR_VALUES; ++l)
+						check(i, j, k, l);
+	}
+	else {
+		std::mt19937_64 rng(nbits * 64ull + rbits);
+		for (unsigned long long n = 0; n < nrRandoms; ++n) {
+			check(rng() % NR_VALUES, rng() % NR_VALUES, rng() % NR_VALUES, rng() % NR_VALUES);
 		}
 	}
 	return nrOfFailedTests;
@@ -228,8 +237,8 @@ try {
 
 #ifdef STRESS_TESTING
 	// for an 8-bit fixpnt, the full state space of complex binary operators is 256^4 = 2^32 = 4billion
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<8, 1, Modulo, uint8_t>(reportTestCases), "fixpnt<8,1,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<8, 4, Modulo, uint8_t>(reportTestCases), "fixpnt<8,4,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<8, 1, Modulo, uint8_t>(reportTestCases, 1ull << 20), "fixpnt<8,1,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<8, 4, Modulo, uint8_t>(reportTestCases, 1ull << 20), "fixpnt<8,4,Modulo,uint8_t>", test_tag);
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
@@ -257,30 +266,32 @@ try {
 #endif
 
 #if REGRESSION_LEVEL_3
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 0, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 0,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 1, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 1,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 2, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 2,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 3, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 3,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 4, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 4,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 5, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 5,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 6, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 6,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 7, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 7,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 8, Modulo, uint8_t>(reportTestCases), "fixpnt< 8, 8,Modulo,uint8_t>", test_tag);
+	// sampled: the full sweep of an 8-bit format is 2^32 products, of a 10-bit one 2^40
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 0, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 0,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 1, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 1,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 2, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 2,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 3, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 3,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 4, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 4,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 5, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 5,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 6, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 6,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 7, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 7,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication< 8, 8, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt< 8, 8,Modulo,uint8_t>", test_tag);
 
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 0, Modulo, uint8_t>(reportTestCases), "fixpnt<10, 0,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 4, Modulo, uint8_t>(reportTestCases), "fixpnt<10, 4,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 7, Modulo, uint8_t>(reportTestCases), "fixpnt<10, 7,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 8, Modulo, uint8_t>(reportTestCases), "fixpnt<10, 8,Modulo,uint8_t>", test_tag);
-//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 9, Modulo, uint8_t>(reportTestCases), "fixpnt<10, 9,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 0, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt<10, 0,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 4, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt<10, 4,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 7, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt<10, 7,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 8, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt<10, 8,Modulo,uint8_t>", test_tag);
+//	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<10, 9, Modulo, uint8_t>(reportTestCases, 1ull << 22), "fixpnt<10, 9,Modulo,uint8_t>", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_4
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 0, Modulo, uint8_t>(reportTestCases), "fixpnt<12, 0,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 4, Modulo, uint8_t>(reportTestCases), "fixpnt<12, 4,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 7, Modulo, uint8_t>(reportTestCases), "fixpnt<12, 7,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 8, Modulo, uint8_t>(reportTestCases), "fixpnt<12, 8,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 9, Modulo, uint8_t>(reportTestCases), "fixpnt<12, 9,Modulo,uint8_t>", test_tag);
-	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12,12, Modulo, uint8_t>(reportTestCases), "fixpnt<12,12,Modulo,uint8_t>", test_tag);
+	// sampled: the full sweep of a 12-bit format is 2^48 products
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 0, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12, 0,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 4, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12, 4,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 7, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12, 7,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 8, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12, 8,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12, 9, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12, 9,Modulo,uint8_t>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyComplexMultiplication<12,12, Modulo, uint8_t>(reportTestCases, 1ull << 24), "fixpnt<12,12,Modulo,uint8_t>", test_tag);
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
