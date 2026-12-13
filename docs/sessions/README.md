@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-12**: [Multi-Double Tests Off the Manual Branch (tracking issue #2205)](./2026-12-12_multidouble_manual_testing.md)
+  - Status: Complete -- PR #2228 merged
 - **2026-12-12**: [Exact Mixed-Type Operations in a blocktriple Intermediate (tracking issue #2209)](./2026-12-12_exact_mixed_intermediate.md)
   - Status: Complete -- PR #2224 merged
 - **2026-12-11**: [Analysis and Error-Tracking Utilities (QA sweep #2201, tracking issue #2203)](./2026-12-11_analysis_error_tracking.md)
