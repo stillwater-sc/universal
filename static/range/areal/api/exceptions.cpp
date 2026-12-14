@@ -75,6 +75,20 @@ try {
 		}
 		catch (...) { ++nrOfFailures; }
 		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "NaN operands");
+
+		// an invalid operation delivers the quiet NaN, so dividing by it does not throw (#2234)
+		nrOfFailures = 0;
+		try {
+			Number inf(SpecificValue::infpos), zero(0), one(1);
+			Number c = one / (inf - inf);
+			if (!c.isnan(NAN_TYPE_QUIET)) ++nrOfFailures;
+			c = (zero * inf) / one;
+			if (!c.isnan(NAN_TYPE_QUIET)) ++nrOfFailures;
+			c = one / (inf / inf);
+			if (!c.isnan(NAN_TYPE_QUIET)) ++nrOfFailures;
+		}
+		catch (...) { ++nrOfFailures; }
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "invalid operation -> quiet NaN");
 	}
 #endif
 
