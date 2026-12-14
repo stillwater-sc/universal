@@ -43,6 +43,7 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			check((Real(3.0) * v) == Real(3.0) * x && (v * Real(3.0)) == x * Real(3.0), "3 * v" + at);
 			check(v == 0 || (Real(1.0) / v) == Real(1.0) / x, "1 / v" + at);   // v == 0 first: no division by zero
 			check(v == 0 || (x / v) == Real(1.0), "x / v == 1" + at);
+			check((v / Real(3.0)) == x / Real(3.0), "v / 3" + at);   // the integer on the left of /
 			check((Real(0.5) + v) == Real(0.5) + x, "0.5 + v" + at);
 			Real y(0.0);
 			y += v;  check(y == x, "y += v" + at);
@@ -74,6 +75,7 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			check(x == v && v == x, "x == v" + at);
 			check((x - v) == Real(0.0) && (v - x) == Real(0.0), "x - v == 0" + at);
 			check((Real(0.0) + v) == x, "0 + v == x" + at);
+			check((v / Real(3.0)) == x / Real(3.0), "v / 3" + at);
 			check(x > v - 1 && x - 1 < v, "x against v - 1" + at);
 		}
 		// the narrow integer types and literals keep choosing the integer path without ambiguity
