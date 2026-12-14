@@ -41,6 +41,9 @@ namespace sw { namespace universal {
 		auto step = [](double hi, double lo) {
 			const double s = hi + lo;
 			if (!std::isfinite(s)) return dd_cascade(s);   // a step past max(): the infinity alone, not (inf, -inf)
+			// a step to zero keeps the sign of the high limb, as std::nextafter does: -denorm_min
+			// stepped up is -0, which the cancellation made +0 (#2238)
+			if (s == 0.0) return dd_cascade(std::copysign(0.0, hi));
 			return dd_cascade(s, lo - (s - hi));
 		};
 		const dd_cascade next = step(x.high(), std::nextafter(x.low(), dir));
@@ -53,29 +56,7 @@ namespace sw { namespace universal {
 		return between ? closer : next;
 	}
 		
-	/* TODO
-	inline dd nexttoward(dd x, dd target) {
-		double _x(x);
-		if (_x == target) return x;
-		if (target.isnan()) {
-			if (_x.isneg()) {
-				--_x;
-			}
-			else {
-				++_x;
-			}
-		}
-		else {
-			if (_x > target) {
-				--_x;
-			}
-			else {
-				++_x;
-			}
-		}
-		x = _x;
-		return x;
-	}
-	*/
+	// nexttoward takes its target in the type itself: the same step as nextafter (#2238)
+	inline dd_cascade nexttoward(const dd_cascade& x, const dd_cascade& target) { return nextafter(x, target); }
 
 }} // namespace sw::universal

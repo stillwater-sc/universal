@@ -311,8 +311,10 @@ public:
     explicit constexpr operator unsigned int()          const noexcept { return convert_to_unsigned_impl<unsigned int>(); }
     explicit constexpr operator unsigned long()         const noexcept { return convert_to_unsigned_impl<unsigned long>(); }
     explicit constexpr operator unsigned long long()    const noexcept { return convert_to_unsigned_impl<unsigned long long>(); }
-    explicit constexpr operator float()                 const noexcept { return static_cast<float>(cascade[0] + cascade[1]); }
-    explicit constexpr operator double()                const noexcept { return cascade[0] + cascade[1]; }
+    // through floatcascade::to_double(), as td_cascade and qd_cascade: the limb sum made -0 into +0,
+    // since (-0) + (+0) is +0 (#2238)
+    explicit constexpr operator float()                 const noexcept { return static_cast<float>(cascade.to_double()); }
+    explicit constexpr operator double()                const noexcept { return cascade.to_double(); }
 
     dd_cascade& operator=(const dd_cascade&) = default;
     dd_cascade& operator=(dd_cascade&&) = default;
