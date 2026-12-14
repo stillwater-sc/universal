@@ -742,6 +742,16 @@ inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 		}
 		if (neg) comp = -comp;
 		out[i] = comp;
+		// A component past double's range is the value's overflow: the value rounds to an
+		// infinity of its own sign, and the residual against an infinite limb is meaningless.
+		// Carrying on gave limbs such as {inf, -inf} for 1e400 in qd, or 5e330 in dd, which
+		// sum to NaN and printed "nan" (#2226).
+		if (std::isinf(comp)) {
+			for (unsigned j = 0; j < N; ++j) out[j] = 0.0;
+			out[0] = d.negative ? -std::numeric_limits<double>::infinity()
+			                    : std::numeric_limits<double>::infinity();
+			return;
+		}
 
 		// Subtract the rounded value from rem exactly. Skip the subtraction
 		// if any bit position would exceed the bigint's storage; this only

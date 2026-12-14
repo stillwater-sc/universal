@@ -210,6 +210,18 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			else check(false, "0.333... at 1200 digits parses");
 		}
 
+		// a decimal past double's range parses to an infinity of its sign with zero lower limbs:
+		// distill went on from the residual and left limbs such as {inf, -inf}, which print nan
+		for (const char* text : { "2e308", "5e330", "3e350", "1e400", "1e1000", "-5e330", "-1e400" }) {
+			Real a(0.0);
+			if (!parse(text, a)) { check(false, std::string(text) + ": parse refused the text"); continue; }
+			const bool negative = (text[0] == '-');
+			bool ok = std::isinf(a[0]) && (std::signbit(a[0]) == negative);
+			for (unsigned i = 1; i < N; ++i) ok = ok && (a[i] == 0.0);
+			check(ok, std::string(text) + " parses to " + (negative ? "-inf" : "inf") + " with zero lower limbs");
+			expect(print_as(a, std::ios_base::scientific, 5), negative ? "-inf" : "inf", std::string(text) + " prints");
+		}
+
 		// the tail below the parse width decides a later limb's tie: 1 + 2^-1075 is a tie between
 		// {1, 0} and {1, 2^-1074}, and 10^-1500 more breaks it upward
 		{
