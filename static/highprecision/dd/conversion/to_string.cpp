@@ -179,19 +179,21 @@ try {
 #if REGRESSION_LEVEL_1
 	dd seed{ 125.125125125125125125125 };
 
-	// print, parse and print again give the same string up to 30 digits; the precision-32 cases
-	// (7 and 35 wide) fail: dd print and parse do not round-trip past 30 digits (#2226)
+	// print, parse and print again give the same string at every precision: the precision-32 cases
+	// failed while the output was not correctly rounded (#2226)
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 7, 7);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 10, 7);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 15, 7);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 25, 7);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 30, 7);
+	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 32, 7);
 
 	seed.assign("0.333333333333333333333333333333333333333");
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 7, 10);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 10, 15);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 25, 30);
 	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 30, 35);
+	nrOfFailedTestCases += VerifyStreamRoundTrip(reportTestCases, seed, 32, 35);
 #endif
 
 #if REGRESSION_LEVEL_2

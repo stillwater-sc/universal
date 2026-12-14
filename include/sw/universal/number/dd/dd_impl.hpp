@@ -30,6 +30,7 @@
 // supporting types and functions
 #include <universal/utility/bit_cast.hpp>
 #include <universal/utility/decimal_to_binary.hpp>
+#include <universal/utility/binary_to_decimal.hpp>   // exact, correctly rounded to_digits (#2226)
 #include <universal/native/ieee754_core.hpp>          // extractFields/ieee754_parameter (#1334)
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
@@ -746,110 +747,20 @@ public:
 					s.append(static_cast<unsigned int>(precision), '0');
 				}
 			}
-			else {
-				int powerOfTenScale = static_cast<int>(std::log10(std::fabs(hi)));
-				int integerDigits = (fixed ? (powerOfTenScale + 1) : 1);
-				int nrDigits = integerDigits + static_cast<int>(precision);
-
-				int nrDigitsForFixedFormat = nrDigits;
-				if (fixed)
-					nrDigitsForFixedFormat = std::max(60, nrDigits); // can be much longer than the max accuracy for double-double
-
-				if constexpr (bTraceDecimalConversion) {
-					std::fprintf(stdout, "powerOfTenScale  : %d\n", powerOfTenScale);
-					std::fprintf(stdout, "integerDigits    : %d\n", integerDigits);
-					std::fprintf(stdout, "nrDigits         : %d\n", nrDigits);
-					std::fprintf(stdout, "nrDigitsForFixedFormat  : %d\n", nrDigitsForFixedFormat);
-				}
-
-
-				// a number in the range of [0.5, 1.0) to be printed with zero precision 
-				// must be rounded up to 1 to print correctly
-				if (fixed && (precision == 0) && (std::abs(hi) < 1.0)) {
-					s += (std::abs(hi) >= 0.5) ? '1' : '0';
-					return s;
-				}
-
-				if (fixed && nrDigits <= 0) {
-					// process values that are near zero
-					s += '0';
-					if (precision > 0) {
-						s += '.';
-						s.append(static_cast<unsigned int>(precision), '0');
-					}
-				}
-				else {
-					std::vector<char> t;
-
-					if (fixed) {
-						t.resize(static_cast<size_t>(nrDigitsForFixedFormat+1));
-						to_digits(t, e, nrDigitsForFixedFormat);
-					}
-					else {
-						t.resize(static_cast<size_t>(nrDigits+1));
-						to_digits(t, e, nrDigits);
-					}
-
-					if (fixed) {
-						// round the decimal string
-						round_string(t, nrDigits+1, &integerDigits);
-
-						if (integerDigits > 0) {
-							int i;
-							for (i = 0; i < integerDigits; ++i) s += t[static_cast<unsigned>(i)];
-							if (precision > 0) {
-								s += '.';
-								for (int j = 0; j < precision; ++j, ++i) s += t[static_cast<unsigned>(i)];
-							}
-						}
-						else {
-							s += "0.";
-							if (integerDigits < 0) s.append(static_cast<size_t>(-integerDigits), '0');
-							for (int i = 0; i < nrDigits; ++i) s += t[static_cast<unsigned>(i)];
-						}
-					}
-					else {
-						s += t[0ull];
-						if (precision > 0) s += '.';
-
-						for (int i = 1; i <= precision; ++i)
-							s += t[static_cast<unsigned>(i)];
-
-					}
-				}
+			else if (fixed) {
+				// rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
+				// count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
+				// and was patched by moving the point; the digits were rounded twice.
+				const double limbs[2] = { hi, lo };
+				s += binary_to_decimal::to_fixed(limbs, 2, static_cast<int>(precision));
 			}
-
-			// TBD: this is seriously broken and needs a redesign
-			// 
-			// fix for improper offset with large values and small values
-			// without this trap, output of values of the for 10^j - 1 fail for j > 28
-			// and are output with the point in the wrong place, leading to a significant error
-			if (fixed && (precision > 0)) {
-				// make sure that the value isn't dramatically larger
-				double from_string = atof(s.c_str());
-
-				// if this ratio is large, then we've got problems
-				if (std::fabs(from_string / hi) > 3.0) {
-
-					// loop on the string, find the point, move it up one
-					// don't act on the first character
-					for (std::string::size_type i = 1; i < s.length(); ++i) {
-						if (s[i] == '.') {
-							s[i] = s[i - 1];
-							s[i - 1] = '.'; // this will destroy the leading 0 when s[i==1] == '.';
-							break;
-						}
-					}
-					// BUG: the loop above, in particular s[i-1] = '.', destroys the leading 0
-					// in the fixed point representation if the point is located at i = 1;
-					// it also breaks the precision request as it adds a new digit to the fixed representation
-
-					from_string = atof(s.c_str());
-					// if this ratio is large, then the string has not been fixed
-					if (std::fabs(from_string / hi) > 3.0) {
-						std::fprintf(stderr, "re-rounding unsuccessful in fixed point fix\n");
-					}
-				}
+			else {
+				const int fractionDigits = precision > 0 ? static_cast<int>(precision) : 0;
+				std::vector<char> t(static_cast<size_t>(fractionDigits) + 2);
+				to_digits(t, e, fractionDigits + 1);
+				s += t[0];
+				if (fractionDigits > 0) s += '.';
+				for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
 			}
 
 			if (!fixed && !isinf()) {
@@ -935,39 +846,6 @@ protected:
 	// conversion operators that call them, so the constexpr call chain is
 	// fully resolved at the point of declaration.)
 
-	// precondition: string s must be all digits
-	void round_string(std::vector<char>& s, int precision, int* decimalPoint) const {
-		if constexpr(bTraceDecimalRounding) {
-			std::fprintf(stdout, "string       : %s\n", std::string(s.begin(), s.end()).c_str());
-			std::fprintf(stdout, "precision    : %d\n", precision);
-			std::fprintf(stdout, "decimalPoint : %d\n", *decimalPoint);
-		}
-
-		int nrDigits = precision;
-		// round decimal string and propagate carry
-		int lastDigit = nrDigits - 1;
-		if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-			if constexpr(bTraceDecimalRounding) std::fprintf(stdout, "need to round\n");
-			int i = nrDigits - 2;
-			s[static_cast<unsigned>(i)]++;
-			while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-				s[static_cast<unsigned>(i)] -= 10;
-				s[static_cast<unsigned>(--i)]++;
-			}
-		}
-
-		// if first digit is 10, shift everything.
-		if (s[0] > '9') {
-			if constexpr(bTraceDecimalRounding) std::fprintf(stdout, "shift right to handle overflow\n");
-			for (int i = precision; i >= 2; --i) s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-			s[0u] = '1';
-			s[1u] = '0';
-
-			(*decimalPoint)++; // increment decimal point
-			++precision;
-		}
-	}
-
 	void append_exponent(std::string& str, int e) const {
 		str += (e < 0 ? '-' : '+');
 		e = std::abs(e);
@@ -985,138 +863,13 @@ protected:
 		str += static_cast<char>('0' + e);
 	}
 
-	/// <summary>
-	/// to_digits generates the decimal digits representing
-	/// </summary>
-	/// <param name="s"></param>
-	/// <param name="exponent"></param>
-	/// <param name="precision"></param>
-	//void to_digits(char* s, int& exponent, int precision) const {
+	// precision significant digits of |hi + lo|, correctly rounded (ties to even) from the exact
+	// decimal expansion of the two limbs. Scaling by a power of ten and peeling off digits in dd
+	// arithmetic rounded at every step, so a value printed at full precision did not parse back
+	// to itself (#2226).
 	void to_digits(std::vector<char>& s, int& exponent, int precision) const {
-		constexpr dd _one(1.0), _ten(10.0);
-		constexpr double _log2(0.301029995663981);
-
-		// Canonicalize before all magnitude-dependent checks.  iszero()
-		// only inspects hi, so for raw-limb inputs like dd(0.0, 1e100)
-		// the pre-renorm hi==0 would short-circuit to "0" output even
-		// though the value is 1e100.  See issue #801.
-		dd r = abs(*this);
-		r.renorm();
-
-		if (r.iszero()) {
-			exponent = 0;
-			for (int i = 0; i < precision; ++i) s[static_cast<unsigned>(i)] = '0';
-			return;
-		}
-		// First determine the (approximate) exponent FROM THE RENORMALIZED
-		// pair.  Computing it from this->hi pre-renorm misses the case
-		// where renorm promotes a previously-non-leading limb into r.high()
-		// (e.g. dd(0.0, 1e100) where the original hi is 0 but the canonical
-		// representation has hi ~1e100).  The single-step `e++ / e--`
-		// correction below cannot recover from a multi-decade shift.
-		int e;
-		(void)std::frexp(r.high(), &e);  // Only need exponent, not mantissa
-		--e; // adjust e as frexp gives a binary e that is 1 too big
-		e = static_cast<int>(_log2 * e); // estimate the power of ten exponent
-		if (e < 0) {
-			if (e < -300) {
-				r = dd(std::ldexp(r.high(), 53), std::ldexp(r.low(), 53));
-				r *= pown(_ten, -e);
-				r = dd(std::ldexp(r.high(), -53), std::ldexp(r.low(), -53));
-			}
-			else {
-				r *= pown(_ten, -e);
-			}
-		}
-		else {
-			if (e > 0) {
-				if (e > 300) {
-					r = dd(std::ldexp(r.high(), -53), std::ldexp(r.low(), -53));
-					r /= pown(_ten, e);
-					r = dd(std::ldexp(r.high(), 53), std::ldexp(r.low(), 53));
-				}
-				else {
-					r /= pown(_ten, e);
-				}
-			}
-		}
-
-		// Fix exponent if we have gone too far
-		if (r >= _ten) {
-			r /= _ten;
-			++e;
-		}
-		else {
-			if (r < 1.0) {
-				r *= _ten;
-				--e;
-			}
-		}
-
-		if ((r >= _ten) || (r < _one)) {
-			std::fprintf(stderr, "to_digits() failed to compute exponent\n");
-			return;
-		}
-
-		// at this point the value is normalized to a decimal value between (0, 10).
-		// Defensive NaN guard: even after r.renorm() at entry, the iterative
-		// subtraction / multiplication in this loop can drift r.hi to NaN
-		// for extreme input magnitudes.  Casting NaN to int is C++20
-		// [conv.fpint] UB; coerce NaN to 0 to keep the cast well-defined.
-		// See issue #801 / mirror of the qd guard at qd_impl.hpp:1228.
-		int nrDigits = precision + 1;
-		for (int i = 0; i < nrDigits; ++i) {
-			double v = r.hi;
-			int mostSignificantDigit = (v != v) ? 0 : static_cast<int>(v);
-			r -= mostSignificantDigit;
-			r *= 10.0;
-
-			s[static_cast<unsigned>(i)] = static_cast<char>(mostSignificantDigit + '0');
-			if constexpr (bTraceDecimalConversion) std::fprintf(stdout, "to_digits  digit[%d] : %s\n", i, std::string(s.begin(), s.end()).c_str());
-		}
-
-		// Fix out of range digits
-		for (int i = nrDigits - 1; i > 0; --i) {
-			if (s[static_cast<unsigned>(i)] < '0') {
-				s[static_cast<unsigned>(i - 1)]--;
-				s[static_cast<unsigned>(i)] += 10;
-			}
-			else {
-				if (s[static_cast<unsigned>(i)] > '9') {
-					s[static_cast<unsigned>(i - 1)]++;
-					s[static_cast<unsigned>(i)] -= 10;
-				}
-			}
-		}
-
-		if (s[0] <= '0') {
-			std::fprintf(stderr, "to_digits() non-positive leading digit\n");
-			return;
-		}
-
-		// Round and propagate carry
-		int lastDigit = nrDigits - 1;
-		if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-			int i = nrDigits - 2;
-			s[static_cast<unsigned>(i)]++;
-			while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-				s[static_cast<unsigned>(i)] -= 10;
-				s[static_cast<unsigned>(--i)]++;
-			}
-		}
-
-		// If first digit is 10, shift left and increment exponent
-		if (s[0] > '9') {
-			++e;
-			for (int i = precision; i >= 2; --i) {
-				s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-			}
-			s[0] = '1';
-			s[1] = '0';
-		}
-
-		s[static_cast<unsigned>(precision)] = 0;  // termination null
-		exponent = e;
+		const double limbs[2] = { hi, lo };
+		binary_to_decimal::to_digits(limbs, 2, s, exponent, precision);
 	}
 
 private:
