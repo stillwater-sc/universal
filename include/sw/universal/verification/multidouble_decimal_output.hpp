@@ -168,12 +168,11 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			os.precision(huge);   // std::setprecision takes an int
 			os << Real(1.25);
 			const std::string out = os.str();
-			// capped at 65536 fraction digits: "1." + 65536 digits + "e+00". The literal, not
-			// binary_to_decimal::max_precision, so a changed cap fails here
-			const std::size_t capped = 2u + 65536u + 4u;
-			check(out.find('\0') == std::string::npos && out.rfind("1.25000", 0) == 0 &&
-			      out.size() == capped && out.compare(out.size() - 4, 4, "e+00") == 0,
-			      "scientific at precision 2^32 - 1 prints 65536 fraction digits: size " + std::to_string(out.size()));
+			// capped at 65536 fraction digits, the exact expansion "1.25" and 65534 zeros. The literal,
+			// not binary_to_decimal::max_precision, so a changed cap fails here; a NUL, a stray digit
+			// or a wrong length all fail the one comparison
+			const std::string want = "1.25" + std::string(65534, '0') + "e+00";
+			check(out == want, "scientific at precision 2^32 - 1 prints 1.25 and 65534 zeros: size " + std::to_string(out.size()));
 		}
 
 		// a lower limb far below the leading one reads back from the exact expansion, k + 1 digits:
