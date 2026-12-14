@@ -6,6 +6,8 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <concepts>
+#include <type_traits>
 #include <array>
 #include <bit>
 #include <cctype>
@@ -792,5 +794,44 @@ constexpr int tdc_max_precision = 159;  // in bits (53*3)
 // simple constants
 constexpr td_cascade tdc_third(0.33333333333333331, 1.8503717077085941e-17, 0.0);
 constexpr double tdc_eps = 1.21437276958060737e-47;  // 2^-156 (approximate epsilon for triple-double)
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+// td_cascade - integer operators (#2227)
+// An integer operand converts exactly, through the 64-bit integer constructors (#2205): the double
+// overloads rounded an integer past 2^53 first, so td_cascade(2^53 + 1) == 2^53 + 1 was false. An exact
+// match, so td_cascade == 0 still chooses these over the double overloads without ambiguity.
+template<std::integral Integer>
+constexpr td_cascade td_cascade_from_integer(Integer v) {
+	if constexpr (std::is_signed_v<Integer>) return td_cascade(static_cast<long long>(v));
+	else return td_cascade(static_cast<unsigned long long>(v));
+}
+
+template<std::integral Integer> constexpr bool operator==(const td_cascade& lhs, Integer rhs) { return lhs == td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator!=(const td_cascade& lhs, Integer rhs) { return lhs != td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator< (const td_cascade& lhs, Integer rhs) { return lhs <  td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator> (const td_cascade& lhs, Integer rhs) { return lhs >  td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator<=(const td_cascade& lhs, Integer rhs) { return lhs <= td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator>=(const td_cascade& lhs, Integer rhs) { return lhs >= td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) == rhs; }
+template<std::integral Integer> constexpr bool operator!=(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) != rhs; }
+template<std::integral Integer> constexpr bool operator< (Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) <  rhs; }
+template<std::integral Integer> constexpr bool operator> (Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) >  rhs; }
+template<std::integral Integer> constexpr bool operator<=(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) <= rhs; }
+template<std::integral Integer> constexpr bool operator>=(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) >= rhs; }
+
+template<std::integral Integer> constexpr td_cascade operator+(const td_cascade& lhs, Integer rhs) { return lhs + td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade operator-(const td_cascade& lhs, Integer rhs) { return lhs - td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade operator*(const td_cascade& lhs, Integer rhs) { return lhs * td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade operator/(const td_cascade& lhs, Integer rhs) { return lhs / td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade operator+(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) + rhs; }
+template<std::integral Integer> constexpr td_cascade operator-(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr td_cascade operator*(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) * rhs; }
+template<std::integral Integer> constexpr td_cascade operator/(Integer lhs, const td_cascade& rhs) { return td_cascade_from_integer(lhs) / rhs; }
+
+template<std::integral Integer> constexpr td_cascade& operator+=(td_cascade& lhs, Integer rhs) { return lhs += td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade& operator-=(td_cascade& lhs, Integer rhs) { return lhs -= td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade& operator*=(td_cascade& lhs, Integer rhs) { return lhs *= td_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr td_cascade& operator/=(td_cascade& lhs, Integer rhs) { return lhs /= td_cascade_from_integer(rhs); }
+
 
 } // namespace sw::universal
