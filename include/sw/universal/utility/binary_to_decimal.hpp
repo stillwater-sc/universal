@@ -21,13 +21,16 @@
 // The sum of a finite set of doubles is a dyadic rational, so its decimal expansion is finite
 // and can be computed exactly. This header does that with a small unsigned big integer:
 //
-//     |v[0] + ... + v[n-1]| = M * 2^E          (M an integer, E the smallest limb exponent)
-//                           = M * 5^-E * 10^E  (E < 0)
-//                           = (M << E)         (E >= 0)
+//     |v[0] + ... + v[n-1]| = M * 2^E          (M an integer, E = min(0, smallest limb exponent))
+//                           = M * 5^-E * 10^E
 //
-// and then rounds the digit string of that integer to the requested number of significant
-// digits, to nearest, ties to even. The parse side (decimal_to_binary.hpp) is already exact, so
-// a string printed with enough digits reads back to the value it was printed from.
+// and then rounds the digit string of M * 5^-E to the requested number of significant digits, to
+// nearest, ties to even. The parse side (decimal_to_binary::convert_for_expansion) converts
+// exactly at a width that follows the string, up to about 580 significant digits. A value reads
+// back from its exact expansion, and a value whose limbs are all in use reads back once printed
+// to half a unit in the last place of its last limb. No fixed digit count does that for every
+// value: the limbs are not one fixed-width significand, and a zero limb is a spare one that the
+// nearest value to a rounded string uses for the string's own rounding error.
 //
 // Cost: proportional to the span of the limb exponents. A typical dd (limbs 2^-60 apart)
 // needs a few hundred bits; the extreme span, a limb near DBL_MAX with one near 2^-1074,
@@ -37,6 +40,7 @@
 #include <cmath>       // std::frexp, std::ldexp, std::isfinite
 #include <cstddef>
 #include <cstdint>
+#include <limits>      // std::numeric_limits<double>::infinity
 #include <string>
 #include <vector>
 
@@ -144,6 +148,33 @@ inline std::string to_decimal(limbs& x) {
 }
 
 } // namespace detail
+
+// A stream precision as a digit count. A negative precision means nothing as a count and is 0,
+// as #1404 has it for blocktriple. The exact expansion of a sum of doubles has at most about 1400
+// significant digits and none below 2^-1126, so every digit past max_precision is 0: the count is
+// capped there, which also keeps it inside int. A precision of 2^32 - 1 used to narrow to -1 and
+// put the string's terminator into the output (#2226).
+inline constexpr long long max_precision = 65536;
+template<typename Size>
+constexpr int digit_count(Size precision) noexcept {
+	const long long p = static_cast<long long>(precision);
+	return p < 0 ? 0 : static_cast<int>(p > max_precision ? max_precision : p);
+}
+
+// How a set of limbs that is not all finite prints: 0 when every limb is finite, 1 for +inf,
+// -1 for -inf, 2 for NaN (a NaN limb, or infinities of both signs). A multi-double's isinf() and
+// isnan() read the leading limb only, so a raw {1, +inf} reached the digit generator, which
+// refuses a non-finite limb, and printed as 0 (#2226).
+inline int nonfinite(const double* v, std::size_t n) noexcept {
+	bool pos = false, neg = false;
+	for (std::size_t i = 0; i < n; ++i) {
+		if (v[i] != v[i]) return 2;
+		if (v[i] == std::numeric_limits<double>::infinity()) pos = true;
+		if (v[i] == -std::numeric_limits<double>::infinity()) neg = true;
+	}
+	if (pos && neg) return 2;
+	return pos ? 1 : (neg ? -1 : 0);
+}
 
 // The exact decimal expansion of |v[0] + ... + v[n-1]|: value = 0.d1 d2 d3 ... * 10^(exponent + 1),
 // that is, digits[0] has weight 10^exponent. Returns false for a zero sum or a non-finite limb,

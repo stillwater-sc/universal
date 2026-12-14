@@ -968,15 +968,19 @@ public:
 		std::string s;
 		bool negative = sign() ? true : false;
 		int  e{ 0 };
+		precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
+		// every limb decides inf and NaN: isinf() and isnan() read the leading limb only (#2226)
+		const int nonfinite = binary_to_decimal::nonfinite(x, 4);
+		if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
 		if (fixed && scientific) fixed = false; // scientific format takes precedence
-		if (isnan()) {
+		if (isnan() || nonfinite == 2) {
 			s = uppercase ? "NAN" : "nan";
 			negative = false;
 		}
 		else {
 			if (negative) {	s += '-'; } else { if (showpos) s += '+'; }
 
-			if (isinf()) {
+			if (isinf() || nonfinite != 0) {
 				s += uppercase ? "INF" : "inf";
 			}
 			else if (iszero()) {
@@ -1001,7 +1005,7 @@ public:
 				for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
 			}
 
-			if (!fixed && !isinf()) {
+			if (!fixed && !isinf() && nonfinite == 0) {
 				// construct the exponent
 				s += uppercase ? 'E' : 'e';
 				append_exponent(s, e);
@@ -1460,7 +1464,7 @@ inline bool parse(const std::string& number, qd& value) {
 	// Route the decimal payload through decimal_to_binary + distill<4> for
 	// bit-exact correctly-rounded quad-double conversion. See issue #848.
 	std::string_view payload(p);
-	auto d = ::sw::universal::decimal_to_binary::convert(payload, 53u * 4u + 20u);
+	auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(payload, 4u);   // width follows the string (#2226)
 	if (!d.valid) return false;
 	if (d.is_zero) {
 		value = qd(0.0, 0.0, 0.0, 0.0);

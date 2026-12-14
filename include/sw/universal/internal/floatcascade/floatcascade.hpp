@@ -1929,11 +1929,15 @@ std::string floatcascade<N>::to_string(
     std::string s;
     bool negative = (e[0] < 0.0);
     int exponent_value = 0;
+    precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
+    // every limb decides inf and NaN: isinf() and isnan() read e[0] only (#2226)
+    const int nonfinite = binary_to_decimal::nonfinite(e.data(), N);
+    if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
 
     if (fixed && scientific)
         fixed = false;  // scientific format takes precedence
 
-    if (isnan()) {
+    if (isnan() || nonfinite == 2) {
         s = uppercase ? "NAN" : "nan";
         negative = false;
     }
@@ -1946,7 +1950,7 @@ std::string floatcascade<N>::to_string(
                 s += '+';
         }
 
-        if (isinf()) {
+        if (isinf() || nonfinite != 0) {
             s += uppercase ? "INF" : "inf";
         }
         else if (iszero()) {
@@ -1971,7 +1975,7 @@ std::string floatcascade<N>::to_string(
             for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
         }
 
-        if (!fixed && !isinf()) {
+        if (!fixed && !isinf() && nonfinite == 0) {
             // construct the exponent
             s += uppercase ? 'E' : 'e';
             append_exponent(s, exponent_value);
@@ -2011,8 +2015,8 @@ bool floatcascade<N>::parse(const std::string& number) {
     // issue #848. This replaces the legacy `r *= pown(10, exp)` step,
     // which accumulated ULP-level error for large |exp|.
     std::string_view payload(p);
-    auto d = ::sw::universal::decimal_to_binary::convert(
-        payload, static_cast<unsigned>(53u * N + 20u));
+    auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(
+        payload, static_cast<unsigned>(N));   // width follows the string (#2226)
     if (!d.valid) return false;
 
     if (d.is_zero) {

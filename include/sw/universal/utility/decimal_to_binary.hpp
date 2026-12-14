@@ -607,6 +607,32 @@ convert(std::string_view s, unsigned target_mantissa_bits) {
 	return convert<BigBits>(scan, target_mantissa_bits);
 }
 
+// Parse for a multi-double of N limbs: the mantissa width follows the string. A fixed
+// 53 * N + 20 bits cut the value there, so a limb further below the leading one than that was
+// dropped: dd(1, 2^-200) printed exactly, and its string read back as dd(1, 0) (#2226). A
+// residual of the string's value against the limbs above it is zero or at least the weight of
+// the string's last digit, so the string's own bits (log2(10) per significant digit) plus the
+// last limb's 53 and headroom are enough. Capped at the default working width: past ~580
+// significant digits the tail is rounded at that depth.
+inline constexpr unsigned expansion_target_bits(const sw::universal::string_parse::decimal_float_scan& d,
+                                                unsigned limbs) noexcept {
+	const std::uint64_t digits = detail::significant_digits(d);
+	std::uint64_t bits = 53u * static_cast<std::uint64_t>(limbs) + 20u + (digits * 3402u) / 1024u + 2u;
+	constexpr std::uint64_t cap = default_big_bits - 64u;
+	if (bits > cap) bits = cap;
+	return static_cast<unsigned>(bits);
+}
+
+inline constexpr result convert_for_expansion(std::string_view s, unsigned limbs) {
+	auto scan = sw::universal::string_parse::scan_decimal_float(s);
+	if (!scan.valid) {
+		result out{};
+		out.valid = false;
+		return out;
+	}
+	return convert<default_big_bits>(scan, expansion_target_bits(scan, limbs));
+}
+
 // ---------------------------------------------------------------------------
 // distill: split a d2b conversion into N IEEE-754 doubles.
 // ---------------------------------------------------------------------------

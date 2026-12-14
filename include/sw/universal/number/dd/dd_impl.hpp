@@ -729,15 +729,20 @@ public:
 		std::string s;
 		bool negative = sign() ? true : false;
 		int  e{ 0 };
+		precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
+		// every limb decides inf and NaN: isinf() and isnan() read the leading limb only (#2226)
+		const double limbs[2] = { hi, lo };
+		const int nonfinite = binary_to_decimal::nonfinite(limbs, 2);
+		if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
 		if (fixed && scientific) fixed = false; // scientific format takes precedence
-		if (isnan()) {
+		if (isnan() || nonfinite == 2) {
 			s = uppercase ? "NAN" : "nan";
 			negative = false;
 		}
 		else {
 			if (negative) {	s += '-'; } else { if (showpos) s += '+'; }
 
-			if (isinf()) {
+			if (isinf() || nonfinite != 0) {
 				s += uppercase ? "INF" : "inf";
 			}
 			else if (iszero()) {
@@ -751,7 +756,6 @@ public:
 				// rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
 				// count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
 				// and was patched by moving the point; the digits were rounded twice.
-				const double limbs[2] = { hi, lo };
 				s += binary_to_decimal::to_fixed(limbs, 2, static_cast<int>(precision));
 			}
 			else {
@@ -763,7 +767,7 @@ public:
 				for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
 			}
 
-			if (!fixed && !isinf()) {
+			if (!fixed && !isinf() && nonfinite == 0) {
 				// construct the exponent
 				s += uppercase ? 'E' : 'e';
 				append_exponent(s, e);
@@ -1224,7 +1228,7 @@ inline bool parse(const std::string& number, dd& value) {
 	// gap that the legacy `r *= pown(10, e)` exponent step accumulated for
 	// large |e|. See issue #848.
 	std::string_view payload(p);
-	auto d = ::sw::universal::decimal_to_binary::convert(payload, 53u * 2u + 20u);
+	auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(payload, 2u);   // width follows the string (#2226)
 	if (!d.valid) return false;
 	if (d.is_zero) {
 		value = dd(0.0, 0.0);
