@@ -213,8 +213,10 @@ public:
 	// specific value constructor
 	constexpr areal(const SpecificValue code) : _block{ 0 } {
 		switch (code) {
+		case SpecificValue::infpos:   // the encoding infinity, as cfloat; this gave maxpos (#2234)
+			setinf(false);
+			break;
 		case SpecificValue::maxpos:
-		case SpecificValue::infpos:
 			maxpos();
 			break;
 		case SpecificValue::minpos:
@@ -226,8 +228,10 @@ public:
 		case SpecificValue::minneg:
 			minneg();
 			break;
+		case SpecificValue::infneg:   // -inf, as cfloat; this gave maxneg (#2234)
+			setinf(true);
+			break;
 		case SpecificValue::maxneg:
-		case SpecificValue::infneg:
 			maxneg();
 			break;
 		case SpecificValue::nar:   // as cfloat: areal has no NaR, the quiet NaN stands in
@@ -888,9 +892,10 @@ public:
 	}
 
 	constexpr areal& operator+=(const areal& rhs) {
-		// special case handling of NaN
+		// special case handling of NaN: an arithmetic result is the quiet NaN, as cfloat and
+		// IEEE-754 6.2 have it; a signalling result would throw at the next division (#2234)
 		if (isnan() || rhs.isnan()) {
-			setnan();
+			setnan(NAN_TYPE_QUIET);
 			return *this;
 		}
 		// inf + (-inf) = NaN
@@ -899,7 +904,7 @@ public:
 		if (isinf()) {
 			if (rhs.isinf()) {
 				if (sign() != rhs.sign()) {
-					setnan(); // inf + (-inf) = NaN
+					setnan(NAN_TYPE_QUIET); // inf + (-inf) = NaN
 				}
 				// else: inf + inf = inf (no change)
 			}
@@ -953,7 +958,7 @@ public:
 	constexpr areal& operator*=(const areal& rhs) {
 		// special case handling of NaN
 		if (isnan() || rhs.isnan()) {
-			setnan();
+			setnan(NAN_TYPE_QUIET);
 			return *this;
 		}
 
@@ -964,7 +969,7 @@ public:
 		// 0 * inf = NaN
 		if (isinf()) {
 			if (rhs.iszero()) {
-				setnan(); // inf * 0 = NaN
+				setnan(NAN_TYPE_QUIET); // inf * 0 = NaN
 			}
 			else {
 				setsign(resultSign);
@@ -973,7 +978,7 @@ public:
 		}
 		if (rhs.isinf()) {
 			if (iszero()) {
-				setnan(); // 0 * inf = NaN
+				setnan(NAN_TYPE_QUIET); // 0 * inf = NaN
 			}
 			else {
 				setinf(resultSign);
@@ -1019,7 +1024,7 @@ public:
 #endif
 		// special case handling of NaN
 		if (isnan() || rhs.isnan()) {
-			setnan();
+			setnan(NAN_TYPE_QUIET);
 			return *this;
 		}
 
@@ -1028,7 +1033,7 @@ public:
 		// handle division by zero
 		if (rhs.iszero()) {
 			if (iszero()) {
-				setnan(); // 0/0 = NaN
+				setnan(NAN_TYPE_QUIET); // 0/0 = NaN
 			}
 			else {
 				setinf(resultSign); // x/0 = +/-inf
@@ -1041,7 +1046,7 @@ public:
 		// finite / inf = 0 with ubit
 		if (isinf()) {
 			if (rhs.isinf()) {
-				setnan(); // inf / inf = NaN
+				setnan(NAN_TYPE_QUIET); // inf / inf = NaN
 			}
 			else {
 				setsign(resultSign);

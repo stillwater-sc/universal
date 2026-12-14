@@ -253,6 +253,57 @@ void TestIsNaN(int& nrOfFailedTestCases) {
 	std::cout << ((currentFails == nrOfFailedTestCases) ? "PASS\n" : "FAIL\n");
 }
 
+// SpecificValue::infpos/infneg are the infinities, not maxpos/maxneg, and an invalid operation
+// delivers the quiet NaN, as cfloat does (#2234)
+template<size_t nbits, size_t es, typename bt = uint8_t>
+inline int TestSpecificValueSemantics() {
+	using namespace sw::universal;
+	using Real = areal<nbits, es, bt>;
+	int fails = 0;
+	Real pinf(SpecificValue::infpos), ninf(SpecificValue::infneg);
+	Real one(1), zero(0);
+	Real divinf = one / zero;   // the +inf of the arithmetic
+	if (!pinf.isinf() || pinf.sign()) ++fails;
+	if (!ninf.isinf() || !ninf.sign()) ++fails;
+	if (!(pinf == divinf)) ++fails;
+	if (!(ninf == -divinf)) ++fails;
+	if (pinf == Real(SpecificValue::maxpos)) ++fails;
+	if (ninf == Real(SpecificValue::maxneg)) ++fails;
+	if (!(std::numeric_limits<Real>::infinity() == pinf)) ++fails;
+
+	// invalid operations: the quiet NaN
+	Real r;
+	r = pinf - pinf;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = pinf + ninf;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = zero * pinf;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = ninf * zero;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = pinf / ninf;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+#if !AREAL_THROW_ARITHMETIC_EXCEPTION
+	r = zero / zero;  if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+#endif
+	// a NaN operand, of either kind, gives the quiet NaN
+	Real snan(SpecificValue::snan), qnan(SpecificValue::qnan);
+	r = snan + one;   if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = one - snan;   if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = snan * one;   if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = qnan * one;   if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	r = qnan + one;   if (!r.isnan(NAN_TYPE_QUIET)) ++fails;
+	return fails;
+}
+
+void TestSpecificValues(int& nrOfFailedTestCases) {
+	int currentFails = nrOfFailedTestCases;
+	std::cout << "infpos/infneg, invalid -> qNaN : ";
+	nrOfFailedTestCases += TestSpecificValueSemantics<8, 2>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<12, 4>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<16, 5>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<24, 6, uint8_t>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<32, 8, uint32_t>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<40, 8, uint16_t>();
+	nrOfFailedTestCases += TestSpecificValueSemantics<64, 11, uint64_t>();
+	std::cout << ((currentFails == nrOfFailedTestCases) ? "PASS\n" : "FAIL\n");
+}
+
 void TestSizeof(int& nrOfFailedTestCases) {
 	using namespace sw::universal;
 	int currentFails = nrOfFailedTestCases;
@@ -749,6 +800,7 @@ try {
 	TestIsZero(nrOfFailedTestCases);
 	TestIsInf(nrOfFailedTestCases);
 	TestIsNaN(nrOfFailedTestCases);
+	TestSpecificValues(nrOfFailedTestCases);
 	TestSizeof(nrOfFailedTestCases);
 	TestScale(nrOfFailedTestCases);
 
