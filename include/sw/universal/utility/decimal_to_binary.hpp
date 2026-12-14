@@ -607,32 +607,6 @@ convert(std::string_view s, unsigned target_mantissa_bits) {
 	return convert<BigBits>(scan, target_mantissa_bits);
 }
 
-// Parse for a multi-double of N limbs: the mantissa width follows the string. A fixed
-// 53 * N + 20 bits cut the value there, so a limb further below the leading one than that was
-// dropped: dd(1, 2^-200) printed exactly, and its string read back as dd(1, 0) (#2226). A
-// residual of the string's value against the limbs above it is zero or at least the weight of
-// the string's last digit, so the string's own bits (log2(10) per significant digit) plus the
-// last limb's 53 and headroom are enough. Capped at the default working width: past ~580
-// significant digits the tail is rounded at that depth.
-inline constexpr unsigned expansion_target_bits(const sw::universal::string_parse::decimal_float_scan& d,
-                                                unsigned limbs) noexcept {
-	const std::uint64_t digits = detail::significant_digits(d);
-	std::uint64_t bits = 53u * static_cast<std::uint64_t>(limbs) + 20u + (digits * 3402u) / 1024u + 2u;
-	constexpr std::uint64_t cap = default_big_bits - 64u;
-	if (bits > cap) bits = cap;
-	return static_cast<unsigned>(bits);
-}
-
-inline constexpr result convert_for_expansion(std::string_view s, unsigned limbs) {
-	auto scan = sw::universal::string_parse::scan_decimal_float(s);
-	if (!scan.valid) {
-		result out{};
-		out.valid = false;
-		return out;
-	}
-	return convert<default_big_bits>(scan, expansion_target_bits(scan, limbs));
-}
-
 // ---------------------------------------------------------------------------
 // distill: split a d2b conversion into N IEEE-754 doubles.
 // ---------------------------------------------------------------------------
@@ -785,6 +759,50 @@ inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 		if (neg) sub_val = -sub_val;
 		rem -= sub_val;
 	}
+}
+
+// ---------------------------------------------------------------------------
+// parse_expansion: decimal text to a multi-double of N limbs (dd, qd, floatcascade)
+// ---------------------------------------------------------------------------
+//
+// The mantissa width follows the string. A fixed 53 * N + 20 bits cut the value there, so a
+// limb further below the leading one than that was dropped: dd(1, 2^-200) printed exactly, and
+// its 201 digits read back as dd(1, 0) (#2226). A residual of the string's value against the
+// limbs above it is zero or at least the weight of the string's last digit, so the string's own
+// bits (log2(10) per significant digit) plus the last limb's 53 and headroom are enough.
+//
+// Trailing zeros of the fraction are dropped first: they add nothing to the value, and counted as
+// digits they pushed a padded spelling of an ordinary value past the widest working width, where
+// the parse is refused.
+//
+// The width is capped at 4096 - 64 bits. Every limb of an N-double expansion lies in double's
+// range, 2^1024 down to 2^-1074, so a mantissa that deep below the leading digit holds every bit
+// a limb can take: the extreme {2^1023, 2^-1074} spans 2098. Inputs that need no more than the
+// default 2048 bits convert at that width.
+//
+// Returns false when the text is not a decimal number; out holds the limbs, all zero for zero.
+template<unsigned N>
+inline bool parse_expansion(std::string_view s, double (&out)[N]) {
+	auto scan = sw::universal::string_parse::scan_decimal_float(s);
+	for (unsigned i = 0; i < N; ++i) out[i] = 0.0;
+	if (!scan.valid) return false;
+	// int.frac * 10^exp10 is the value, so dropping a trailing fraction zero leaves exp10 alone
+	while (!scan.frac_part.empty() && scan.frac_part.back() == '0') scan.frac_part.remove_suffix(1);
+	const std::uint64_t digits = detail::significant_digits(scan);
+	std::uint64_t bits = 53u * static_cast<std::uint64_t>(N) + 20u + (digits * 3402u) / 1024u + 2u;
+	constexpr std::uint64_t narrowCap = default_big_bits - 64u;
+	constexpr unsigned wide = 2u * default_big_bits;
+	if (bits <= narrowCap) {
+		const auto d = convert<default_big_bits>(scan, static_cast<unsigned>(bits));
+		if (!d.valid) return false;
+		distill(d, out);
+		return true;
+	}
+	if (bits > wide - 64u) bits = wide - 64u;
+	const auto d = convert<wide>(scan, static_cast<unsigned>(bits));
+	if (!d.valid) return false;
+	distill(d, out);
+	return true;
 }
 
 }}}  // namespace sw::universal::decimal_to_binary

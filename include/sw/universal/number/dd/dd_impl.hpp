@@ -1227,15 +1227,10 @@ inline bool parse(const std::string& number, dd& value) {
 	// bit-exact correctly-rounded (hi, lo). This closes the residual ULP
 	// gap that the legacy `r *= pown(10, e)` exponent step accumulated for
 	// large |e|. See issue #848.
+	// The width follows the string (#2226).
 	std::string_view payload(p);
-	auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(payload, 2u);   // width follows the string (#2226)
-	if (!d.valid) return false;
-	if (d.is_zero) {
-		value = dd(0.0, 0.0);
-		return true;
-	}
 	double hi_lo[2] = {0.0, 0.0};
-	::sw::universal::decimal_to_binary::distill(d, hi_lo);
+	if (!::sw::universal::decimal_to_binary::parse_expansion(payload, hi_lo)) return false;
 	value = dd(hi_lo[0], hi_lo[1]);
 	return true;
 }

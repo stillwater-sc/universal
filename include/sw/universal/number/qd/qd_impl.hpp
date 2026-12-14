@@ -1463,15 +1463,10 @@ inline bool parse(const std::string& number, qd& value) {
 
 	// Route the decimal payload through decimal_to_binary + distill<4> for
 	// bit-exact correctly-rounded quad-double conversion. See issue #848.
+	// The width follows the string (#2226).
 	std::string_view payload(p);
-	auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(payload, 4u);   // width follows the string (#2226)
-	if (!d.valid) return false;
-	if (d.is_zero) {
-		value = qd(0.0, 0.0, 0.0, 0.0);
-		return true;
-	}
 	double comp[4] = {0.0, 0.0, 0.0, 0.0};
-	::sw::universal::decimal_to_binary::distill(d, comp);
+	if (!::sw::universal::decimal_to_binary::parse_expansion(payload, comp)) return false;
 	value = qd(comp[0], comp[1], comp[2], comp[3]);
 	return true;
 }

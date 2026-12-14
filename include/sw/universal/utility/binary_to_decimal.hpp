@@ -25,8 +25,8 @@
 //                           = M * 5^-E * 10^E
 //
 // and then rounds the digit string of M * 5^-E to the requested number of significant digits, to
-// nearest, ties to even. The parse side (decimal_to_binary::convert_for_expansion) converts
-// exactly at a width that follows the string, up to about 580 significant digits. A value reads
+// nearest, ties to even. The parse side (decimal_to_binary::parse_expansion) converts exactly at a
+// width that follows the string, deep enough for every limb an expansion can hold. A value reads
 // back from its exact expansion, and a value whose limbs are all in use reads back once printed
 // to half a unit in the last place of its last limb. No fixed digit count does that for every
 // value: the limbs are not one fixed-width significand, and a zero limb is a spare one that the

@@ -26,7 +26,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <iomanip>
+#include <ios>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -138,6 +140,27 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			bool same = true;
 			for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
 			check(same, "1 + 2^-" + std::to_string(k) + " reads back from its " + std::to_string(k + 1) + " digits");
+		}
+
+		// the widest span an expansion can take, {2^1023, 2^-1074}, reads back from its exact
+		// expansion, and a padded spelling of a value parses as the short one does: the parse
+		// capped its width at 1984 bits and counted trailing zeros toward it
+		{
+			Real a(std::ldexp(1.0, 1023));
+			a[1] = std::ldexp(1.0, -1074);
+			Real b;
+			parse(print_as(a, std::ios_base::scientific, 1500), b);
+			bool same = true;
+			for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
+			check(same, "{2^1023, 2^-1074} reads back from its exact expansion");
+
+			const Real c = Real(1.0) + Real(std::ldexp(1.0, -54));
+			Real shortForm, padded;
+			const bool okShort = parse(print_as(c, std::ios_base::fixed, 54), shortForm);
+			const bool okPadded = parse(print_as(c, std::ios_base::fixed, 5600), padded);
+			same = okShort && okPadded;
+			for (unsigned i = 0; i < N; ++i) same = same && (shortForm[i] == c[i]) && (padded[i] == c[i]);
+			check(same, "1 + 2^-54 parses at 54 and at 5600 fraction digits");
 		}
 
 		// products as #2226 measured them, and the same with a lower limb pushed further down

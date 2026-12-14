@@ -2014,23 +2014,10 @@ bool floatcascade<N>::parse(const std::string& number) {
     // bit-exact correctly-rounded N-component cascade conversion. See
     // issue #848. This replaces the legacy `r *= pown(10, exp)` step,
     // which accumulated ULP-level error for large |exp|.
+    // The width follows the string (#2226).
     std::string_view payload(p);
-    auto d = ::sw::universal::decimal_to_binary::convert_for_expansion(
-        payload, static_cast<unsigned>(N));   // width follows the string (#2226)
-    if (!d.valid) return false;
-
-    if (d.is_zero) {
-        for (size_t i = 0; i < N; ++i) (*this)[i] = 0.0;
-        return true;
-    }
-
-    // Stack array of N doubles for distill output.
-    // distill takes a reference-to-array; size matches floatcascade<N>.
     double comp[N];
-    for (size_t i = 0; i < N; ++i) comp[i] = 0.0;
-    ::sw::universal::decimal_to_binary::distill<
-        ::sw::universal::decimal_to_binary::default_big_bits,
-        static_cast<unsigned>(N)>(d, comp);
+    if (!::sw::universal::decimal_to_binary::parse_expansion<static_cast<unsigned>(N)>(payload, comp)) return false;
     for (size_t i = 0; i < N; ++i) (*this)[i] = comp[i];
     return true;
 }
