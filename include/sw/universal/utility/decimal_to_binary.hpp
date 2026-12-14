@@ -697,16 +697,21 @@ inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 			? abs_rem.at(static_cast<unsigned>(extract_lo - 1))
 			: false;
 		bool sticky = detail::any_bit_below<BigBits>(abs_rem, extract_lo - 1);
-		// On the first iteration the d2b residual guard/sticky bits live
-		// logically BELOW position 0 in the bigint, so they only contribute
-		// to sticky. Subsequent iterations track the exact integer residual
-		// and the d2b guard/sticky are already discarded -- they're
-		// captured by whether the previous round-up flipped rem's sign.
-		if (i == 0) {
-			sticky = sticky || d.guard_bit || d.sticky_bit;
+		// The d2b guard/sticky bits are a tail of the value that lies BELOW position 0 of the
+		// bigint, with the value's own sign. While the residual has that sign the tail adds to
+		// its magnitude and counts as sticky. Once a round-up has flipped the residual's sign the
+		// tail takes magnitude away, so an apparent exact tie in the bigint is below the tie and
+		// rounds down. Only the first component used the tail, so a later limb rounded a tie the
+		// tail had already broken: 1 + 2^-1075 + 10^-1500 read as {1, 0}, not {1, 2^-1074} (#2226).
+		const bool tail = d.guard_bit || d.sticky_bit;
+		const bool same_sign = (neg == d.negative);
+		bool below_tie = false;
+		if (tail) {
+			if (same_sign) sticky = true;
+			else if (round_bit && !sticky) below_tie = true;
 		}
 		const bool lsb_set = (chunk & 1u) != 0;
-		const bool round_up = round_bit && (sticky || lsb_set);
+		const bool round_up = round_bit && !below_tie && (sticky || lsb_set);
 		if (round_up) {
 			++chunk;
 			if (chunk == (std::uint64_t{1} << 53)) {
@@ -786,19 +791,36 @@ inline bool parse_expansion(std::string_view s, double (&out)[N]) {
 	auto scan = sw::universal::string_parse::scan_decimal_float(s);
 	for (unsigned i = 0; i < N; ++i) out[i] = 0.0;
 	if (!scan.valid) return false;
-	// int.frac * 10^exp10 is the value, so dropping a trailing fraction zero leaves exp10 alone
+	// int.frac * 10^exp10 is the value, so dropping a trailing fraction zero leaves exp10 alone;
+	// with no fraction left, a trailing integer zero moves into exp10
 	while (!scan.frac_part.empty() && scan.frac_part.back() == '0') scan.frac_part.remove_suffix(1);
+	while (scan.frac_part.empty() && scan.int_part.size() > 1 && scan.int_part.back() == '0' &&
+	       scan.exp10 < (std::numeric_limits<std::int32_t>::max)()) {
+		scan.int_part.remove_suffix(1);
+		++scan.exp10;
+	}
 	const std::uint64_t digits = detail::significant_digits(scan);
-	std::uint64_t bits = 53u * static_cast<std::uint64_t>(N) + 20u + (digits * 3402u) / 1024u + 2u;
+	const std::uint64_t floorBits = 53u * static_cast<std::uint64_t>(N) + 20u;   // the width this parse had
+	std::uint64_t bits = floorBits + (digits * 3402u) / 1024u + 2u;
 	constexpr std::uint64_t narrowCap = default_big_bits - 64u;
 	constexpr unsigned wide = 2u * default_big_bits;
+	if (bits > wide - 64u) bits = wide - 64u;
+	// a long string must not go past the widest working width on account of the wider target:
+	// the working width grows one for one with the target, so give back the excess, down to the
+	// width this parse used to request, which every accepted string fit
+	{
+		const std::uint64_t need = detail::required_working_bits(scan, static_cast<unsigned>(bits));
+		if (need > widest_working_bits) {
+			const std::uint64_t excess = need - widest_working_bits;
+			bits = (bits > floorBits + excess) ? bits - excess : floorBits;
+		}
+	}
 	if (bits <= narrowCap) {
 		const auto d = convert<default_big_bits>(scan, static_cast<unsigned>(bits));
 		if (!d.valid) return false;
 		distill(d, out);
 		return true;
 	}
-	if (bits > wide - 64u) bits = wide - 64u;
 	const auto d = convert<wide>(scan, static_cast<unsigned>(bits));
 	if (!d.valid) return false;
 	distill(d, out);

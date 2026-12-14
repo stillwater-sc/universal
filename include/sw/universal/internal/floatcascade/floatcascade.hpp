@@ -1933,6 +1933,10 @@ std::string floatcascade<N>::to_string(
     // every limb decides inf and NaN: isinf() and isnan() read e[0] only (#2226)
     const int nonfinite = binary_to_decimal::nonfinite(e.data(), N);
     if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
+    // the sign and zero-ness of the exact sum, not of e[0]: {0, 1} printed 0 and {1, -2}
+    // printed 1 (#2226); an all-zero value keeps the sign rule it had
+    const int sumSign = (nonfinite == 0) ? binary_to_decimal::sum_sign(e.data(), N) : 1;
+    if (sumSign != 0 && nonfinite == 0) negative = (sumSign < 0);
 
     if (fixed && scientific)
         fixed = false;  // scientific format takes precedence
@@ -1953,7 +1957,7 @@ std::string floatcascade<N>::to_string(
         if (isinf() || nonfinite != 0) {
             s += uppercase ? "INF" : "inf";
         }
-        else if (iszero()) {
+        else if (sumSign == 0) {
             s += '0';
             if (precision > 0) {
                 s += '.';

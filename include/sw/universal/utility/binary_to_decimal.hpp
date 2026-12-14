@@ -176,16 +176,14 @@ inline int nonfinite(const double* v, std::size_t n) noexcept {
 	return pos ? 1 : (neg ? -1 : 0);
 }
 
-// The exact decimal expansion of |v[0] + ... + v[n-1]|: value = 0.d1 d2 d3 ... * 10^(exponent + 1),
-// that is, digits[0] has weight 10^exponent. Returns false for a zero sum or a non-finite limb,
-// with digits empty.
-inline bool exact_digits(const double* v, std::size_t n, std::string& digits, int& exponent) {
-	digits.clear();
-	exponent = 0;
-	int emin = 0;
+// The exact sum of finite limbs: |v[0] + ... + v[n-1]| = mag * 2^emin, with emin <= 0. Returns the
+// sign of the sum, -1, 0 or +1, which need not be the sign of v[0] when the limbs overlap: {1, -2}
+// is -1. Precondition: every limb is finite.
+inline int exact_sum(const double* v, std::size_t n, detail::limbs& mag, int& emin) {
+	mag.clear();
+	emin = 0;
 	bool any = false;
 	for (std::size_t i = 0; i < n; ++i) {
-		if (!std::isfinite(v[i])) return false;
 		if (v[i] == 0.0) continue;
 		int e;
 		(void)std::frexp(v[i], &e);
@@ -193,7 +191,7 @@ inline bool exact_digits(const double* v, std::size_t n, std::string& digits, in
 		if (!any || e < emin) emin = e;
 		any = true;
 	}
-	if (!any) return false;
+	if (!any) return 0;
 	if (emin > 0) emin = 0;   // an integer sum: shift the limbs up to it, so mag is the value itself
 
 	// sum the limbs as integers scaled by 2^-emin, positive and negative parts apart
@@ -208,17 +206,35 @@ inline bool exact_digits(const double* v, std::size_t n, std::string& digits, in
 	}
 	detail::trim(pos);
 	detail::trim(neg);
-	detail::limbs mag;
 	const int c = detail::compare(pos, neg);
-	if (c == 0) return false;   // the limbs cancel exactly
+	if (c == 0) return 0;   // the limbs cancel exactly
 	if (c > 0) { detail::subtract(pos, neg); mag.swap(pos); }
 	else       { detail::subtract(neg, pos); mag.swap(neg); }
+	return c;
+}
+
+// The sign of the exact sum of finite limbs: -1, 0 or +1. A multi-double's sign() and iszero()
+// read the leading limb only, so {0, 1} printed 0 and {1, -2} printed 1 (#2226).
+inline int sum_sign(const double* v, std::size_t n) {
+	detail::limbs mag;
+	int emin;
+	return exact_sum(v, n, mag, emin);
+}
+
+// The exact decimal expansion of |v[0] + ... + v[n-1]|: digits[0] has weight 10^exponent. Returns
+// false for a zero sum or a non-finite limb, with digits empty.
+inline bool exact_digits(const double* v, std::size_t n, std::string& digits, int& exponent) {
+	digits.clear();
+	exponent = 0;
+	for (std::size_t i = 0; i < n; ++i) if (!std::isfinite(v[i])) return false;
+	detail::limbs mag;
+	int emin = 0;
+	if (exact_sum(v, n, mag, emin) == 0) return false;
 
 	// value = mag * 2^emin = mag * 5^-emin * 10^emin
 	detail::multiply_by_5_to_the(mag, static_cast<unsigned>(-emin));
-	const int decimalShift = emin;
 	digits = detail::to_decimal(mag);
-	exponent = static_cast<int>(digits.size()) - 1 + decimalShift;
+	exponent = static_cast<int>(digits.size()) - 1 + emin;
 	return true;
 }
 

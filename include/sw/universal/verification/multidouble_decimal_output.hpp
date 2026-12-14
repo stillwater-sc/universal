@@ -45,6 +45,21 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		return os.str();
 	}
 
+	// the decimal digits of 5^k, most significant first: 2^-k = 5^k * 10^-k
+	inline std::string five_to_the(unsigned k) {
+		std::string d = "1";   // least significant first while multiplying
+		for (unsigned i = 0; i < k; ++i) {
+			int carry = 0;
+			for (char& c : d) {
+				const int v = (c - '0') * 5 + carry;
+				c = static_cast<char>('0' + v % 10);
+				carry = v / 10;
+			}
+			while (carry) { d.push_back(static_cast<char>('0' + carry % 10)); carry /= 10; }
+		}
+		return std::string(d.rbegin(), d.rend());
+	}
+
 	template<typename Real>
 	int VerifyDecimalOutput(const std::string& tag, bool reportTestCases) {
 		constexpr unsigned N = static_cast<unsigned>(sizeof(Real) / sizeof(double));
@@ -58,6 +73,14 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		};
 		auto expect = [&](const std::string& got, const std::string& want, const std::string& what) {
 			check(got == want, what + ": " + got + " != " + want);
+		};
+		// parse into b and compare every limb with a; a parse failure is a failure, not a read of b
+		auto readsBack = [&](const std::string& text, const Real& a, const std::string& what) {
+			Real b(0.0);
+			if (!parse(text, b)) { check(false, what + ": parse refused the text"); return; }
+			bool same = true;
+			for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
+			check(same, what);
 		};
 
 		// a value a double holds prints as the double does
@@ -119,6 +142,20 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			expect(print_as(a, std::ios_base::fixed, 5), "nan", "{1, nan} fixed");
 		}
 
+		// the sign and zero-ness of the sum, not of the leading limb: {0, 1} printed 0, {1, -2} printed 1
+		{
+			Real a(0.0);
+			a[1] = 1.0;
+			expect(print_as(a, std::ios_base::scientific, 1), "1.0e+00", "{0, 1} scientific");
+			Real b(1.0);
+			b[1] = -2.0;
+			expect(print_as(b, std::ios_base::scientific, 1), "-1.0e+00", "{1, -2} scientific");
+			expect(print_as(b, std::ios_base::fixed, 1), "-1.0", "{1, -2} fixed");
+			Real c(1.0);
+			c[1] = -1.0;
+			expect(print_as(c, std::ios_base::fixed, 1), "0.0", "{1, -1} fixed");
+		}
+
 		// a precision past int: 2^32 - 1 narrowed to -1 and wrote the terminator into the string
 		if constexpr (sizeof(std::streamsize) > sizeof(int)) {
 			const std::streamsize huge = static_cast<std::streamsize>(0xFFFFFFFFll);
@@ -135,11 +172,7 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		// the parse kept 53 * N + 20 bits and dropped it
 		for (int k : { 120, 200, 400, 700 }) {
 			const Real a = Real(1.0) + Real(std::ldexp(1.0, -k));
-			Real b;
-			parse(print_as(a, std::ios_base::scientific, k), b);
-			bool same = true;
-			for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
-			check(same, "1 + 2^-" + std::to_string(k) + " reads back from its " + std::to_string(k + 1) + " digits");
+			readsBack(print_as(a, std::ios_base::scientific, k), a, "1 + 2^-" + std::to_string(k) + " reads back from its " + std::to_string(k + 1) + " digits");
 		}
 
 		// the widest span an expansion can take, {2^1023, 2^-1074}, reads back from its exact
@@ -148,25 +181,47 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		{
 			Real a(std::ldexp(1.0, 1023));
 			a[1] = std::ldexp(1.0, -1074);
-			Real b;
-			parse(print_as(a, std::ios_base::scientific, 1500), b);
-			bool same = true;
-			for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
-			check(same, "{2^1023, 2^-1074} reads back from its exact expansion");
+			readsBack(print_as(a, std::ios_base::scientific, 1500), a, "{2^1023, 2^-1074} reads back from its exact expansion");
 
 			const Real c = Real(1.0) + Real(std::ldexp(1.0, -54));
-			Real shortForm, padded;
-			const bool okShort = parse(print_as(c, std::ios_base::fixed, 54), shortForm);
-			const bool okPadded = parse(print_as(c, std::ios_base::fixed, 5600), padded);
-			same = okShort && okPadded;
-			for (unsigned i = 0; i < N; ++i) same = same && (shortForm[i] == c[i]) && (padded[i] == c[i]);
-			check(same, "1 + 2^-54 parses at 54 and at 5600 fraction digits");
+			readsBack(print_as(c, std::ios_base::fixed, 54), c, "1 + 2^-54 at 54 fraction digits");
+			readsBack(print_as(c, std::ios_base::fixed, 5600), c, "1 + 2^-54 at 5600 fraction digits");
+		}
+
+		// strings the parse accepted before the width followed the string still parse: trailing
+		// integer zeros, and long fractions
+		{
+			Real shortForm(0.0);
+			if (parse("12345678901234567891", shortForm)) {
+				readsBack("12345678901234567891" + std::string(5500, '0') + "e-5500", shortForm, "an integer padded with 5500 zeros");
+			}
+			else check(false, "12345678901234567891 parses");
+			Real third(0.0);
+			if (parse("0." + std::string(1200, '3'), third)) {
+				readsBack("0." + std::string(5500, '3'), third, "0.333... at 5500 digits");
+			}
+			else check(false, "0.333... at 1200 digits parses");
+		}
+
+		// the tail below the parse width decides a later limb's tie: 1 + 2^-1075 is a tie between
+		// {1, 0} and {1, 2^-1074}, and 10^-1500 more breaks it upward
+		{
+			const std::string f = five_to_the(1075);                 // 2^-1075 = f * 10^-1075
+			const std::string tie = "1." + std::string(1075 - f.size(), '0') + f;
+			const std::string above = tie + std::string(1500 - 1075 - 1, '0') + "1";
+			Real one(1.0), up(1.0);
+			up[1] = std::ldexp(1.0, -1074);
+			readsBack(tie, one, "1 + 2^-1075 rounds to even, {1, 0}");
+			readsBack(above, up, "1 + 2^-1075 + 10^-1500 rounds up, {1, 2^-1074}");
 		}
 
 		// products as #2226 measured them, and the same with a lower limb pushed further down
 		{
-			Real base;
-			parse("125.125125125125125125125125125125125125125125125125125125125125125", base);
+			Real base(0.0);
+			if (!parse("125.125125125125125125125125125125125125125125125125125125125125125", base)) {
+				check(false, "the product seed parses");
+				return nrOfFailedTests;
+			}
 			std::mt19937_64 rng(2205);
 			std::uniform_real_distribution<double> dist(-1048576.0, 1048576.0);
 			std::uniform_int_distribution<int> shift(40, 80);
@@ -177,8 +232,8 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				// print, parse, print is stable at every precision
 				for (int p = 1; p <= static_cast<int>(16 * N) + 2; ++p) {
 					const std::string s1 = print_as(a, std::ios_base::scientific, p);
-					Real b;
-					parse(s1, b);
+					Real b(0.0);
+					if (!parse(s1, b)) { check(false, "parse refused " + s1); continue; }
 					expect(print_as(b, std::ios_base::scientific, p), s1, "print, parse, print at precision " + std::to_string(p));
 				}
 
@@ -196,11 +251,7 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				bottom -= 54;   // half an ulp of the last nonzero limb
 				const int digits = static_cast<int>(std::ceil((top - bottom) * 0.30103)) + 2;
 				const std::string s = print_as(a, std::ios_base::scientific, digits);
-				Real b;
-				parse(s, b);
-				bool same = true;
-				for (unsigned i = 0; i < N; ++i) same = same && (b[i] == a[i]);
-				check(same, "round trip at " + std::to_string(digits + 1) + " digits: " + s);
+				readsBack(s, a, "round trip at " + std::to_string(digits + 1) + " digits: " + s);
 			}
 		}
 		return nrOfFailedTests;
