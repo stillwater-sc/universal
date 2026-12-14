@@ -673,8 +673,10 @@ constexpr dd_cascade operator/(double lhs, const dd_cascade& rhs) { return opera
 constexpr bool operator==(const dd_cascade& lhs, const dd_cascade& rhs) { return lhs[0] == rhs[0] && lhs[1] == rhs[1]; }
 constexpr bool operator!=(const dd_cascade& lhs, const dd_cascade& rhs) { return !(lhs == rhs); }
 constexpr bool operator< (const dd_cascade& lhs, const dd_cascade& rhs) {
+    // a lower limb is compared only when the limbs above are equal: an unordered (NaN) pair returns
+    // false, so NaN stays unordered against a value with nonzero lower limbs (#2227)
     if (lhs[0] < rhs[0]) return true;
-    if (lhs[0] > rhs[0]) return false;
+    if (!(lhs[0] == rhs[0])) return false;
     return lhs[1] < rhs[1];
 }
 constexpr bool operator> (const dd_cascade& lhs, const dd_cascade& rhs) {

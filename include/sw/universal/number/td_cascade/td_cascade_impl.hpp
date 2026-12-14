@@ -653,10 +653,12 @@ constexpr bool operator!=(const td_cascade& lhs, const td_cascade& rhs) {
 }
 
 constexpr bool operator<(const td_cascade& lhs, const td_cascade& rhs) {
+    // a lower limb is compared only when the limbs above are equal: an unordered (NaN) pair returns
+    // false, so NaN stays unordered against a value with nonzero lower limbs (#2227)
     if (lhs[0] < rhs[0]) return true;
-    if (lhs[0] > rhs[0]) return false;
+    if (!(lhs[0] == rhs[0])) return false;
     if (lhs[1] < rhs[1]) return true;
-    if (lhs[1] > rhs[1]) return false;
+    if (!(lhs[1] == rhs[1])) return false;
     return lhs[2] < rhs[2];
 }
 

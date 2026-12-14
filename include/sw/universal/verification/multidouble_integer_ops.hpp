@@ -41,8 +41,8 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			check((x - v) == Real(0.0) && (v - x) == Real(0.0), "x - v == 0" + at);
 			check((Real(0.0) + v) == x && (v + Real(0.0)) == x, "0 + v == x" + at);
 			check((Real(3.0) * v) == Real(3.0) * x && (v * Real(3.0)) == x * Real(3.0), "3 * v" + at);
-			check((Real(1.0) / v) == Real(1.0) / x || v == 0, "1 / v" + at);
-			check((x / v) == Real(1.0) || v == 0, "x / v == 1" + at);
+			check(v == 0 || (Real(1.0) / v) == Real(1.0) / x, "1 / v" + at);   // v == 0 first: no division by zero
+			check(v == 0 || (x / v) == Real(1.0), "x / v == 1" + at);
 			check((Real(0.5) + v) == Real(0.5) + x, "0.5 + v" + at);
 			Real y(0.0);
 			y += v;  check(y == x, "y += v" + at);
@@ -56,6 +56,15 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			const Real x(p53);
 			check(x > p53 - 1 && x < p53 + 1 && !(x == p53 - 1), "x against v - 1 and v + 1 at 2^53 + 1");
 			check(p53 - 1 < x && p53 + 1 > x, "v - 1 < x and v + 1 > x at 2^53 + 1");
+		}
+		// NaN is unordered against an integer whose conversion has a nonzero lower limb: the multi-limb
+		// operator< compared the lower limbs after the unordered leading ones, so NaN < 2^53 + 1 was true
+		{
+			const Real nan(std::numeric_limits<double>::quiet_NaN());
+			const Real w(p53), nw(-p53);
+			check(!(nan < p53) && !(nan > p53) && !(nan <= p53) && !(nan >= p53) && !(nan == p53) && (nan != p53), "NaN against 2^53 + 1");
+			check(!(p53 < nan) && !(p53 > nan) && !(p53 <= nan) && !(p53 >= nan), "2^53 + 1 against NaN");
+			check(!(nan < w) && !(nan > w) && !(w < nan) && !(w > nan) && !(nan < nw) && !(nan > nw), "NaN against multi-limb values");
 		}
 		// unsigned values past INT64_MAX
 		const unsigned long long unsignedValues[] = { (std::numeric_limits<unsigned long long>::max)(), 9223372036854775809ULL /* 2^63 + 1 */ };

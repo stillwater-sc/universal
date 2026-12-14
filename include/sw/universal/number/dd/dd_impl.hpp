@@ -1496,10 +1496,12 @@ constexpr bool operator!=(const dd& lhs, const dd& rhs) {
 }
 
 constexpr bool operator< (const dd& lhs, const dd& rhs) {
+	// the lo limbs are compared only when the hi limbs are equal: an unordered (NaN) pair returns
+	// false, so NaN stays unordered against a value with a nonzero lo limb (#2227)
 	if (lhs.hi < rhs.hi) {
 		return true;
 	}
-	else if (lhs.hi > rhs.hi) {
+	else if (!(lhs.hi == rhs.hi)) {
 		return false;
 	}
 	else {
