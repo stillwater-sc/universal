@@ -262,7 +262,12 @@ inline int TestSpecificValueSemantics() {
 	int fails = 0;
 	Real pinf(SpecificValue::infpos), ninf(SpecificValue::infneg);
 	Real one(1), zero(0);
+#if AREAL_THROW_ARITHMETIC_EXCEPTION
+	// x / 0 throws in this mode: take +inf from the double conversion instead
+	Real divinf(std::numeric_limits<double>::infinity());
+#else
 	Real divinf = one / zero;   // the +inf of the arithmetic
+#endif
 	if (!pinf.isinf() || pinf.sign()) ++fails;
 	if (!ninf.isinf() || !ninf.sign()) ++fails;
 	if (!(pinf == divinf)) ++fails;
