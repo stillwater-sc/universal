@@ -17,10 +17,14 @@
 //   - a value a double holds prints exactly as std::ostream prints that double, scientific and fixed;
 //   - multi-limb values print their exact decimal expansion, a tie and the sticky bit across limbs
 //     included;
-//   - print, parse, print gives the same string at every precision;
+//   - print, parse, print gives the same string at every precision, for values inside the range:
+//     a first print that rounds past the largest finite value (dd(DBL_MAX) at precision 0 is
+//     2e+308) parses to an infinite limb;
 //   - a value whose limbs are all in use, printed with enough digits to resolve half a unit in the
 //     last place of its last limb, parses back to itself, and any value parses back from its exact
-//     expansion. No fixed digit count does this for every value: the limbs of a multi-double are
+//     expansion. Parsing gives the nearest leading limb, so a value whose leading limb sits on a
+//     midpoint can read back as other limbs of the same sum: dd(1, 2^-53) printed to 38 digits is
+//     a little above the midpoint, and reads back as {1 + 2^-52, -2^-53}. No fixed digit count does this for every value: the limbs of a multi-double are
 //     not one fixed-width significand, and a value with a small or zero last limb has neighbours
 //     closer than 2^-digits.
 #include <cmath>
@@ -164,8 +168,12 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			os.precision(huge);   // std::setprecision takes an int
 			os << Real(1.25);
 			const std::string out = os.str();
-			check(out.find('\0') == std::string::npos && out.rfind("1.25000", 0) == 0 && out.size() > 1000,
-			      "scientific at precision 2^32 - 1");
+			// capped at 65536 fraction digits: "1." + 65536 digits + "e+00". The literal, not
+			// binary_to_decimal::max_precision, so a changed cap fails here
+			const std::size_t capped = 2u + 65536u + 4u;
+			check(out.find('\0') == std::string::npos && out.rfind("1.25000", 0) == 0 &&
+			      out.size() == capped && out.compare(out.size() - 4, 4, "e+00") == 0,
+			      "scientific at precision 2^32 - 1 prints 65536 fraction digits: size " + std::to_string(out.size()));
 		}
 
 		// a lower limb far below the leading one reads back from the exact expansion, k + 1 digits:
