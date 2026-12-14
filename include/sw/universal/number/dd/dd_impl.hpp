@@ -10,6 +10,8 @@
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+#include <concepts>
+#include <type_traits>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -1494,10 +1496,12 @@ constexpr bool operator!=(const dd& lhs, const dd& rhs) {
 }
 
 constexpr bool operator< (const dd& lhs, const dd& rhs) {
+	// the lo limbs are compared only when the hi limbs are equal: an unordered (NaN) pair returns
+	// false, so NaN stays unordered against a value with a nonzero lo limb (#2227)
 	if (lhs.hi < rhs.hi) {
 		return true;
 	}
-	else if (lhs.hi > rhs.hi) {
+	else if (!(lhs.hi == rhs.hi)) {
 		return false;
 	}
 	else {
@@ -1650,5 +1654,44 @@ constexpr dd operator*(double lhs, const dd& rhs) {
 constexpr dd operator/(double lhs, const dd& rhs) {
 	return operator/(dd(lhs), rhs);
 }
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+// dd - integer operators (#2227)
+// An integer operand converts exactly, through the 64-bit integer constructors (#2205): the double
+// overloads rounded an integer past 2^53 first, so dd(2^53 + 1) == 2^53 + 1 was false. An exact
+// match, so dd == 0 still chooses these over the double overloads without ambiguity.
+template<std::integral Integer>
+constexpr dd dd_from_integer(Integer v) {
+	if constexpr (std::is_signed_v<Integer>) return dd(static_cast<long long>(v));
+	else return dd(static_cast<unsigned long long>(v));
+}
+
+template<std::integral Integer> constexpr bool operator==(const dd& lhs, Integer rhs) { return lhs == dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator!=(const dd& lhs, Integer rhs) { return lhs != dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator< (const dd& lhs, Integer rhs) { return lhs <  dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator> (const dd& lhs, Integer rhs) { return lhs >  dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator<=(const dd& lhs, Integer rhs) { return lhs <= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator>=(const dd& lhs, Integer rhs) { return lhs >= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) == rhs; }
+template<std::integral Integer> constexpr bool operator!=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) != rhs; }
+template<std::integral Integer> constexpr bool operator< (Integer lhs, const dd& rhs) { return dd_from_integer(lhs) <  rhs; }
+template<std::integral Integer> constexpr bool operator> (Integer lhs, const dd& rhs) { return dd_from_integer(lhs) >  rhs; }
+template<std::integral Integer> constexpr bool operator<=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) <= rhs; }
+template<std::integral Integer> constexpr bool operator>=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) >= rhs; }
+
+template<std::integral Integer> constexpr dd operator+(const dd& lhs, Integer rhs) { return lhs + dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd operator-(const dd& lhs, Integer rhs) { return lhs - dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd operator*(const dd& lhs, Integer rhs) { return lhs * dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd operator/(const dd& lhs, Integer rhs) { return lhs / dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd operator+(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) + rhs; }
+template<std::integral Integer> constexpr dd operator-(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr dd operator*(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) * rhs; }
+template<std::integral Integer> constexpr dd operator/(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) / rhs; }
+
+template<std::integral Integer> constexpr dd& operator+=(dd& lhs, Integer rhs) { return lhs += dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd& operator-=(dd& lhs, Integer rhs) { return lhs -= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd& operator*=(dd& lhs, Integer rhs) { return lhs *= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd& operator/=(dd& lhs, Integer rhs) { return lhs /= dd_from_integer(rhs); }
 
 }} // namespace sw::universal

@@ -1,0 +1,89 @@
+#pragma once
+// multidouble_integer_ops.hpp: mixed operations between a multi-double (dd, qd, dd_cascade,
+// td_cascade, qd_cascade) and an integer operand
+//
+// Copyright (C) 2017 Stillwater Supercomputing, Inc.
+// SPDX-License-Identifier: MIT
+//
+// This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// An integer operand went through the double overloads, so an integer past 2^53 lost its low bits
+// before the operation: dd(2^53 + 1) == 2^53 + 1 was false and dd(2^53 + 1) - (2^53 + 1) was 1
+// (#2227). The integer constructors are exact since #2205, so each mixed result must equal the
+// same operation on the multi-double built from the integer.
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <string>
+
+namespace sw { namespace universal { namespace multidouble_verification {
+
+	template<typename Real>
+	int VerifyIntegerOperators(const std::string& tag, bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		auto check = [&](bool ok, const std::string& what) {
+			if (!ok) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: " << tag << ' ' << what << '\n';
+			}
+		};
+
+		// signed values past 2^53, where a double drops the low bits, and the 64-bit extremes
+		const long long p53 = 9007199254740993LL;   // 2^53 + 1
+		const long long signedValues[] = { p53, -p53, 4611686018427387905LL /* 2^62 + 1 */,
+		                                   (std::numeric_limits<long long>::max)(), (std::numeric_limits<long long>::min)(), 7, -7, 0 };
+		for (long long v : signedValues) {
+			const Real x(v);   // exact since #2205
+			const std::string at = " at " + std::to_string(v);
+			check(x == v && v == x && !(x != v) && !(v != x), "x == v" + at);
+			check(x <= v && x >= v && !(x < v) && !(x > v), "x <= v, x >= v" + at);
+			check(v <= x && v >= x && !(v < x) && !(v > x), "v <= x, v >= x" + at);
+			check((x - v) == Real(0.0) && (v - x) == Real(0.0), "x - v == 0" + at);
+			check((Real(0.0) + v) == x && (v + Real(0.0)) == x, "0 + v == x" + at);
+			check((Real(3.0) * v) == Real(3.0) * x && (v * Real(3.0)) == x * Real(3.0), "3 * v" + at);
+			check(v == 0 || (Real(1.0) / v) == Real(1.0) / x, "1 / v" + at);   // v == 0 first: no division by zero
+			check(v == 0 || (x / v) == Real(1.0), "x / v == 1" + at);
+			check((v / Real(3.0)) == x / Real(3.0), "v / 3" + at);   // the integer on the left of /
+			check((Real(0.5) + v) == Real(0.5) + x, "0.5 + v" + at);
+			Real y(0.0);
+			y += v;  check(y == x, "y += v" + at);
+			y -= v;  check(y == Real(0.0), "y -= v" + at);
+			y = Real(2.0);
+			y *= v;  check(y == Real(2.0) * x, "y *= v" + at);
+			if (v != 0) { y /= v; check(y == Real(2.0), "y /= v" + at); }
+		}
+		// a value one above or below: the double overloads rounded both to the same double
+		{
+			const Real x(p53);
+			check(x > p53 - 1 && x < p53 + 1 && !(x == p53 - 1), "x against v - 1 and v + 1 at 2^53 + 1");
+			check(p53 - 1 < x && p53 + 1 > x, "v - 1 < x and v + 1 > x at 2^53 + 1");
+		}
+		// NaN is unordered against an integer whose conversion has a nonzero lower limb: the multi-limb
+		// operator< compared the lower limbs after the unordered leading ones, so NaN < 2^53 + 1 was true
+		{
+			const Real nan(std::numeric_limits<double>::quiet_NaN());
+			const Real w(p53), nw(-p53);
+			check(!(nan < p53) && !(nan > p53) && !(nan <= p53) && !(nan >= p53) && !(nan == p53) && (nan != p53), "NaN against 2^53 + 1");
+			check(!(p53 < nan) && !(p53 > nan) && !(p53 <= nan) && !(p53 >= nan), "2^53 + 1 against NaN");
+			check(!(nan < w) && !(nan > w) && !(w < nan) && !(w > nan) && !(nan < nw) && !(nan > nw), "NaN against multi-limb values");
+		}
+		// unsigned values past INT64_MAX
+		const unsigned long long unsignedValues[] = { (std::numeric_limits<unsigned long long>::max)(), 9223372036854775809ULL /* 2^63 + 1 */ };
+		for (unsigned long long v : unsignedValues) {
+			const Real x(v);
+			const std::string at = " at " + std::to_string(v);
+			check(x == v && v == x, "x == v" + at);
+			check((x - v) == Real(0.0) && (v - x) == Real(0.0), "x - v == 0" + at);
+			check((Real(0.0) + v) == x, "0 + v == x" + at);
+			check((v / Real(3.0)) == x / Real(3.0), "v / 3" + at);
+			check(x > v - 1 && x - 1 < v, "x against v - 1" + at);
+		}
+		// the narrow integer types and literals keep choosing the integer path without ambiguity
+		check(Real(0.0) == 0 && Real(2.5) > 2 && 2 < Real(2.5) && Real(-1.0) == short(-1) && Real(200.0) == static_cast<unsigned char>(200),
+		      "narrow integer operands");
+		check((Real(1.5) + 1) == Real(2.5) && (1 - Real(1.5)) == Real(-0.5) && (Real(3.0) / 2) == Real(1.5), "int literal arithmetic");
+		check(Real(2.5) == 2.5 && (Real(1.5) + 1.0) == Real(2.5), "double operands still take the double path");
+		return nrOfFailedTests;
+	}
+
+}}} // namespace sw::universal::multidouble_verification

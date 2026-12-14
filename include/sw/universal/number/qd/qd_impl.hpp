@@ -13,6 +13,8 @@
 #define QUADDOUBLE_EXCEPT noexcept
 #endif
 #endif
+#include <concepts>
+#include <type_traits>
 #include <universal/utility/exceptions_check.hpp>  // reject a throw switch without exceptions (#1925)
 
 // qd_impl.hpp: implementation of the double-double floating-point number system described in
@@ -1861,5 +1863,44 @@ constexpr qd operator*(double lhs, const qd& rhs) {
 constexpr qd operator/(double lhs, const qd& rhs) {
 	return operator/(qd(lhs), rhs);
 }
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+// qd - integer operators (#2227)
+// An integer operand converts exactly, through the 64-bit integer constructors (#2205): the double
+// overloads rounded an integer past 2^53 first, so qd(2^53 + 1) == 2^53 + 1 was false. An exact
+// match, so qd == 0 still chooses these over the double overloads without ambiguity.
+template<std::integral Integer>
+constexpr qd qd_from_integer(Integer v) {
+	if constexpr (std::is_signed_v<Integer>) return qd(static_cast<long long>(v));
+	else return qd(static_cast<unsigned long long>(v));
+}
+
+template<std::integral Integer> constexpr bool operator==(const qd& lhs, Integer rhs) { return lhs == qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator!=(const qd& lhs, Integer rhs) { return lhs != qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator< (const qd& lhs, Integer rhs) { return lhs <  qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator> (const qd& lhs, Integer rhs) { return lhs >  qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator<=(const qd& lhs, Integer rhs) { return lhs <= qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator>=(const qd& lhs, Integer rhs) { return lhs >= qd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) == rhs; }
+template<std::integral Integer> constexpr bool operator!=(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) != rhs; }
+template<std::integral Integer> constexpr bool operator< (Integer lhs, const qd& rhs) { return qd_from_integer(lhs) <  rhs; }
+template<std::integral Integer> constexpr bool operator> (Integer lhs, const qd& rhs) { return qd_from_integer(lhs) >  rhs; }
+template<std::integral Integer> constexpr bool operator<=(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) <= rhs; }
+template<std::integral Integer> constexpr bool operator>=(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) >= rhs; }
+
+template<std::integral Integer> constexpr qd operator+(const qd& lhs, Integer rhs) { return lhs + qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd operator-(const qd& lhs, Integer rhs) { return lhs - qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd operator*(const qd& lhs, Integer rhs) { return lhs * qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd operator/(const qd& lhs, Integer rhs) { return lhs / qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd operator+(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) + rhs; }
+template<std::integral Integer> constexpr qd operator-(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr qd operator*(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) * rhs; }
+template<std::integral Integer> constexpr qd operator/(Integer lhs, const qd& rhs) { return qd_from_integer(lhs) / rhs; }
+
+template<std::integral Integer> constexpr qd& operator+=(qd& lhs, Integer rhs) { return lhs += qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd& operator-=(qd& lhs, Integer rhs) { return lhs -= qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd& operator*=(qd& lhs, Integer rhs) { return lhs *= qd_from_integer(rhs); }
+template<std::integral Integer> constexpr qd& operator/=(qd& lhs, Integer rhs) { return lhs /= qd_from_integer(rhs); }
 
 }} // namespace sw::universal
