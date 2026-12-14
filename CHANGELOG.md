@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **rational, edecimal, areal**: rational -> float, double and long double rounds once (about 1 in 10 random `rational<64>` values was an ulp off); double -> `rational<nbits, base2>` uses fields up to 2^(nbits-1) (`rb8(0.004)` is 1/128, was 1/127); `long > edecimal` compares the right way round (`3 > edecimal(5)` was true); under `AREAL_THROW_ARITHMETIC_EXCEPTION` areal division by zero throws `areal_divide_by_zero` and a signalling NaN operand throws, and `SpecificValue::qnan` is the quiet NaN ([#2235](https://github.com/stillwater-sc/universal/pull/2235))
 - **posit, cfloat**: `operator<<` prints as a double of the same value does: defaultfloat is `%g` (`1.0` prints `1`, was `1.000000e+00`), the last digit rounds to nearest, ties to even (`posit<16,1>(4.5)` at `%.0e` is `4e+00`, was `5e+00`), fixed notation rounds instead of truncating, showpoint is honoured, and cfloat prints `-0` for negative zero ([#2236](https://github.com/stillwater-sc/universal/pull/2236))
+- **dd_cascade, td_cascade, qd_cascade**: td_cascade and qd_cascade nextafter step one unit of the last limb (a step past max() is inf, a step to zero keeps the sign), all three have nexttoward, and `double(dd_cascade(-0))` is -0, was +0 ([#2239](https://github.com/stillwater-sc/universal/pull/2239))
+- **dd, qd, dd_cascade, td_cascade, qd_cascade**: arithmetic and comparisons with an integer operand convert it exactly instead of through double (`dd(1) + ((1LL << 53) + 1)` lost the 1); NaN compares unordered against a multi-limb value (`NaN < x` could be true in dd and the cascades) ([#2240](https://github.com/stillwater-sc/universal/pull/2240))
+- **areal**: `SpecificValue::infpos` and `infneg` are +inf and -inf, were maxpos and maxneg; invalid operations (`inf - inf`, `0 * inf`, `0 / 0`, `inf / inf`) and NaN operands give the quiet NaN, was the signalling NaN, so `1 / (inf - inf)` no longer throws under `AREAL_THROW_ARITHMETIC_EXCEPTION` ([#2242](https://github.com/stillwater-sc/universal/pull/2242))
 
 ### Added
 
@@ -83,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **numeric**: 26 integer, fixpnt, rational, areal, sorn and elastic regression tests run at their regression level instead of a hard-coded manual branch; rational conversions rounded once, edecimal mixed comparison, erational `to_string`, areal exceptions; shared rational, erational and sorn verifiers ([#2235](https://github.com/stillwater-sc/universal/pull/2235))
 - **numeric**: posit and cfloat printing matches double: `%g` by default, ties to even, fixed rounding, showpoint; the extreme-exponent path keeps one exponent and the right magnitude ([#2236](https://github.com/stillwater-sc/universal/pull/2236))
+- **dd**: nextafter and nexttoward for td_cascade and qd_cascade, nexttoward for dd_cascade ([#2239](https://github.com/stillwater-sc/universal/pull/2239))
+- **dd**: Mixed operations with an integer operand convert it exactly, in dd, qd and the cascades ([#2240](https://github.com/stillwater-sc/universal/pull/2240))
+- **areal**: infpos/infneg are the infinities, and invalid operations give the quiet NaN ([#2242](https://github.com/stillwater-sc/universal/pull/2242))
 
 ### Performance
 

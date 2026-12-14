@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-14**: [Multi-Double nextafter and Integer Operators, areal Infinities and Quiet NaN (issues #2238, #2227, #2234)](./2026-12-14_multidouble_integer_ops_areal_specials.md)
+  - Status: Complete -- PRs #2239, #2240, #2242 merged
 - **2026-12-13**: [posit and cfloat Print as double Does (issue #2231)](./2026-12-13_posit_cfloat_printing.md)
   - Status: Complete -- PR #2236 merged
 - **2026-12-13**: [Integer, Rational, areal, sorn and Elastic Tests Off the Manual Branch (tracking issue #2207)](./2026-12-13_integer_elastic_manual_testing.md)
@@ -352,4 +354,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-13
+**Last Updated:** 2026-12-14
