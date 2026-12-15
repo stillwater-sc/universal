@@ -257,12 +257,6 @@ int VerifyIssueCases(bool reportTestCases) {
 		{ 1.0e-300,                std::ios_base::scientific | std::ios_base::uppercase | std::ios_base::showpos, 4 },
 		{ std::numeric_limits<double>::denorm_min(), std::ios_base::scientific, 17 },
 		{ std::numeric_limits<double>::max(),        std::ios_base::fixed,       1 },
-		{ std::numeric_limits<double>::infinity(),   std::ios_base::fmtflags(0), 6 },
-		{ -std::numeric_limits<double>::infinity(),  std::ios_base::uppercase,   6 },
-		{ std::numeric_limits<double>::infinity(),   std::ios_base::showpos,     6 },
-		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::fmtflags(0), 6 },
-		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::showpos,     6 },
-		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::showpos | std::ios_base::uppercase, 6 },
 	};
 	for (const auto& c : cases) {
 		std::ostringstream ref;
@@ -273,6 +267,24 @@ int VerifyIssueCases(bool reportTestCases) {
 		if (s != ref.str()) {
 			++nrOfFailedTestCases;
 			if (reportTestCases) std::cout << "FAIL: " << std::setprecision(17) << c.d << " flags " << c.flags << " precision " << c.precision << " : " << s << " expected " << ref.str() << '\n';
+		}
+	}
+	// inf and NaN against literals: showpos is printf's '+' flag, which signs a NaN too, as
+	// glibc prints it; Apple's libc++ prints a NaN without the '+'
+	struct Special { double d; std::ios_base::fmtflags flags; const char* expected; };
+	const Special specials[] = {
+		{ std::numeric_limits<double>::infinity(),  std::ios_base::fmtflags(0), "inf" },
+		{ -std::numeric_limits<double>::infinity(), std::ios_base::uppercase,   "-INF" },
+		{ std::numeric_limits<double>::infinity(),  std::ios_base::showpos,     "+inf" },
+		{ std::numeric_limits<double>::quiet_NaN(), std::ios_base::fmtflags(0), "nan" },
+		{ std::numeric_limits<double>::quiet_NaN(), std::ios_base::showpos,     "+nan" },
+		{ std::numeric_limits<double>::quiet_NaN(), std::ios_base::showpos | std::ios_base::uppercase, "+NAN" },
+	};
+	for (const auto& c : specials) {
+		std::string s = sw::universal::to_decimal_string(value<52>(c.d), c.flags, 6);
+		if (s != c.expected) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: " << c.d << " flags " << c.flags << " : " << s << " expected " << c.expected << '\n';
 		}
 	}
 	return nrOfFailedTestCases;
