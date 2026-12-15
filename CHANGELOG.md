@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd_cascade, td_cascade, qd_cascade**: td_cascade and qd_cascade nextafter step one unit of the last limb (a step past max() is inf, a step to zero keeps the sign), all three have nexttoward, and `double(dd_cascade(-0))` is -0, was +0 ([#2239](https://github.com/stillwater-sc/universal/pull/2239))
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: arithmetic and comparisons with an integer operand convert it exactly instead of through double (`dd(1) + ((1LL << 53) + 1)` lost the 1); NaN compares unordered against a multi-limb value (`NaN < x` could be true in dd and the cascades) ([#2240](https://github.com/stillwater-sc/universal/pull/2240))
 - **areal**: `SpecificValue::infpos` and `infneg` are +inf and -inf, were maxpos and maxneg; invalid operations (`inf - inf`, `0 * inf`, `0 / 0`, `inf / inf`) and NaN operands give the quiet NaN, was the signalling NaN, so `1 / (inf - inf)` no longer throws under `AREAL_THROW_ARITHMETIC_EXCEPTION` ([#2242](https://github.com/stillwater-sc/universal/pull/2242))
+- **dd, qd, dd_cascade, td_cascade, qd_cascade**: decimal output is correctly rounded (ties to even) in scientific and fixed notation; at 34 digits 1820 of 2000 dd values printed wrong last digits. Fixed notation of |x| < 1 prints the leading 0 and the requested digits (0.125 at precision 5 is `0.12500`, was `.125000`). The sign and zero-ness come from the exact limb sum (`{0, 1}` printed 0), and a non-finite lower limb prints inf or nan. The parse width follows the string, so `1 + 2^-200` reads back from its exact expansion (it read as 1), and a string past double's range is a signed inf (`5e330` printed `nan`) ([#2245](https://github.com/stillwater-sc/universal/pull/2245))
+- **dd, qd, dd_cascade, td_cascade, qd_cascade**: `-0` prints with its sign and `parse("-0")` gives -0 (the leading limb's sign bit); limbs that cancel exactly print +0 in either order (`{-1, 1}` printed `-0.0`) ([#2247](https://github.com/stillwater-sc/universal/pull/2247))
 
 ### Added
 
@@ -89,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd**: nextafter and nexttoward for td_cascade and qd_cascade, nexttoward for dd_cascade ([#2239](https://github.com/stillwater-sc/universal/pull/2239))
 - **dd**: Mixed operations with an integer operand convert it exactly, in dd, qd and the cascades ([#2240](https://github.com/stillwater-sc/universal/pull/2240))
 - **areal**: infpos/infneg are the infinities, and invalid operations give the quiet NaN ([#2242](https://github.com/stillwater-sc/universal/pull/2242))
+- **dd**: Correctly rounded decimal output for dd, qd and the cascades, with a parse width that follows the string ([#2245](https://github.com/stillwater-sc/universal/pull/2245))
+- **dd**: -0 keeps its sign in print and parse, in dd, qd and the cascades; remove the orphaned education/internal/blocksignificant_operations.cpp ([#2247](https://github.com/stillwater-sc/universal/pull/2247))
 
 ### Performance
 
@@ -110,9 +114,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the multi-double tests taken off the manual branch (#2205)
 - Record the float and conversion tests taken off the manual branch (#2206)
 - Record the integer, rational, areal, sorn and elastic tests taken off the manual branch (#2207), and posit and cfloat printing as double does (#2231)
+- Record the multi-double decimal output (#2226), negative zero (#2246) and the POWER Dockerfile comment (#2212)
 
 ### CI/CD
 
+- Correct the ppc64le Dockerfile comment: Ubuntu 24.04's cross compiler targets POWER9, not POWER8, and passes under QEMU because GCC 13 and glibc 2.39 do not use `xststdcsp`; the cross images move to riscv64-5, ppc64le-6 and mingw-5 ([#2248](https://github.com/stillwater-sc/universal/pull/2248))
 - Install ccache on macOS from its checksummed release binary: Homebrew no longer builds Intel bottles for runner image macos-15, so `brew install ccache` on macos-15-intel built llvm and rust from source ([#2211](https://github.com/stillwater-sc/universal/pull/2211))
 - Trim cfloat_exact_reference's level-1 run under the sanitizer timeout ([#2196](https://github.com/stillwater-sc/universal/pull/2196))
 - Record that the POWER failures on Ubuntu 26.04 are a QEMU bug, and keep the POWER image on 24.04 ([#2165](https://github.com/stillwater-sc/universal/pull/2165))
