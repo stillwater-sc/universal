@@ -151,8 +151,8 @@ A pull request from a fork cannot publish images. If it changes the Dockerfile, 
 **Reproducing a CI failure locally:**
 
 ```bash
-# use the tag cmake.yml names for the job, e.g. universal-ci-cross:ppc64le-4
-docker run --rm -it -v "$PWD":/src -w /src ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-4 bash
+# use the tag cmake.yml names for the job, e.g. universal-ci-cross:ppc64le-6
+docker run --rm -it -v "$PWD":/src -w /src ghcr.io/stillwater-sc/universal-ci-cross:ppc64le-6 bash
 # inside the container
 cmake -B build -DUNIVERSAL_BUILD_CI_LITE=ON -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/ppc64le-linux-gnu.cmake
 cmake --build build -j4 && cd build && ctest -j4 --output-on-failure
