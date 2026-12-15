@@ -257,6 +257,12 @@ int VerifyIssueCases(bool reportTestCases) {
 		{ 1.0e-300,                std::ios_base::scientific | std::ios_base::uppercase | std::ios_base::showpos, 4 },
 		{ std::numeric_limits<double>::denorm_min(), std::ios_base::scientific, 17 },
 		{ std::numeric_limits<double>::max(),        std::ios_base::fixed,       1 },
+		{ std::numeric_limits<double>::infinity(),   std::ios_base::fmtflags(0), 6 },
+		{ -std::numeric_limits<double>::infinity(),  std::ios_base::uppercase,   6 },
+		{ std::numeric_limits<double>::infinity(),   std::ios_base::showpos,     6 },
+		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::fmtflags(0), 6 },
+		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::showpos,     6 },
+		{ std::numeric_limits<double>::quiet_NaN(),  std::ios_base::showpos | std::ios_base::uppercase, 6 },
 	};
 	for (const auto& c : cases) {
 		std::ostringstream ref;

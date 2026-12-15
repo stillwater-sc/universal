@@ -244,7 +244,7 @@ The API correctly handles all IEEE-754 special cases:
 | -0.0 | "-0", "-0.000000" or "-0.000000e+00" |
 | +∞ | "inf" or "+inf" (with showpos), "INF" with uppercase |
 | -∞ | "-inf" |
-| NaN | "nan", "NAN" with uppercase |
+| NaN | "nan", "+nan" (with showpos), "NAN" with uppercase; value<> keeps no NaN sign |
 
 ## Migration Guide
 

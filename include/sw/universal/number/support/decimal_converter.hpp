@@ -102,11 +102,13 @@ inline std::string to_decimal_string(const internal::value<fbits>& v,
                                       std::streamsize precision = 6) {
 	// Handle special cases, as std::ostream prints them
 	bool uppercase = (flags & std::ios_base::uppercase) != 0;
+	bool showpos = (flags & std::ios_base::showpos) != 0;
 	if (v.isnan()) {
-		return uppercase ? "NAN" : "nan";
+		// value<> stores every NaN with its sign set (NaR), so the sign carries no information
+		return std::string(showpos ? "+" : "") + (uppercase ? "NAN" : "nan");
 	}
 	if (v.isinf()) {
-		std::string s = v.sign() ? "-" : ((flags & std::ios_base::showpos) ? "+" : "");
+		std::string s = v.sign() ? "-" : (showpos ? "+" : "");
 		return s + (uppercase ? "INF" : "inf");
 	}
 	if (v.iszero()) {
