@@ -12,6 +12,8 @@
 #include <random>
 #include <cmath>
 #include <cstdlib>
+#include <cstdint>
+#include <limits>
 
 // Configure the value<> template environment
 // enable/disable value arithmetic exceptions
@@ -226,11 +228,50 @@ int VerifyDragonHelpers(bool reportTestCases) {
 	return nrOfFailedTestCases;
 }
 
-// Checks of to_decimal_string(value<52>) against strtod and std::ostream. They fail today: the
-// converter truncates its shortest digits to the precision, has no defaultfloat mode, and loses
-// digits for large decimal exponents (#2230). Enable them with DECIMAL_CONVERTER_2230_FIXED.
-#define DECIMAL_CONVERTER_2230_FIXED 0
-#if DECIMAL_CONVERTER_2230_FIXED
+// Checks of to_decimal_string(value<52>) against strtod and std::ostream (#2230)
+
+// the cases of #2230, each against std::ostream with the same flags and precision
+int VerifyIssueCases(bool reportTestCases) {
+	using namespace sw::universal::internal;
+	int nrOfFailedTestCases = 0;
+	struct Case { double d; std::ios_base::fmtflags flags; std::streamsize precision; };
+	const Case cases[] = {
+		{ 5.4097607429647384e+124, std::ios_base::scientific, 17 },  // gave 5e+124
+		{ 104868337418240.0,       std::ios_base::scientific, 17 },  // gave 1.05000000000000000e+14
+		{ 123.456,                 std::ios_base::fixed,       3 },  // gave 123.000
+		{ 1.0,                     std::ios_base::scientific,  3 },  // gave 1e+00
+		{ 1.0,                     std::ios_base::fmtflags(0), 6 },  // gave 1e+00
+		{ 0.0,                     std::ios_base::fmtflags(0), 6 },  // gave 0.000000
+		{ 0.0,                     std::ios_base::scientific,  3 },
+		{ -0.0,                    std::ios_base::fixed,       2 },
+		{ 2.5,                     std::ios_base::fixed,       0 },  // a tie: to even
+		{ 0.125,                   std::ios_base::fixed,       2 },  // a tie: to even
+		{ 9.9999,                  std::ios_base::scientific,  2 },  // a carry into the exponent
+		{ 0.0001,                  std::ios_base::fmtflags(0), 6 },  // %g at exponent -4
+		{ 0.00001,                 std::ios_base::fmtflags(0), 6 },  // %g at exponent -5
+		{ 123456.0,                std::ios_base::fmtflags(0), 6 },
+		{ 1234567.0,               std::ios_base::fmtflags(0), 6 },
+		{ 0.5,                     std::ios_base::fmtflags(0), 0 },  // precision 0 is 1 in %g
+		{ 1.5,                     std::ios_base::fixed | std::ios_base::showpoint, 0 },
+		{ 100.0,                   std::ios_base::showpoint,   6 },
+		{ 1.0e-300,                std::ios_base::scientific | std::ios_base::uppercase | std::ios_base::showpos, 4 },
+		{ std::numeric_limits<double>::denorm_min(), std::ios_base::scientific, 17 },
+		{ std::numeric_limits<double>::max(),        std::ios_base::fixed,       1 },
+	};
+	for (const auto& c : cases) {
+		std::ostringstream ref;
+		ref.flags(c.flags);
+		ref.precision(c.precision);
+		ref << c.d;
+		std::string s = sw::universal::to_decimal_string(value<52>(c.d), c.flags, c.precision);
+		if (s != ref.str()) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cout << "FAIL: " << std::setprecision(17) << c.d << " flags " << c.flags << " precision " << c.precision << " : " << s << " expected " << ref.str() << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 int VerifyRoundTrip(bool reportTestCases, int nrOfRandoms) {
 	using namespace sw::universal::internal;
 	std::mt19937_64 rng(2230);
@@ -254,7 +295,7 @@ int VerifyAgainstOstream(bool reportTestCases, int nrOfRandoms) {
 	for (int i = 0; i < nrOfRandoms; ++i) {
 		double d = std::ldexp(double(rng() % 1000000), static_cast<int>(rng() % 80) - 40);
 		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific), std::ios_base::fmtflags(std::ios_base::fixed) }) {
-			for (std::streamsize precision : { 0, 1, 3, 6, 17 }) {
+			for (std::streamsize precision : { 0, 1, 3, 6, 10, 17 }) {
 				std::ostringstream ref;
 				ref.flags(flags);
 				ref.precision(precision);
@@ -269,7 +310,33 @@ int VerifyAgainstOstream(bool reportTestCases, int nrOfRandoms) {
 	}
 	return nrOfFailedTestCases;
 }
-#endif
+
+// random encodings, the whole exponent range and the subnormals, against std::ostream
+int VerifyEncodingsAgainstOstream(bool reportTestCases, int nrOfRandoms) {
+	using namespace sw::universal::internal;
+	std::mt19937_64 rng(22302);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		uint64_t bits = rng();
+		if (i % 4 == 0) bits &= 0x800FFFFFFFFFFFFFull;  // a subnormal
+		double d = sw::universal::BitCast<double>(bits);
+		if (!std::isfinite(d)) continue;
+		for (auto flags : { std::ios_base::fmtflags(0), std::ios_base::fmtflags(std::ios_base::scientific) }) {
+			for (std::streamsize precision : { 0, 6, 16, 17, 25 }) {
+				std::ostringstream ref;
+				ref.flags(flags);
+				ref.precision(precision);
+				ref << d;
+				std::string s = sw::universal::to_decimal_string(value<52>(d), flags, precision);
+				if (s != ref.str()) {
+					++nrOfFailedTestCases;
+					if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: " << std::setprecision(17) << d << " flags " << flags << " precision " << precision << " : " << s << " expected " << ref.str() << '\n';
+				}
+			}
+		}
+	}
+	return nrOfFailedTestCases;
+}
 
 }  // namespace universal
 }  // namespace sw
@@ -355,10 +422,10 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyDragonHelpers(reportTestCases), test_tag, "Dragon helpers");
-#if DECIMAL_CONVERTER_2230_FIXED
+	nrOfFailedTestCases += ReportTestResult(VerifyIssueCases(reportTestCases), test_tag, "issue #2230 cases");
 	nrOfFailedTestCases += ReportTestResult(VerifyRoundTrip(reportTestCases, 10000), test_tag, "round trip");
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstOstream(reportTestCases, 1000), test_tag, "against std::ostream");
-#endif
+	nrOfFailedTestCases += ReportTestResult(VerifyEncodingsAgainstOstream(reportTestCases, 1000), test_tag, "encodings against std::ostream");
 #endif
 
 #if REGRESSION_LEVEL_2

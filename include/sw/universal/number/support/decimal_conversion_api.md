@@ -207,10 +207,21 @@ The Dragon algorithm converts floating-point numbers to decimal without using fl
 
 **Key Insight**: 10 = 2 × 5, so 10^k = 2^k × 5^k
 
-The algorithm uses only integer arithmetic (via the `decimal` class) to:
-- Scale the mantissa to the appropriate decimal range
-- Extract digits iteratively
-- Handle rounding correctly
+The conversion uses only integer arithmetic (via the `decimal` class). A binary value
+f × 2^e is a finite decimal fraction: for e ≥ 0 it is the integer f × 2^e, and for e < 0 it is
+(f × 5^(-e)) × 10^e. `dragon::exact_digits` computes that one big integer, so every digit of the
+value is exact. `dragon::format_decimal_string` then rounds those digits to the requested
+precision, round half to even on the exact value, and formats them as `std::ostream` does
+(#2230):
+
+| flags | C conversion | precision means |
+|-------|--------------|-----------------|
+| `scientific` | `%e` | digits after the decimal point (precision + 1 significant digits) |
+| `fixed` | `%f` | digits after the decimal point |
+| neither | `%g` | significant digits (0 is taken as 1); fixed for decimal exponents in [-4, precision), scientific otherwise; trailing zeros removed |
+
+`showpos`, `showpoint` and `uppercase` are honoured. `fixed | scientific` (hexfloat) is not
+supported and formats as scientific.
 
 ### Advantages
 
@@ -229,12 +240,11 @@ The API correctly handles all IEEE-754 special cases:
 
 | Input | Output |
 |-------|--------|
-| +0.0 | "0" or "0.000000" (depending on precision) |
-| -0.0 | "-0" or "-0.000000" |
-| +∞ | "inf" or "+inf" (with showpos) |
+| +0.0 | "0", "0.000000" or "0.000000e+00" (as `std::ostream` with the same flags) |
+| -0.0 | "-0", "-0.000000" or "-0.000000e+00" |
+| +∞ | "inf" or "+inf" (with showpos), "INF" with uppercase |
 | -∞ | "-inf" |
-| qNaN | "qnan" (quiet NaN) |
-| sNaN | "snan" (signaling NaN) |
+| NaN | "nan", "NAN" with uppercase |
 
 ## Migration Guide
 

@@ -1,31 +1,33 @@
 #pragma once
-// dragon.hpp: Dragon algorithm for floating-point to decimal string conversion
+// dragon.hpp: exact binary floating-point to decimal string conversion
 //
 // Copyright (C) 2017-2025 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
-// The Dragon algorithm (Steele & White, 1990) provides exact conversion of binary floating-point
-// numbers to their shortest decimal representation that rounds back to the original value.
+// A binary floating-point value v = f * 2^e is a finite decimal fraction:
+//   e >= 0:  v = (f * 2^e)              an integer
+//   e <  0:  v = (f * 5^(-e)) * 10^e    because 2^e = 5^(-e) * 10^e
+// So the exact decimal digits of v are the digits of one big integer, f * 2^e or f * 5^(-e),
+// computed here with support::decimal. This is the fixed-format mode of Dragon4 (Steele and
+// White, 1990): every digit is exact, so rounding the digits to the requested precision is
+// correctly rounded, and a tie is a true tie of the exact value (#2230).
 //
-// Core Innovation: Uses interval arithmetic to maintain the valid range of decimal values
-// that round to the original binary value, generating digits while staying within bounds.
-//
-// Algorithm:
-//   Given: v = f * 2^e (where f is the significand, e is the exponent)
-//   Find: The shortest decimal d1d2...dn * 10^k that rounds back to v
-//
-//   Method: Maintain three values (r, s, m^+, m^-) representing:
-//     - r/s: The scaled value we're converting
-//     - m^+/s, m^-/s: The upper and lower bounds of the rounding interval
-//   Generate digits while r/s is within the interval (r-m^-)/s to (r+m^+)/s
+// The digits are then formatted with the semantics of std::ostream (C's printf):
+//   scientific   %e: precision + 1 significant digits, d.ddde+xx
+//   fixed        %f: precision digits after the decimal point
+//   neither      %g: precision significant digits (0 means 1), fixed for exponents in
+//                    [-4, precision), scientific otherwise, trailing zeros removed
+// Rounding is round-half-to-even on the exact value, as glibc's printf does.
+// showpos, showpoint and uppercase are honoured. hexfloat (fixed | scientific) is not
+// supported and is formatted as scientific.
 
+#include <cstdint>
 #include <string>
 #include <sstream>
 #include <iostream>
 #include <iomanip>
-#include <cmath>
 #include <universal/number/support/decimal.hpp>
 
 namespace sw { namespace universal {
@@ -46,414 +48,229 @@ struct dragon_context {
 	bool use_scientific;
 	bool use_fixed;
 	bool show_pos;
+	bool show_point;
 	bool uppercase;
-	bool shortest;  // Generate shortest representation
 
 	dragon_context(std::ios_base::fmtflags f = std::ios_base::dec, std::streamsize prec = 6)
-		: flags(f), precision(prec), shortest(false)
+		: flags(f), precision(prec)
 	{
 		use_scientific = (flags & std::ios_base::scientific) != 0;
 		use_fixed = (flags & std::ios_base::fixed) != 0;
 		show_pos = (flags & std::ios_base::showpos) != 0;
+		show_point = (flags & std::ios_base::showpoint) != 0;
 		uppercase = (flags & std::ios_base::uppercase) != 0;
 
-		// If both fixed and scientific are set, scientific takes precedence
+		// fixed | scientific is hexfloat in std::ostream, which is not supported: use scientific
 		if (use_scientific && use_fixed) use_fixed = false;
 
-		// Default precision
-		if (precision <= 0) precision = 6;
+		// a negative precision means the default, as in printf; a precision of 0 stays 0
+		if (precision < 0) precision = 6;
 	}
 };
 
 /// <summary>
-/// multiply_by_power_of_2: multiply decimal by 2^exp using repeated doubling
+/// multiply_by_small: d *= m, for the magnitude of d, with m < 2^32
+/// </summary>
+inline void multiply_by_small(support::decimal& d, uint32_t m) {
+	if (d.iszero()) return;
+	uint64_t carry = 0;
+	for (auto& digit : d) {
+		uint64_t t = static_cast<uint64_t>(digit) * m + carry;
+		digit = static_cast<uint8_t>(t % 10);
+		carry = t / 10;
+	}
+	while (carry > 0) {
+		d.push_back(static_cast<uint8_t>(carry % 10));
+		carry /= 10;
+	}
+	d.unpad();
+}
+
+/// <summary>
+/// multiply_by_power_of_2: d *= 2^exp
 /// </summary>
 inline void multiply_by_power_of_2(support::decimal& d, int exp) {
-	if (exp <= 0) return;
-	for (int i = 0; i < exp; ++i) {
-		support::add(d, d); // d *= 2
+	// 2^31 per pass: a digit times 2^31 plus the carry stays below 2^64
+	while (exp >= 31) {
+		multiply_by_small(d, 1u << 31);
+		exp -= 31;
 	}
+	if (exp > 0) multiply_by_small(d, 1u << exp);
 }
 
 /// <summary>
-/// multiply_by_power_of_5: multiply decimal by 5^exp
+/// multiply_by_power_of_5: d *= 5^exp
 /// </summary>
 inline void multiply_by_power_of_5(support::decimal& d, int exp) {
-	if (exp <= 0) return;
-	support::decimal five;
-	five.setdigit(5);
-	for (int i = 0; i < exp; ++i) {
-		support::mul(d, five);
+	constexpr uint32_t five13 = 1220703125u;  // 5^13, the largest power of 5 below 2^32
+	while (exp >= 13) {
+		multiply_by_small(d, five13);
+		exp -= 13;
 	}
+	uint32_t m = 1;
+	for (int i = 0; i < exp; ++i) m *= 5;
+	if (m > 1) multiply_by_small(d, m);
 }
 
 /// <summary>
-/// divide_by_power_of_10: divide decimal by 10^exp
+/// exact_digits: the exact decimal digits of f * 2^e, most significant first, without
+/// trailing zeros. The value is d1.d2d3... * 10^decimal_exponent. A zero f gives "".
 /// </summary>
-inline void divide_by_power_of_10(support::decimal& d, int exp) {
-	if (exp <= 0) return;
-	support::decimal ten;
-	ten.setdigit(1);
-	support::add(ten, ten);  // ten = 2
-	support::decimal five;
-	five.setdigit(5);
-	support::mul(ten, five);  // ten = 10
-
-	for (int i = 0; i < exp; ++i) {
-		d = support::div(d, ten);
-	}
-}
-
-/// <summary>
-/// Dragon4 algorithm: Generate digits using interval arithmetic
-///
-/// The algorithm maintains:
-///   r = numerator of the scaled value
-///   s = denominator of the scaled value
-///   mp = upper bound margin (m^+)
-///   mm = lower bound margin (m^-)
-///
-/// The value v = r/s, and valid decimal representations lie in the interval:
-///   (r - mm)/s  to  (r + mp)/s
-///
-/// We generate digits by computing d = floor(10r/s) and checking if we're
-/// still within the valid interval after each digit.
-///
-/// Parameters:
-///   f: mantissa as decimal integer
-///   e: binary exponent (value = f * 2^e)
-///   fbits: number of fraction bits in original binary representation
-///   is_even: IEEE round-to-even flag
-///   ctx: formatting context
-///   decimal_exponent: output decimal exponent
-/// </summary>
-inline std::string dragon4(const support::decimal& f, int e, int fbits, bool is_even,
-                           const dragon_context& ctx, int& decimal_exponent) {
-	// f * 2^e is the value to convert
-	// We need to scale it to the form r/s where we can generate decimal digits
-
-	//std::cerr << "dragon4: f=" << f << " e=" << e << " fbits=" << fbits << "\n";
-
-	support::decimal r = f;  // Numerator (will be scaled)
-	support::decimal s;      // Denominator (will be scaled)
-	s.setdigit(1);
-
-	support::decimal mp;     // Upper margin m^+
-	mp.setdigit(1);
-
-	support::decimal mm;     // Lower margin m^-
-	mm.setdigit(1);
-
-	// Scale r, s, mp, mm based on the exponent e
-	// Goal: Get r/s into a range where we can extract decimal digits
-
+inline std::string exact_digits(const support::decimal& f, int e, int& decimal_exponent) {
+	decimal_exponent = 0;
+	if (f.iszero()) return std::string();
+	support::decimal n = f;
+	n.setpos();
+	int q = 0;  // the value is n * 10^q
 	if (e >= 0) {
-		// Value = f * 2^e = (f * 2^e) / 1
-		multiply_by_power_of_2(r, e);
-		// mp and mm are already 1 (representing the ULP at this scale)
-	} else {
-		// Value = f * 2^e = f / 2^(-e)
-		// Scale s by 2^(-e)
-		multiply_by_power_of_2(s, -e);
+		multiply_by_power_of_2(n, e);
 	}
-
-	// Estimate the decimal exponent k such that 10^k <= v < 10^(k+1)
-	// Using log10(2) ~= 0.30103
-	// The value is f * 2^e, where f is approximately 2^fbits (hidden bit + fraction)
-	constexpr double LOG10_2 = 0.301029995663981;
-	// log10(f * 2^e) ~= log10(2^(fbits+e)) = (fbits+e) * log10(2)
-	int k = static_cast<int>(std::floor((e + fbits) * LOG10_2));
-
-	// Adjust k to ensure we're in the right range
-	// After scaling, we want 1 <= (r/s) / 10^k < 10
-	// Loop to find correct k
-	while (true) {
-		// Compute r / (s * 10^k) by comparing r with s*10^k
-		support::decimal s_times_10k = s;
-		if (k > 0) {
-			multiply_by_power_of_5(s_times_10k, k);
-			multiply_by_power_of_2(s_times_10k, k);
-		}
-
-		support::decimal s_times_10k1 = s;
-		int k1 = k + 1;
-		if (k1 > 0) {
-			multiply_by_power_of_5(s_times_10k1, k1);
-			multiply_by_power_of_2(s_times_10k1, k1);
-		}
-
-		// Check if r/s / 10^k >= 10 (i.e., r >= s * 10^(k+1))
-		if (k1 > 0 && support::lessOrEqual(s_times_10k1, r)) {
-			k++;
-			continue;
-		}
-
-		// Check if r/s / 10^k < 1 (i.e., r < s * 10^k)
-		if (k > 0 && support::less(r, s_times_10k)) {
-			k--;
-			continue;
-		}
-
-		// For negative k, we need different comparison
-		if (k < 0) {
-			// r/(s*10^k) = r*10^(-k)/s
-			support::decimal r_scaled = r;
-			multiply_by_power_of_5(r_scaled, -k);
-			multiply_by_power_of_2(r_scaled, -k);
-
-			// Check if r_scaled/s >= 10
-			support::decimal s_times_10 = s;
-			multiply_by_power_of_5(s_times_10, 1);
-			multiply_by_power_of_2(s_times_10, 1);
-			if (support::lessOrEqual(s_times_10, r_scaled)) {
-				k++;
-				continue;
-			}
-
-			// Check if r_scaled/s < 1
-			if (support::less(r_scaled, s)) {
-				k--;
-				continue;
-			}
-		}
-
-		// k is in the correct range
-		break;
+	else {
+		multiply_by_power_of_5(n, -e);
+		q = e;
 	}
-
-	// Scale r, s, mp, mm by 10^(-k) to normalize
-	// This puts the value in the range [1, 10)
-	if (k >= 0) {
-		// Multiply s, mp, mm by 10^k
-		multiply_by_power_of_5(s, k);
-		multiply_by_power_of_2(s, k);
-		multiply_by_power_of_5(mp, k);
-		multiply_by_power_of_2(mp, k);
-		multiply_by_power_of_5(mm, k);
-		multiply_by_power_of_2(mm, k);
-	} else {
-		// Multiply r by 10^(-k)
-		multiply_by_power_of_5(r, -k);
-		multiply_by_power_of_2(r, -k);
-	}
-
-	decimal_exponent = k;
-
-	// Now generate digits using the interval test
 	std::string digits;
-	int nrDigits = static_cast<int>(ctx.precision) + 3;  // Generate extra for rounding
-
-	support::decimal ten;
-	ten.setdigit(1);
-	support::add(ten, ten);  // ten = 2
-	support::decimal five;
-	five.setdigit(5);
-	support::mul(ten, five);  // ten = 10
-
-	for (int i = 0; i < nrDigits; ++i) {
-		//std::cerr << "  iter " << i << ": r=" << r << " s=" << s << "\n";
-
-		// Compute digit d = floor(r/s)
-		int digit = 0;
-		support::decimal digit_times_s;
-		digit_times_s.setzero();
-
-		// Find the largest digit d such that d*s <= r
-		for (int d = 9; d >= 0; --d) {
-			digit_times_s.setzero();
-			for (int mult = 0; mult < d; ++mult) {
-				support::add(digit_times_s, s);
-			}
-			if (d == 0 || support::lessOrEqual(digit_times_s, r)) {
-				digit = d;
-				break;
-			}
-		}
-
-		// r = r - d*s (the remainder)
-		support::sub(r, digit_times_s);
-
-		// Check if we're within bounds
-		// Low test: r < mm (we're too close to the lower bound)
-		// High test: r + mp > s (we're past the upper bound)
-		bool low = support::less(r, mm);
-
-		support::decimal r_plus_mp = r;
-		support::add(r_plus_mp, mp);
-		bool high = support::less(s, r_plus_mp);
-
-		// Rounding decision
-		if (low || high) {
-			// We need to round. Compare 2r vs s to decide direction
-			support::decimal two_r = r;
-			support::add(two_r, r);
-
-			if (support::less(two_r, s)) {
-				// Round down
-				digits += static_cast<char>('0' + digit);
-			} else if (support::less(s, two_r)) {
-				// Round up
-				digits += static_cast<char>('0' + digit + 1);
-			} else {
-				// Exactly halfway - use IEEE round-to-even
-				if (is_even) {
-					// Round to even digit
-					if (digit % 2 == 0) {
-						digits += static_cast<char>('0' + digit);
-					} else {
-						digits += static_cast<char>('0' + digit + 1);
-					}
-				} else {
-					// Round up
-					digits += static_cast<char>('0' + digit + 1);
-				}
-			}
-			break;  // Done generating digits
-		}
-
-		digits += static_cast<char>('0' + digit);
-
-		// Prepare for next digit: multiply r, mp, mm by 10
-		multiply_by_power_of_2(r, 1);      // r *= 2
-		multiply_by_power_of_5(r, 1);      // r *= 5  (together: r *= 10)
-		multiply_by_power_of_2(mp, 1);     // mp *= 2
-		multiply_by_power_of_5(mp, 1);     // mp *= 5 (together: mp *= 10)
-		multiply_by_power_of_2(mm, 1);     // mm *= 2
-		multiply_by_power_of_5(mm, 1);     // mm *= 5 (together: mm *= 10)
-	}
-
-	// Handle carry if last digit rounded to 10
-	for (size_t i = digits.length(); i > 0; --i) {
-		if (digits[i-1] > '9') {
-			digits[i-1] = '0';
-			if (i == 1) {
-				digits = "1" + digits;
-				decimal_exponent++;
-			} else {
-				digits[i-2]++;
-			}
-		}
-	}
-
-	// Trim to requested precision
-	if (digits.length() > static_cast<size_t>(ctx.precision)) {
-		digits = digits.substr(0, static_cast<size_t>(ctx.precision));
-	}
-
+	digits.reserve(n.size());
+	for (auto it = n.rbegin(); it != n.rend(); ++it) digits += static_cast<char>('0' + *it);
+	decimal_exponent = static_cast<int>(digits.size()) - 1 + q;
+	std::size_t last = digits.find_last_not_of('0');
+	digits.erase(last + 1);
 	return digits;
 }
 
 /// <summary>
-/// significant_digits: estimate the number of significant bits in the mantissa
-/// This is a helper for the Dragon algorithm's initial k estimate
+/// round_digits: round the exact digits d1.d2d3... * 10^decimal_exp to their first `keep`
+/// digits, round half to even. keep may be 0 or negative: the rounding position is then above
+/// the leading digit. A result of zero is "". A carry out of the leading digit increments
+/// decimal_exp.
 /// </summary>
-inline int estimate_significant_bits(const support::decimal& d) {
-	// Rough estimate: log2 of the decimal value
-	// For now, use the string length as a proxy
-	std::stringstream ss;
-	ss << d;
-	std::string str = ss.str();
-	return static_cast<int>(str.length()) * 3 + 1;  // ~3.32 bits per decimal digit
+inline void round_digits(std::string& digits, int& decimal_exp, long long keep) {
+	if (digits.empty() || keep >= static_cast<long long>(digits.size())) return;
+	if (keep < 0) {  // below half a unit of the rounding position
+		digits.clear();
+		return;
+	}
+	std::size_t k = static_cast<std::size_t>(keep);
+	char next = digits[k];
+	bool rest = digits.find_first_not_of('0', k + 1) != std::string::npos;
+	bool odd = (k > 0) && (((digits[k - 1] - '0') & 1) != 0);
+	bool up = (next > '5') || (next == '5' && (rest || odd));
+	digits.erase(k);
+	if (up) {
+		std::size_t i = k;
+		while (i > 0 && digits[i - 1] == '9') {
+			digits[i - 1] = '0';
+			--i;
+		}
+		if (i == 0) {  // a carry out of the leading digit, or keep == 0
+			digits.insert(digits.begin(), '1');
+			++decimal_exp;
+		}
+		else {
+			++digits[i - 1];
+		}
+	}
+	std::size_t last = digits.find_last_not_of('0');
+	if (last == std::string::npos) digits.clear();
+	else digits.erase(last + 1);
+}
+
+// the digit of 10^power in d1.d2d3... * 10^decimal_exp, '0' outside the digits
+inline char digit_at(const std::string& digits, int decimal_exp, long long power) {
+	long long i = static_cast<long long>(decimal_exp) - power;
+	if (digits.empty() || i < 0 || i >= static_cast<long long>(digits.size())) return '0';
+	return digits[static_cast<std::size_t>(i)];
+}
+
+// fixed notation of already rounded digits, `fraction` digits after the decimal point
+inline std::string fixed_body(const std::string& digits, int decimal_exp, long long fraction, bool show_point) {
+	std::string s;
+	if (digits.empty() || decimal_exp < 0) {
+		s += '0';
+	}
+	else {
+		for (long long p = decimal_exp; p >= 0; --p) s += digit_at(digits, decimal_exp, p);
+	}
+	if (fraction > 0 || show_point) s += '.';
+	for (long long p = -1; p >= -fraction; --p) s += digit_at(digits, decimal_exp, p);
+	return s;
+}
+
+// scientific notation of already rounded digits, `fraction` digits after the decimal point
+inline std::string scientific_body(const std::string& digits, int decimal_exp, long long fraction, bool show_point, bool uppercase) {
+	int e = digits.empty() ? 0 : decimal_exp;
+	std::string s;
+	// the leading digit is the digit of 10^0 of the significand d1.d2d3...
+	s += digit_at(digits, 0, 0);
+	if (fraction > 0 || show_point) s += '.';
+	for (long long p = -1; p >= -fraction; --p) s += digit_at(digits, 0, p);
+	s += uppercase ? 'E' : 'e';
+	s += (e < 0) ? '-' : '+';
+	long long a = (e < 0) ? -static_cast<long long>(e) : static_cast<long long>(e);
+	if (a < 10) s += '0';
+	s += std::to_string(a);
+	return s;
+}
+
+// %g: remove the trailing zeros of the fraction, and the decimal point if no fraction is left
+inline void strip_fraction_zeros(std::string& s) {
+	std::size_t dot = s.find('.');
+	if (dot == std::string::npos) return;
+	std::size_t end = s.find_first_of("eE", dot);
+	if (end == std::string::npos) end = s.size();
+	std::size_t last = end;
+	while (last > dot + 1 && s[last - 1] == '0') --last;
+	if (last == dot + 1) last = dot;
+	s.erase(last, end - last);
 }
 
 /// <summary>
-/// format_decimal_string: format the digits and exponent according to ioflags
+/// format_decimal_string: format the exact digits d1.d2d3... * 10^decimal_exp according to the
+/// context, rounding them to the context's precision. Empty digits are a zero.
 /// </summary>
 inline std::string format_decimal_string(bool sign, const std::string& digits, int decimal_exp, const dragon_context& ctx) {
-	std::stringstream ss;
-
-	// Sign
-	if (sign) {
-		ss << '-';
-	} else if (ctx.show_pos) {
-		ss << '+';
-	}
-
+	std::string d = digits;
+	int e = decimal_exp;
+	long long precision = static_cast<long long>(ctx.precision);
+	std::string body;
 	if (ctx.use_fixed) {
-		// Fixed-point notation: ddd.ddd
-		int integer_digits = decimal_exp + 1;
-
-		if (integer_digits > 0) {
-			// Number >= 1
-			if (integer_digits <= static_cast<int>(digits.length())) {
-				ss << digits.substr(0, static_cast<size_t>(integer_digits));
-				if (ctx.precision > 0) {
-					ss << '.';
-					std::string frac = digits.substr(static_cast<size_t>(integer_digits));
-					if (frac.length() < static_cast<size_t>(ctx.precision)) {
-						frac.append(static_cast<size_t>(ctx.precision) - frac.length(), '0');
-					}
-					ss << frac.substr(0, static_cast<size_t>(ctx.precision));
-				}
-			} else {
-				ss << digits;
-				ss << std::string(static_cast<size_t>(integer_digits - digits.length()), '0');
-				if (ctx.precision > 0) {
-					ss << '.' << std::string(static_cast<size_t>(ctx.precision), '0');
-				}
-			}
-		} else {
-			// Number < 1
-			ss << "0.";
-			ss << std::string(static_cast<size_t>(-integer_digits), '0');
-			if (digits.length() + static_cast<size_t>(-integer_digits) < static_cast<size_t>(ctx.precision)) {
-				ss << digits;
-				ss << std::string(static_cast<size_t>(ctx.precision) - digits.length() + static_cast<size_t>(integer_digits), '0');
-			} else {
-				ss << digits.substr(0, static_cast<size_t>(ctx.precision + integer_digits));
-			}
+		round_digits(d, e, static_cast<long long>(e) + 1 + precision);
+		body = fixed_body(d, e, precision, ctx.show_point);
+	}
+	else if (ctx.use_scientific) {
+		round_digits(d, e, precision + 1);
+		body = scientific_body(d, e, precision, ctx.show_point, ctx.uppercase);
+	}
+	else {
+		long long P = (precision == 0) ? 1 : precision;
+		round_digits(d, e, P);
+		long long X = d.empty() ? 0 : e;
+		if (P > X && X >= -4) {
+			body = fixed_body(d, e, P - 1 - X, ctx.show_point);
 		}
-	} else {
-		// Scientific notation: d.ddde+/-ee
-		ss << digits[0];
-		if (ctx.precision > 0 && digits.length() > 1) {
-			ss << '.';
-			std::string frac = digits.substr(1);
-			if (frac.length() < static_cast<size_t>(ctx.precision)) {
-				frac.append(static_cast<size_t>(ctx.precision) - frac.length(), '0');
-			}
-			ss << frac.substr(0, static_cast<size_t>(ctx.precision));
+		else {
+			body = scientific_body(d, e, P - 1, ctx.show_point, ctx.uppercase);
 		}
-
-		ss << (ctx.uppercase ? 'E' : 'e');
-		ss << (decimal_exp >= 0 ? '+' : '-');
-		int abs_exp = (decimal_exp >= 0) ? decimal_exp : -decimal_exp;
-		if (abs_exp < 10) ss << '0';
-		ss << abs_exp;
+		if (!ctx.show_point) strip_fraction_zeros(body);
 	}
 
-	return ss.str();
+	std::string s;
+	if (sign) s += '-';
+	else if (ctx.show_pos) s += '+';
+	return s + body;
 }
 
 /// <summary>
-/// to_decimal_string: main entry point for Dragon algorithm conversion
+/// to_decimal_string: decimal string of (-1)^sign * mantissa * 2^scale
+/// fbits is the number of fraction bits of the source format; the conversion is exact and
+/// does not need it.
 /// </summary>
-inline std::string to_decimal_string(bool sign, int scale, const support::decimal& mantissa, int fbits,
+inline std::string to_decimal_string(bool sign, int scale, const support::decimal& mantissa, int /* fbits */,
                                       std::ios_base::fmtflags flags = std::ios_base::dec,
                                       std::streamsize precision = 6) {
 	dragon_context ctx(flags, precision);
-
-	// Handle zero
-	if (mantissa.iszero()) {
-		std::stringstream ss;
-		if (sign) ss << '-';
-		else if (ctx.show_pos) ss << '+';
-		ss << '0';
-		if (ctx.precision > 0) {
-			ss << '.' << std::string(static_cast<size_t>(ctx.precision), '0');
-		}
-		return ss.str();
-	}
-
-	// Run Dragon4 algorithm
-	// The mantissa represents the significand, scale is the binary exponent
-	// IEEE round-to-even: last bit of mantissa determines tie-breaking
-	bool is_even = true;  // Assume even for now (would need to check last bit of mantissa)
-
 	int decimal_exp = 0;
-	std::string digits = dragon4(mantissa, scale, fbits, is_even, ctx, decimal_exp);
-
-	// Format according to ioflags
+	std::string digits = exact_digits(mantissa, scale, decimal_exp);
 	return format_decimal_string(sign, digits, decimal_exp, ctx);
 }
 
