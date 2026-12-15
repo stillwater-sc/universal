@@ -60,8 +60,10 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-15**: [The value<> Decimal Converter (issue #2230)](./2026-12-15_value_decimal_converter.md)
+  - Status: Complete -- PR #2250 merged
 - **2026-12-15**: [Multi-Double Decimal Output, Negative Zero, and the POWER Dockerfile Comment (issues #2226, #2246, #2212)](./2026-12-15_multidouble_decimal_output_negative_zero.md)
-  - Status: #2226 and #2246 complete -- PRs #2245, #2247 merged; #2212 in PR #2248
+  - Status: Complete -- PRs #2245, #2247, #2248 merged
 - **2026-12-14**: [Multi-Double nextafter and Integer Operators, areal Infinities and Quiet NaN (issues #2238, #2227, #2234)](./2026-12-14_multidouble_integer_ops_areal_specials.md)
   - Status: Complete -- PRs #2239, #2240, #2242 merged
 - **2026-12-13**: [posit and cfloat Print as double Does (issue #2231)](./2026-12-13_posit_cfloat_printing.md)
