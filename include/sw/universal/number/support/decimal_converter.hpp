@@ -100,22 +100,19 @@ template<unsigned fbits>
 inline std::string to_decimal_string(const internal::value<fbits>& v,
                                       std::ios_base::fmtflags flags = std::ios_base::dec,
                                       std::streamsize precision = 6) {
-	// Handle special cases
+	// Handle special cases, as std::ostream prints them
+	bool uppercase = (flags & std::ios_base::uppercase) != 0;
+	bool showpos = (flags & std::ios_base::showpos) != 0;
 	if (v.isnan()) {
-		return "nan";
+		// value<> stores every NaN with its sign set (NaR), so the sign carries no information
+		return std::string(showpos ? "+" : "") + (uppercase ? "NAN" : "nan");
 	}
 	if (v.isinf()) {
-		return v.sign() ? "-inf" : (flags & std::ios_base::showpos ? "+inf" : "inf");
+		std::string s = v.sign() ? "-" : (showpos ? "+" : "");
+		return s + (uppercase ? "INF" : "inf");
 	}
 	if (v.iszero()) {
-		std::stringstream ss;
-		if (v.sign()) ss << '-';
-		else if (flags & std::ios_base::showpos) ss << '+';
-		ss << '0';
-		if (precision > 0) {
-			ss << '.' << std::string(static_cast<size_t>(precision), '0');
-		}
-		return ss.str();
+		return dragon::format_decimal_string(v.sign(), std::string(), 0, dragon::dragon_context(flags, precision));
 	}
 
 	// Extract mantissa (represents the significand as an integer: 2^fbits + fraction_bits)
