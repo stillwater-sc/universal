@@ -221,6 +221,14 @@ inline int sum_sign(const double* v, std::size_t n) {
 	return exact_sum(v, n, mag, emin);
 }
 
+// The sign of a multi-double whose limbs sum to zero: negative only when every limb is zero and the
+// leading one is -0.0. Limbs that cancel exactly give +0, as IEEE addition does, so {-1, 1} and
+// {1, -1} both print 0 (#2246).
+inline bool zero_is_negative(const double* v, std::size_t n) {
+	for (std::size_t i = 0; i < n; ++i) if (v[i] != 0.0) return false;
+	return n > 0 && std::signbit(v[0]);
+}
+
 // The exact decimal expansion of |v[0] + ... + v[n-1]|: digits[0] has weight 10^exponent. Returns
 // false for a zero sum or a non-finite limb, with digits empty.
 inline bool exact_digits(const double* v, std::size_t n, std::string& digits, int& exponent) {

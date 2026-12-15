@@ -629,7 +629,8 @@ convert(std::string_view s, unsigned target_mantissa_bits) {
 //     callers select target_mantissa_bits when calling convert().
 //
 // Postconditions:
-//   - When d.is_zero: out[0..N-1] are all 0.0.
+//   - When d.is_zero: out[0..N-1] are all zero, and out[0] carries the value's sign: "-0" is
+//     {-0.0, 0.0, ...}, as std::strtod gives -0.0 (#2246).
 //   - Otherwise: out[0] is the round-to-nearest-double of the full value;
 //     out[1] is the round-to-nearest-double of the residual; ...
 //     out[N-1] is the round-to-nearest-double of the deepest residual.
@@ -643,7 +644,11 @@ convert(std::string_view s, unsigned target_mantissa_bits) {
 template<unsigned BigBits, unsigned N>
 inline void distill(const basic_result<BigBits>& d, double (&out)[N]) {
 	for (unsigned i = 0; i < N; ++i) out[i] = 0.0;
-	if (d.is_zero) return;
+	if (d.is_zero) {
+		// a zero's sign lives in the leading limb (#2246)
+		if (d.negative) out[0] = -0.0;
+		return;
+	}
 	using Big = big_integer<BigBits>;
 
 	// Find MSB position of the magnitude mantissa to anchor the binary scale.

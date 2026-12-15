@@ -15,6 +15,8 @@
 //
 // The checks, for a Real holding N limbs:
 //   - a value a double holds prints exactly as std::ostream prints that double, scientific and fixed;
+//   - a zero is negative only when every limb is zero and the leading one is -0.0, in print and
+//     parse alike; limbs that cancel exactly print +0 (#2246);
 //   - multi-limb values print their exact decimal expansion, a tie and the sticky bit across limbs
 //     included;
 //   - print, parse, print gives the same string at every precision, for values inside the range:
@@ -158,6 +160,59 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			Real c(1.0);
 			c[1] = -1.0;
 			expect(print_as(c, std::ios_base::fixed, 1), "0.0", "{1, -1} fixed");
+		}
+
+		// a zero's sign is the sign bit of its leading limb, and only an all-zero value has one:
+		// -0 printed without its sign, parse("-0") gave +0, and {-1, 1} printed -0.0 while {1, -1}
+		// printed 0.0 (#2246)
+		{
+			const std::ios_base::fmtflags defaultfloat = std::ios_base::fmtflags(0);
+			const Real negZero(-0.0);
+			expect(print_as(negZero, std::ios_base::scientific, 3), "-0.000e+00", "-0 scientific");
+			expect(print_as(negZero, std::ios_base::fixed, 3), "-0.000", "-0 fixed");
+			{
+				const std::string s = print_as(negZero, defaultfloat, 6);
+				check(s.size() > 1 && s[0] == '-' && s[1] == '0', "-0 default notation: " + s);
+			}
+			expect(print_as(Real(0.0), std::ios_base::scientific, 3), "0.000e+00", "+0 scientific");
+			expect(print_as(Real(0.0), std::ios_base::fixed, 3), "0.000", "+0 fixed");
+			// a -0 in a lower limb does not sign the value: the leading limb is +0
+			Real lowNegZero(0.0);
+			lowNegZero[N - 1] = -0.0;
+			expect(print_as(lowNegZero, std::ios_base::fixed, 1), "0.0", "{+0, ..., -0} fixed");
+
+			// limbs that cancel exactly are +0, in either order, in every notation
+			for (double lead : { -1.0, 1.0 }) {
+				Real c(lead);
+				c[1] = -lead;
+				const std::string what = std::string("{") + (lead < 0 ? "-1, 1" : "1, -1") + "}";
+				expect(print_as(c, std::ios_base::scientific, 1), "0.0e+00", what + " scientific");
+				expect(print_as(c, std::ios_base::fixed, 1), "0.0", what + " fixed");
+				const std::string s = print_as(c, defaultfloat, 6);
+				check(!s.empty() && s[0] == '0', what + " default notation: " + s);
+			}
+
+			// parse: a leading '-' on a zero gives a leading limb of -0.0, every limb zero
+			for (const char* text : { "-0", "-0.0e+00", "-0.000", "-0e-400", "-1e-400" }) {
+				Real b(1.0);
+				if (!parse(text, b)) { check(false, std::string(text) + ": parse refused the text"); continue; }
+				bool zero = true;
+				for (unsigned i = 0; i < N; ++i) zero = zero && (b[i] == 0.0);
+				check(zero && std::signbit(b[0]), std::string("parse(\"") + text + "\") is -0");
+			}
+			for (const char* text : { "0", "+0", "0.0e+00" }) {
+				Real b(1.0);
+				if (!parse(text, b)) { check(false, std::string(text) + ": parse refused the text"); continue; }
+				check(b[0] == 0.0 && !std::signbit(b[0]), std::string("parse(\"") + text + "\") is +0");
+			}
+
+			// print, parse, print keeps -0
+			for (std::ios_base::fmtflags f : { std::ios_base::scientific, std::ios_base::fixed }) {
+				const std::string s1 = print_as(negZero, f, 4);
+				Real b(1.0);
+				if (!parse(s1, b)) { check(false, s1 + ": parse refused the text"); continue; }
+				expect(print_as(b, f, 4), s1, "-0 print, parse, print");
+			}
 		}
 
 		// a precision past int: 2^32 - 1 narrowed to -1 and wrote the terminator into the string
