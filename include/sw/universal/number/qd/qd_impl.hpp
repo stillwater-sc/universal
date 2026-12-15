@@ -46,6 +46,7 @@
 // supporting types and functions
 #include <universal/utility/bit_cast.hpp>
 #include <universal/utility/decimal_to_binary.hpp>
+#include <universal/utility/binary_to_decimal.hpp>   // exact, correctly rounded to_digits (#2226)
 #include <universal/native/ieee754_core.hpp>          // extractFields/ieee754_parameter (#1334)
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
@@ -967,118 +968,48 @@ public:
 		std::string s;
 		bool negative = sign() ? true : false;
 		int  e{ 0 };
+		precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
+		// every limb decides inf and NaN: isinf() and isnan() read the leading limb only (#2226)
+		const int nonfinite = binary_to_decimal::nonfinite(x, 4);
+		if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
+		// the sign and zero-ness of the exact sum, not of the leading limb: {0, 1} printed 0 and
+		// {1, -2} printed 1 (#2226); an all-zero value keeps the sign rule it had
+		const int sumSign = (nonfinite == 0) ? binary_to_decimal::sum_sign(x, 4) : 1;
+		if (sumSign != 0 && nonfinite == 0) negative = (sumSign < 0);
 		if (fixed && scientific) fixed = false; // scientific format takes precedence
-		if (isnan()) {
+		if (isnan() || nonfinite == 2) {
 			s = uppercase ? "NAN" : "nan";
 			negative = false;
 		}
 		else {
 			if (negative) {	s += '-'; } else { if (showpos) s += '+'; }
 
-			if (isinf()) {
+			if (isinf() || nonfinite != 0) {
 				s += uppercase ? "INF" : "inf";
 			}
-			else if (iszero()) {
+			else if (sumSign == 0) {
 				s += '0';
 				if (precision > 0) {
 					s += '.';
 					s.append(static_cast<unsigned int>(precision), '0');
 				}
 			}
+			else if (fixed) {
+				// rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
+				// count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
+				// and was patched by moving the point; the digits were rounded twice.
+								s += binary_to_decimal::to_fixed(x, 4, static_cast<int>(precision));
+			}
 			else {
-				int powerOfTenScale = static_cast<int>(std::log10(std::fabs(x[0])));
-				int integerDigits = (fixed ? (powerOfTenScale + 1) : 1);
-				int nrDigits = integerDigits + static_cast<int>(precision);
-
-				int nrDigitsForFixedFormat = nrDigits;
-				if (fixed)
-					nrDigitsForFixedFormat = std::max(120, nrDigits); // can be much longer than the max accuracy for quad-double
-
-				// a number in the range of [0.5, 1.0) to be printed with zero precision 
-				// must be rounded up to 1 to print correctly
-				if (fixed && (precision == 0) && (std::abs(x[0]) < 1.0)) {
-					s += (std::abs(x[0]) >= 0.5) ? '1' : '0';
-					return s;
-				}
-
-				if (fixed && nrDigits <= 0) {
-					// process values that are near zero
-					s += '0';
-					if (precision > 0) {
-						s += '.';
-						s.append(static_cast<unsigned int>(precision), '0');
-					}
-				}
-				else {
-					std::vector<char> t;
-
-					if (fixed) {
-						t.resize(static_cast<unsigned>(nrDigitsForFixedFormat + 1));
-						to_digits(t, e, nrDigitsForFixedFormat);
-					}
-					else {
-						t.resize(static_cast<unsigned>(nrDigits + 1));
-						to_digits(t, e, nrDigits);
-					}
-
-					if (fixed) {
-						// round the decimal string
-						round_string(t, nrDigits+1, &integerDigits);
-
-						if (integerDigits > 0) {
-							int i;
-							for (i = 0; i < integerDigits; ++i) s += t[static_cast<unsigned>(i)];
-							if (precision > 0) {
-								s += '.';
-								for (int j = 0; j < precision; ++j, ++i) s += t[static_cast<unsigned>(i)];
-							}
-						}
-						else {
-							s += "0.";
-							if (integerDigits < 0) s.append(static_cast<size_t>(-integerDigits), '0');
-							for (int i = 0; i < nrDigits; ++i) s += t[static_cast<unsigned>(i)];
-						}
-					}
-					else {
-						s += t[0];
-						if (precision > 0) s += '.';
-
-						for (int i = 1; i <= precision; ++i) {
-							s += t[static_cast<unsigned>(i)];
-						}
-					}
-				}
+				const int fractionDigits = precision > 0 ? static_cast<int>(precision) : 0;
+				std::vector<char> t(static_cast<size_t>(fractionDigits) + 2);
+				to_digits(t, e, fractionDigits + 1);
+				s += t[0];
+				if (fractionDigits > 0) s += '.';
+				for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
 			}
 
-			// trap for improper offset with large values
-			// without this trap, output of values of the for 10^j - 1 fail for j > 28
-			// and are output with the point in the wrong place, leading to a dramatically off value
-			if (fixed && (precision > 0)) {
-				// make sure that the value isn't dramatically larger
-				double from_string = atof(s.c_str());
-
-				// if this ratio is large, then we've got problems
-				if (std::fabs(from_string / x[0]) > 3.0) {
-
-					// loop on the string, find the point, move it up one
-					// don't act on the first character
-					for (std::string::size_type i = 1; i < s.length(); ++i) {
-						if (s[i] == '.') {
-							s[i] = s[i - 1];
-							s[i - 1] = '.';
-							break;
-						}
-					}
-
-					from_string = atof(s.c_str());
-					// if this ratio is large, then the string has not been fixed
-					if (std::fabs(from_string / x[0]) > 3.0) {
-						//error("Re-rounding unsuccessful in large number fixed point trap.");
-					}
-				}
-			}
-
-			if (!fixed && !isinf()) {
+			if (!fixed && !isinf() && nonfinite == 0) {
 				// construct the exponent
 				s += uppercase ? 'E' : 'e';
 				append_exponent(s, e);
@@ -1179,31 +1110,6 @@ protected:
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	/// functional helpers
 
-	// precondition: string s must be all digits
-	void round_string(std::vector<char>& s, int precision, int* decimalPoint) const {
-		int nrDigits = precision;
-		// round decimal string and propagate carry
-		int lastDigit = nrDigits - 1;
-		if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-			int i = nrDigits - 2;
-			s[static_cast<unsigned>(i)]++;
-			while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-				s[static_cast<unsigned>(i)] -= 10;
-				s[static_cast<unsigned>(--i)]++;
-			}
-		}
-
-		// if first digit is 10, shift everything.
-		if (s[0] > '9') {
-			for (int i = precision; i >= 2; i--) s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-			s[0] = '1';
-			s[1] = '0';
-
-			(*decimalPoint)++; // increment decimal point
-			++precision;
-		}
-	}
-
 	void append_exponent(std::string& str, int e) const {
 		str += (e < 0 ? '-' : '+');
 		e = std::abs(e);
@@ -1233,142 +1139,9 @@ protected:
 	/// <param name="exponent"></param>
 	/// <param name="precision"></param>
 	void to_digits(std::vector<char>& s, int& exponent, int precision) const {
-		constexpr qd _one(1.0), _ten(10.0);
-		constexpr double _log2(0.301029995663981);
-
-		// Canonicalize before all magnitude-dependent checks.  iszero()
-		// only inspects x[0], so for raw-limb inputs where the leading
-		// non-zero magnitude lives in x[1..3], the pre-renorm x[0]==0
-		// would short-circuit to "0" output even when the value is
-		// non-zero.  See issue #801.
-		qd r = abs(*this);
-		// Self-protect against non-canonical limb layouts (e.g. constructed via
-		// the raw-limb constructor `qd(double, double, double, double)` without
-		// observing the |x[i+1]| <= ulp(x[i])/2 invariant).  The iterative
-		// digit-extraction loop assumes canonical form and would otherwise
-		// drift to NaN.  See issue #801.
-		r.renorm();
-
-		if (r.iszero()) {
-			exponent = 0;
-			for (int i = 0; i < precision; ++i) s[static_cast<unsigned>(i)] = '0';
-			return;
-		}
-		// Determine the (approximate) exponent FROM THE RENORMALIZED leading
-		// limb.  Computing it from this->x[0] pre-renorm misses cases where
-		// renorm promotes a previously-non-leading limb into r[0]; the
-		// single-step `e++ / e--` correction below cannot recover from a
-		// multi-decade shift.
-		int e;
-		std::frexp(r[0], &e);
-		--e; // adjust e as frexp gives a binary e that is 1 too big
-		e = static_cast<int>(_log2 * e); // estimate the power of ten exponent
-		if (e < 0) {
-			if (e < -300) {
-				//r = qd(std::ldexp(r[0], 53), std::ldexp(r[1], 53));
-				r *= pown(_ten, -e);
-				//r = qd(std::ldexp(r[0], -53), std::ldexp(r[1], -53));
-			}
-			else {
-				r *= pown(_ten, -e);
-			}
-		}
-		else {
-			if (e > 0) {
-				if (e > 300) {
-					//r = qd(std::ldexp(r[0], -53), std::ldexp(r[1], -53));
-					r /= pown(_ten, e);
-					//r = qd(std::ldexp(r[0], 53), std::ldexp(r[1], 53));
-				}
-				else {
-					r /= pown(_ten, e);
-				}
-			}
-		}
-
-		// Fix exponent if we have gone too far
-		if (r >= _ten) {
-			r /= _ten;
-			++e;
-		}
-		else {
-			if (r < 1.0) {
-				r *= _ten;
-				--e;
-			}
-		}
-
-		if ((r >= _ten) || (r < _one)) {
-			std::fprintf(stderr, "to_digits() failed to compute exponent\n");
-			return;
-		}
-
-		// At this point the value is normalized to a decimal value between
-		// (0, 10) and we generate the digits one by one.
-		//
-		// The renorm() at entry keeps r canonical for raw-limb-constructed
-		// inputs (issue #801), but the iterative subtraction / multiplication
-		// in this loop can still drift r[0] to NaN for certain extreme input
-		// magnitudes (subnormal-dominant qd values exercised by the api test
-		// suite around qd<6,7> precision-progression cases).  Casting NaN to
-		// int is C++20 [conv.fpint] UB -- caught by UBSan.  Coerce NaN to 0
-		// at the cast site so the program does not trigger UB; the resulting
-		// digit string will be incorrect for those edge inputs (matches the
-		// pre-#801 "to_digits() non-positive leading digit" / spurious
-		// stderr-warning behavior), but stays well-defined.  See PR #800
-		// commit ac093fce.
-		int nrDigits = precision + 1;
-		for (int i = 0; i < nrDigits; ++i) {
-			double v = r[0];
-			int mostSignificantDigit = (v != v) ? 0 : static_cast<int>(v);
-			r -= mostSignificantDigit;
-			r *= 10.0;
-
-			s[static_cast<unsigned>(i)] = static_cast<char>(mostSignificantDigit + '0');
-		}
-
-		// Fix out of range digits
-		for (int i = nrDigits - 1; i > 0; --i) {
-			if (s[static_cast<unsigned>(i)] < '0') {
-				s[static_cast<unsigned>(i - 1)]--;
-				s[static_cast<unsigned>(i)] += 10;
-			}
-			else {
-				if (s[static_cast<unsigned>(i)] > '9') {
-					s[static_cast<unsigned>(i - 1)]++;
-					s[static_cast<unsigned>(i)] -= 10;
-				}
-			}
-		}
-
-		if (s[0] <= '0') {
-			std::fprintf(stderr, "to_digits() non-positive leading digit\n");
-			return;
-		}
-
-		// Round and propagate carry
-		int lastDigit = nrDigits - 1;
-		if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-			int i = nrDigits - 2;
-			s[static_cast<unsigned>(i)]++;
-			while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-				s[static_cast<unsigned>(i)] -= 10;
-				s[static_cast<unsigned>(--i)]++;
-			}
-		}
-
-		// If first digit is 10, shift left and increment exponent
-		if (s[0] > '9') {
-			++e;
-			for (int i = precision; i >= 2; --i) {
-				s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-			}
-			s[0] = '1';
-			s[1] = '0';
-		}
-
-		s[static_cast<unsigned>(precision)] = 0;  // termination null
-		exponent = e;
+		// precision significant digits of the sum of the four limbs, correctly rounded (ties to
+		// even) from its exact decimal expansion; the digit loop in qd arithmetic was not (#2226)
+		binary_to_decimal::to_digits(x, 4, s, exponent, precision);
 	}
 
 private:
@@ -1694,15 +1467,10 @@ inline bool parse(const std::string& number, qd& value) {
 
 	// Route the decimal payload through decimal_to_binary + distill<4> for
 	// bit-exact correctly-rounded quad-double conversion. See issue #848.
+	// The width follows the string (#2226).
 	std::string_view payload(p);
-	auto d = ::sw::universal::decimal_to_binary::convert(payload, 53u * 4u + 20u);
-	if (!d.valid) return false;
-	if (d.is_zero) {
-		value = qd(0.0, 0.0, 0.0, 0.0);
-		return true;
-	}
 	double comp[4] = {0.0, 0.0, 0.0, 0.0};
-	::sw::universal::decimal_to_binary::distill(d, comp);
+	if (!::sw::universal::decimal_to_binary::parse_expansion(payload, comp)) return false;
 	value = qd(comp[0], comp[1], comp[2], comp[3]);
 	return true;
 }

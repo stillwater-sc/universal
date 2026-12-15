@@ -23,6 +23,7 @@
 // supporting types and functions
 #include <universal/utility/bit_cast.hpp>
 #include <universal/utility/decimal_to_binary.hpp>
+#include <universal/utility/binary_to_decimal.hpp>   // exact, correctly rounded to_digits (#2226)
 #include <universal/native/ieee754_core.hpp>          // extractFields/ieee754_parameter (#1334)
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
@@ -365,33 +366,7 @@ public:
 
 private:
 
-    // Helper methods for to_digits
-
-    void round_string(std::vector<char>& s, int precision, int* decimalPoint) const {
-        int nrDigits = precision;
-        // round decimal string and propagate carry
-        int lastDigit = nrDigits - 1;
-        if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-            int i = nrDigits - 2;
-            s[static_cast<unsigned>(i)]++;
-            while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-                s[static_cast<unsigned>(i)] -= 10;
-                s[static_cast<unsigned>(--i)]++;
-            }
-        }
-
-        // if first digit is 10, shift everything
-        if (s[0] > '9') {
-            for (int i = precision; i >= 2; --i)
-                s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-            s[0u] = '1';
-            s[1u] = '0';
-
-            (*decimalPoint)++;  // increment decimal point
-            ++precision;
-        }
-    }
-
+    // Helper method for to_string
     void append_exponent(std::string& str, int exp) const {
         str += (exp < 0 ? '-' : '+');
         exp = std::abs(exp);
@@ -1934,171 +1909,9 @@ namespace expansion_ops {
 
 template<size_t N>
 void floatcascade<N>::to_digits(std::vector<char>& s, int& exponent, int precision) const {
-    constexpr floatcascade<N> _one(1.0), _ten(10.0);
-    constexpr double _log2(0.301029995663981);
-
-    if (iszero()) {
-        exponent = 0;
-        for (int i = 0; i < precision; ++i)
-            s[static_cast<unsigned>(i)] = '0';
-        return;
-    }
-
-    // First determine the (approximate) exponent
-    int exp;
-    (void)std::frexp(e[0], &exp);  // Only need exponent, not mantissa
-    --exp;  // adjust exp as frexp gives a binary exp that is 1 too big
-    exp = static_cast<int>(_log2 * exp);  // estimate the power of ten exponent
-
-    floatcascade<N> r = abs(*this);
-    // Self-protect against non-canonical limb layouts (e.g. constructed via
-    // the raw-limb constructors of dd_cascade / td_cascade / qd_cascade
-    // without observing the |e[i+1]| <= ulp(e[i])/2 invariant).  The iterative
-    // digit-extraction loop assumes canonical form and would otherwise drift
-    // to NaN / spurious "to_digits() failed to compute exponent" warnings.
-    // See issue #801.
-    r = expansion_ops::renormalize(r);
-    if (exp < 0) {
-        if (exp < -300) {
-            // Scale up by 2^106 first, which is exact and lifts subnormal components into the
-            // normal range, then by 10^-exp in two factors: 10^-exp itself is inf once
-            // -exp > 308, which turned every |x| below ~1e-308 into garbage (#2054)
-            floatcascade<N> scaled;
-            for (size_t i = 0; i < N; ++i) {
-                scaled[i] = std::ldexp(r[i], 106);
-            }
-            r = scaled;
-            r *= pown(_ten, 300);
-            r *= pown(_ten, -exp - 300);
-            // Scale back down
-            for (size_t i = 0; i < N; ++i) {
-                r[i] = std::ldexp(r[i], -106);
-            }
-        }
-        else {
-            r *= pown(_ten, -exp);
-        }
-    }
-    else {
-        if (exp > 0) {
-            if (exp > 300) {
-                // Scale down to avoid overflow
-                floatcascade<N> scaled;
-                for (size_t i = 0; i < N; ++i) {
-                    scaled[i] = std::ldexp(r[i], -53);
-                }
-                r = scaled;
-                r /= pown(_ten, exp);
-                // Scale back up
-                for (size_t i = 0; i < N; ++i) {
-                    r[i] = std::ldexp(r[i], 53);
-                }
-            }
-            else {
-                r /= pown(_ten, exp);
-            }
-        }
-    }
-
-    // Fix exponent if we have gone too far
-    if (r >= _ten) {
-        r /= _ten;
-        ++exp;
-    }
-    else {
-        if (r < _one) {
-            r *= _ten;
-            --exp;
-        }
-    }
-
-    // Use full floatcascade comparison (not just r[0]) to match dd behavior
-    if ((r >= _ten) || (r < _one)) {
-        std::fprintf(stderr, "to_digits() failed to compute exponent\n");
-        return;
-    }
-
-    // at this point the value is normalized to a decimal value between [1.0, 10.0).
-    // Defensive NaN guard: even after expansion_ops::renormalize at entry, the
-    // iterative subtraction / multiplication in this loop can drift r[0] to
-    // NaN for extreme input magnitudes.  Casting NaN to int is C++20
-    // [conv.fpint] UB; coerce NaN to 0 to keep the cast well-defined.
-    // Mirrors the qd / dd guards at qd_impl.hpp:1228 and dd_impl.hpp:1006.
-    // See issue #801.
-    int nrDigits = precision + 1;
-    for (int i = 0; i < nrDigits; ++i) {
-        double v = r[0];
-        int mostSignificantDigit = (v != v) ? 0 : static_cast<int>(v);
-
-        // Subtract the digit
-        floatcascade<N> digit_value(static_cast<double>(mostSignificantDigit));
-
-        // Negate and add using expansion_ops (since we don't have operator-= yet)
-        floatcascade<N> neg_digit;
-        for (size_t j = 0; j < N; ++j) {
-            neg_digit[j] = -digit_value[j];
-        }
-        floatcascade<2*N> temp_expanded = expansion_ops::add_cascades(r, neg_digit);
-
-        // Compress back to N components
-        if constexpr (N == 2) {
-            r = expansion_ops::compress_4to2(temp_expanded);
-        }
-        else if constexpr (N == 3) {
-            r = expansion_ops::compress_6to3(temp_expanded);
-        }
-        else if constexpr (N == 4) {
-            r = expansion_ops::compress_8to4(temp_expanded);
-        }
-
-        // Multiply by 10
-        r *= _ten;
-
-        s[static_cast<unsigned>(i)] = static_cast<char>(mostSignificantDigit + '0');
-    }
-
-    // Fix out of range digits
-    for (int i = nrDigits - 1; i > 0; --i) {
-        if (s[static_cast<unsigned>(i)] < '0') {
-            s[static_cast<unsigned>(i - 1)]--;
-            s[static_cast<unsigned>(i)] += 10;
-        }
-        else {
-            if (s[static_cast<unsigned>(i)] > '9') {
-                s[static_cast<unsigned>(i - 1)]++;
-                s[static_cast<unsigned>(i)] -= 10;
-            }
-        }
-    }
-
-    if (s[0] <= '0') {
-        std::fprintf(stderr, "to_digits() non-positive leading digit\n");
-        return;
-    }
-
-    // Round and propagate carry
-    int lastDigit = nrDigits - 1;
-    if (s[static_cast<unsigned>(lastDigit)] >= '5') {
-        int i = nrDigits - 2;
-        s[static_cast<unsigned>(i)]++;
-        while (i > 0 && s[static_cast<unsigned>(i)] > '9') {
-            s[static_cast<unsigned>(i)] -= 10;
-            s[static_cast<unsigned>(--i)]++;
-        }
-    }
-
-    // If first digit is 10, shift left and increment exponent
-    if (s[0] > '9') {
-        ++exp;
-        for (int i = precision; i >= 2; --i) {
-            s[static_cast<unsigned>(i)] = s[static_cast<unsigned>(i - 1)];
-        }
-        s[0] = '1';
-        s[1] = '0';
-    }
-
-    s[static_cast<unsigned>(precision)] = 0;  // termination null
-    exponent = exp;
+    // precision significant digits of the sum of the N components, correctly rounded (ties to
+    // even) from its exact decimal expansion; the digit loop in cascade arithmetic was not (#2226)
+    binary_to_decimal::to_digits(e.data(), N, s, exponent, precision);
 }
 
 template<size_t N>
@@ -2116,11 +1929,19 @@ std::string floatcascade<N>::to_string(
     std::string s;
     bool negative = (e[0] < 0.0);
     int exponent_value = 0;
+    precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
+    // every limb decides inf and NaN: isinf() and isnan() read e[0] only (#2226)
+    const int nonfinite = binary_to_decimal::nonfinite(e.data(), N);
+    if (nonfinite == 1 || nonfinite == -1) negative = (nonfinite == -1);
+    // the sign and zero-ness of the exact sum, not of e[0]: {0, 1} printed 0 and {1, -2}
+    // printed 1 (#2226); an all-zero value keeps the sign rule it had
+    const int sumSign = (nonfinite == 0) ? binary_to_decimal::sum_sign(e.data(), N) : 1;
+    if (sumSign != 0 && nonfinite == 0) negative = (sumSign < 0);
 
     if (fixed && scientific)
         fixed = false;  // scientific format takes precedence
 
-    if (isnan()) {
+    if (isnan() || nonfinite == 2) {
         s = uppercase ? "NAN" : "nan";
         negative = false;
     }
@@ -2133,118 +1954,32 @@ std::string floatcascade<N>::to_string(
                 s += '+';
         }
 
-        if (isinf()) {
+        if (isinf() || nonfinite != 0) {
             s += uppercase ? "INF" : "inf";
         }
-        else if (iszero()) {
+        else if (sumSign == 0) {
             s += '0';
             if (precision > 0) {
                 s += '.';
                 s.append(static_cast<unsigned int>(precision), '0');
             }
         }
+        else if (fixed) {
+            // rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
+            // count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
+            // and was patched by moving the point; the digits were rounded twice.
+                        s += binary_to_decimal::to_fixed(e.data(), N, static_cast<int>(precision));
+        }
         else {
-            int powerOfTenScale = static_cast<int>(std::log10(std::fabs(e[0])));
-            int integerDigits = (fixed ? (powerOfTenScale + 1) : 1);
-            int nrDigits = integerDigits + static_cast<int>(precision);
-
-            int nrDigitsForFixedFormat = nrDigits;
-            if (fixed)
-                nrDigitsForFixedFormat = std::max(60, nrDigits);
-
-            // a number in the range of [0.5, 1.0) to be printed with zero precision
-            // must be rounded up to 1 to print correctly
-            if (fixed && (precision == 0) && (std::abs(e[0]) < 1.0)) {
-                s += (std::abs(e[0]) >= 0.5) ? '1' : '0';
-                return s;
-            }
-
-            if (fixed && nrDigits <= 0) {
-                // process values that are near zero
-                s += '0';
-                if (precision > 0) {
-                    s += '.';
-                    s.append(static_cast<unsigned int>(precision), '0');
-                }
-            }
-            else {
-                std::vector<char> t;
-
-                if (fixed) {
-                    t.resize(static_cast<size_t>(nrDigitsForFixedFormat + 1));
-                    to_digits(t, exponent_value, nrDigitsForFixedFormat);
-                }
-                else {
-                    t.resize(static_cast<size_t>(nrDigits + 1));
-                    to_digits(t, exponent_value, nrDigits);
-                }
-
-                if (fixed) {
-                    // round the decimal string
-                    round_string(t, nrDigits + 1, &integerDigits);
-
-                    if (integerDigits > 0) {
-                        int i;
-                        for (i = 0; i < integerDigits; ++i)
-                            s += t[static_cast<unsigned>(i)];
-                        if (precision > 0) {
-                            s += '.';
-                            for (int j = 0; j < precision; ++j, ++i)
-                                s += t[static_cast<unsigned>(i)];
-                        }
-                    }
-                    else {
-                        s += "0.";
-                        if (integerDigits < 0)
-                            s.append(static_cast<size_t>(-integerDigits), '0');
-                        for (int i = 0; i < nrDigits; ++i)
-                            s += t[static_cast<unsigned>(i)];
-                    }
-                }
-                else {
-                    s += t[0ull];
-                    if (precision > 0)
-                        s += '.';
-
-                    for (int i = 1; i <= precision; ++i)
-                        s += t[static_cast<unsigned>(i)];
-                }
-            }
+            const int fractionDigits = precision > 0 ? static_cast<int>(precision) : 0;
+            std::vector<char> t(static_cast<size_t>(fractionDigits) + 2);
+            to_digits(t, exponent_value, fractionDigits + 1);
+            s += t[0];
+            if (fractionDigits > 0) s += '.';
+            for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
         }
 
-        // TBD: this is seriously broken and needs a redesign
-        //
-        // fix for improper offset with large values and small values
-        // without this trap, output of values of the for 10^j - 1 fail for j > 28
-        // and are output with the point in the wrong place, leading to a significant error
-        if (fixed && (precision > 0)) {
-            // make sure that the value isn't dramatically larger
-            double from_string = atof(s.c_str());
-
-            // if this ratio is large, then we've got problems
-            if (std::fabs(from_string / e[0]) > 3.0) {
-                // loop on the string, find the point, move it up one
-                // don't act on the first character
-                for (std::string::size_type i = 1; i < s.length(); ++i) {
-                    if (s[i] == '.') {
-                        s[i] = s[i - 1];
-                        s[i - 1] = '.';  // this will destroy the leading 0 when s[i==1] == '.';
-                        break;
-                    }
-                }
-                // BUG: the loop above, in particular s[i-1] = '.', destroys the leading 0
-                // in the fixed point representation if the point is located at i = 1;
-                // it also breaks the precision request as it adds a new digit to the fixed representation
-
-                from_string = atof(s.c_str());
-                // if this ratio is large, then the string has not been fixed
-                if (std::fabs(from_string / e[0]) > 3.0) {
-                    std::fprintf(stderr, "re-rounding unsuccessful in fixed point fix\n");
-                }
-            }
-        }
-
-        if (!fixed && !isinf()) {
+        if (!fixed && !isinf() && nonfinite == 0) {
             // construct the exponent
             s += uppercase ? 'E' : 'e';
             append_exponent(s, exponent_value);
@@ -2283,23 +2018,10 @@ bool floatcascade<N>::parse(const std::string& number) {
     // bit-exact correctly-rounded N-component cascade conversion. See
     // issue #848. This replaces the legacy `r *= pown(10, exp)` step,
     // which accumulated ULP-level error for large |exp|.
+    // The width follows the string (#2226).
     std::string_view payload(p);
-    auto d = ::sw::universal::decimal_to_binary::convert(
-        payload, static_cast<unsigned>(53u * N + 20u));
-    if (!d.valid) return false;
-
-    if (d.is_zero) {
-        for (size_t i = 0; i < N; ++i) (*this)[i] = 0.0;
-        return true;
-    }
-
-    // Stack array of N doubles for distill output.
-    // distill takes a reference-to-array; size matches floatcascade<N>.
     double comp[N];
-    for (size_t i = 0; i < N; ++i) comp[i] = 0.0;
-    ::sw::universal::decimal_to_binary::distill<
-        ::sw::universal::decimal_to_binary::default_big_bits,
-        static_cast<unsigned>(N)>(d, comp);
+    if (!::sw::universal::decimal_to_binary::parse_expansion<static_cast<unsigned>(N)>(payload, comp)) return false;
     for (size_t i = 0; i < N; ++i) (*this)[i] = comp[i];
     return true;
 }
