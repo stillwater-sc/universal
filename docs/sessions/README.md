@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-16**: [Multi-Double defaultfloat and max_digits10 (issues #2252, #2253)](./2026-12-16_multidouble_defaultfloat_max_digits10.md)
+  - Status: Complete -- PR #2254 merged
 - **2026-12-15**: [The value<> Decimal Converter (issue #2230)](./2026-12-15_value_decimal_converter.md)
   - Status: Complete -- PR #2250 merged
 - **2026-12-15**: [Multi-Double Decimal Output, Negative Zero, and the POWER Dockerfile Comment (issues #2226, #2246, #2212)](./2026-12-15_multidouble_decimal_output_negative_zero.md)
@@ -358,4 +360,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-15
+**Last Updated:** 2026-12-16
