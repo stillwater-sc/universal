@@ -48,7 +48,7 @@ public:
 
 	static constexpr int  digits                   = 4 * std::numeric_limits<double>::digits;
 	static constexpr int  digits10                 = static_cast<int>(digits * 0.30103);
-	static constexpr int  max_digits10             = digits10;
+	static constexpr int  max_digits10             = (digits * 30103 + 99999) / 100000 + 1;   // ceil(digits * log10(2)) + 1, as the cascades (#2253)
 	static constexpr bool is_signed                = true;
 	static constexpr bool is_integer               = false;
 	static constexpr bool is_exact                 = false;

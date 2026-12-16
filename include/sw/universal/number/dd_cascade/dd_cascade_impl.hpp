@@ -529,9 +529,10 @@ public:
         bool left = false,
         bool showpos = false,
         bool uppercase = false,
-        char fill = ' '
+        char fill = ' ',
+        bool showpoint = false
     ) const {
-        return cascade.to_string(precision, width, fixed, scientific, internal, left, showpos, uppercase, fill);
+        return cascade.to_string(precision, width, fixed, scientific, internal, left, showpos, uppercase, fill, showpoint);
     }
 
     // selectors

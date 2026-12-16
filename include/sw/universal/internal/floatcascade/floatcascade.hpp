@@ -336,7 +336,8 @@ public:
         bool left = false,
         bool showpos = false,
         bool uppercase = false,
-        char fill = ' '
+        char fill = ' ',
+        bool showpoint = false
     ) const;
 
     // Parse a decimal string into this floatcascade
@@ -365,24 +366,6 @@ public:
     friend std::ostream& operator<<(std::ostream& os, const floatcascade<M>& fc);
 
 private:
-
-    // Helper method for to_string
-    void append_exponent(std::string& str, int exp) const {
-        str += (exp < 0 ? '-' : '+');
-        exp = std::abs(exp);
-        int k;
-        if (exp >= 100) {
-            k = (exp / 100);
-            str += static_cast<char>('0' + k);
-            exp -= 100 * k;
-        }
-
-        k = (exp / 10);
-        str += static_cast<char>('0' + k);
-        exp -= 10 * k;
-
-        str += static_cast<char>('0' + exp);
-    }
 
     constexpr bool testFirstComponent(double v) const noexcept {
         if constexpr (2 == N) {
@@ -1924,11 +1907,11 @@ std::string floatcascade<N>::to_string(
     bool left,
     bool showpos,
     bool uppercase,
-    char fill
+    char fill,
+    bool showpoint
 ) const {
     std::string s;
     bool negative = (e[0] < 0.0);
-    int exponent_value = 0;
     precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
     // every limb decides inf and NaN: isinf() and isnan() read e[0] only (#2226)
     const int nonfinite = binary_to_decimal::nonfinite(e.data(), N);
@@ -1958,32 +1941,13 @@ std::string floatcascade<N>::to_string(
         if (isinf() || nonfinite != 0) {
             s += uppercase ? "INF" : "inf";
         }
-        else if (sumSign == 0) {
-            s += '0';
-            if (precision > 0) {
-                s += '.';
-                s.append(static_cast<unsigned int>(precision), '0');
-            }
-        }
-        else if (fixed) {
-            // rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
-            // count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
-            // and was patched by moving the point; the digits were rounded twice.
-                        s += binary_to_decimal::to_fixed(e.data(), N, static_cast<int>(precision));
-        }
         else {
-            const int fractionDigits = precision > 0 ? static_cast<int>(precision) : 0;
-            std::vector<char> t(static_cast<size_t>(fractionDigits) + 2);
-            to_digits(t, exponent_value, fractionDigits + 1);
-            s += t[0];
-            if (fractionDigits > 0) s += '.';
-            for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
-        }
-
-        if (!fixed && !isinf() && nonfinite == 0) {
-            // construct the exponent
-            s += uppercase ? 'E' : 'e';
-            append_exponent(s, exponent_value);
+        	// %e, %f, or %g when neither field is set, as std::ostream prints a double: rounded once
+        	// from the exact decimal expansion (#2226); the default field printed scientific (#2252)
+        	const binary_to_decimal::float_format field = scientific ? binary_to_decimal::float_format::scientific
+        	                                            : fixed ? binary_to_decimal::float_format::fixed
+        	                                                    : binary_to_decimal::float_format::general;
+        	s += binary_to_decimal::format(e.data(), N, static_cast<int>(precision), field, showpoint, uppercase);
         }
     }
 

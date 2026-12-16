@@ -52,7 +52,8 @@ inline std::ostream& operator<<(std::ostream& ostr, const dd& v) {
 	bool scientific = fmt & std::ios_base::scientific;
 	bool internal = fmt & std::ios_base::internal;
 	bool left = fmt & std::ios_base::left;
-	return ostr << v.to_string(precision, width, fixed, scientific, internal, left, showpos, uppercase, fillChar);
+	bool showpoint = fmt & std::ios_base::showpoint;
+	return ostr << v.to_string(precision, width, fixed, scientific, internal, left, showpos, uppercase, fillChar, showpoint);
 }
 
 // stream in an ASCII decimal floating-point format and assign it to a double-double

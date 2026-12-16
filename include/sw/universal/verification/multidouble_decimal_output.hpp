@@ -14,7 +14,9 @@
 // toward zero, so every |x| < 1 printed a decade off, patched by moving the point (#2226).
 //
 // The checks, for a Real holding N limbs:
-//   - a value a double holds prints exactly as std::ostream prints that double, scientific and fixed;
+//   - a value a double holds prints exactly as std::ostream prints that double, scientific, fixed and
+//     with no float field, which is %g (#2252), showpoint included;
+//   - max_digits10 is ceil(digits * log10(2)) + 1 (#2253);
 //   - a zero is negative only when every limb is zero and the leading one is -0.0, in print and
 //     parse alike; limbs that cancel exactly print +0 (#2246);
 //   - multi-limb values print their exact decimal expansion, a tie and the sticky bit across limbs
@@ -49,6 +51,29 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		os.setf(floatfield, std::ios_base::floatfield);
 		os << std::setprecision(precision) << v;
 		return os.str();
+	}
+
+	template<typename T>
+	std::string print_with(const T& v, std::ios_base::fmtflags flags, int precision) {
+		std::ostringstream os;
+		os.flags(flags);
+		os << std::setprecision(precision) << v;
+		return os.str();
+	}
+
+	// %g without showpoint removes the trailing zeros of the fraction and a bare '.' (C17 7.21.6.1).
+	// Apple's libc keeps one when rounding carries into a new power of ten (%.2g of -199.6 prints
+	// -2.0e+02 there), so a host's %g string is normalized to the standard before a comparison; on a
+	// conforming host this changes nothing (#2231)
+	inline std::string standard_general(std::string s) {
+		const std::size_t ePos = s.find_first_of("eE");
+		const std::string tail = (ePos == std::string::npos) ? std::string() : s.substr(ePos);
+		std::string body = (ePos == std::string::npos) ? s : s.substr(0, ePos);
+		if (body.find('.') != std::string::npos) {
+			while (!body.empty() && body.back() == '0') body.pop_back();
+			if (!body.empty() && body.back() == '.') body.pop_back();
+		}
+		return body + tail;
 	}
 
 	// the decimal digits of 5^k, most significant first: 2^-k = 5^k * 10^-k
@@ -101,7 +126,11 @@ namespace sw { namespace universal { namespace multidouble_verification {
 					if (std::fabs(d) < 1.0e30) {
 						expect(print_as(a, std::ios_base::fixed, p), print_as(d, std::ios_base::fixed, p), "fixed " + at.str());
 					}
+					// no float field is %g, as for a double (#2252)
+					expect(print_as(a, std::ios_base::fmtflags(0), p), standard_general(print_as(d, std::ios_base::fmtflags(0), p)), "defaultfloat " + at.str());
 				}
+				const std::ios_base::fmtflags style = std::ios_base::uppercase | std::ios_base::showpos;
+				expect(print_with(a, style, 6), standard_general(print_with(d, style, 6)), "defaultfloat uppercase showpos of " + std::to_string(d));
 			};
 			// ties at the last digit, carries into a new decade, |x| < 1, the ends of the range
 			for (double d : { 0.5, 1.5, 2.5, 0.125, 0.375, 1.25, 9.5, 99.5, 0.05, 0.95, 9.999999, 0.0009999,
@@ -213,6 +242,61 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				if (!parse(s1, b)) { check(false, s1 + ": parse refused the text"); continue; }
 				expect(print_as(b, f, 4), s1, "-0 print, parse, print");
 			}
+		}
+
+		// no float field prints %g, as std::ostream prints a double: precision significant digits (0
+		// counts as 1), fixed for a rounded decimal exponent in [-4, precision), scientific otherwise,
+		// trailing zeros removed unless showpoint. It printed scientific, and ignored showpoint (#2252)
+		{
+			const std::ios_base::fmtflags general = std::ios_base::fmtflags(0);
+			const std::ios_base::fmtflags showpoint = std::ios_base::showpoint;
+			struct Case { double value; std::ios_base::fmtflags flags; int precision; const char* want; };
+			const Case cases[] = {
+				// the table of #2252
+				{ 1.0, general, 6, "1" }, { 0.5, general, 6, "0.5" }, { 100.0, general, 6, "100" },
+				{ 123.456, general, 6, "123.456" }, { 1.0e-05, general, 6, "1e-05" }, { 0.0, general, 6, "0" },
+				{ 1.0, general, 0, "1" }, { 123.456, general, 0, "1e+02" }, { -0.0, general, 6, "-0" },
+				// the exponent bounds: fixed for -4 <= X < P
+				{ 0.0001, general, 6, "0.0001" }, { 0.00001234, general, 3, "1.23e-05" },
+				{ 123456.0, general, 6, "123456" }, { 1234567.0, general, 6, "1.23457e+06" },
+				// rounding carries into a new power of ten, and so out of the fixed range
+				{ 9.9999996, general, 7, "10" }, { 999999.5, general, 6, "1e+06" }, { 9.5, general, 1, "1e+01" },
+				{ -199.6, general, 2, "-2e+02" }, { 0.000099996, general, 4, "0.0001" },
+				// ties to even
+				{ 0.125, general, 2, "0.12" }, { 0.375, general, 2, "0.38" }, { 2.5, general, 1, "2" },
+				// showpoint keeps the trailing zeros and the point, in every field (%#g, %#e, %#f)
+				{ 1.0, showpoint, 6, "1.00000" }, { 0.0, showpoint, 6, "0.00000" }, { 1.0, showpoint, 0, "1." },
+				{ 1.0e-05, showpoint, 3, "1.00e-05" }, { 99.625, showpoint, 2, "1.0e+02" },
+				{ 1.0, showpoint | std::ios_base::scientific, 0, "1.e+00" },
+				{ 1.0, showpoint | std::ios_base::fixed, 0, "1." }, { 0.0, showpoint | std::ios_base::fixed, 0, "0." },
+				// uppercase and showpos
+				{ 1.0e-05, std::ios_base::uppercase, 6, "1E-05" }, { 0.5, std::ios_base::showpos, 6, "+0.5" },
+			};
+			for (const Case& c : cases) {
+				std::ostringstream what;
+				what << c.value << " with flags " << c.flags << " at precision " << c.precision;
+				expect(print_with(Real(c.value), c.flags, c.precision), c.want, what.str());
+			}
+
+			// the digits below a double's: a tie and the sticky bit across limbs, and 40 significant digits
+			const Real tiny(std::ldexp(1.0, -200));
+			expect(print_with(Real(1.25) + tiny, general, 2), "1.3", "1.25 + 2^-200 defaultfloat 2");
+			expect(print_with(Real(1.25) - tiny, general, 2), "1.2", "1.25 - 2^-200 defaultfloat 2");
+			expect(print_with(Real(1.0) + Real(std::ldexp(1.0, -100)), general, 40),
+			       "1.000000000000000000000000000000788860905", "1 + 2^-100 defaultfloat 40");
+			expect(print_with(Real(1.0) - Real(std::ldexp(1.0, -80)), general, 20), "1", "1 - 2^-80 defaultfloat 20 (carries to 1)");
+
+			// to_string() called directly keeps its scientific default
+			expect(Real(1.0).to_string(6, 0), "1.000000e+00", "to_string(6, 0) of 1");
+		}
+
+		// max_digits10 is ceil(digits * log10(2)) + 1, as for the cascades: dd and qd gave digits10,
+		// 31 and 63, where 106 and 212 bits need 33 and 65 (#2253)
+		{
+			using limits = std::numeric_limits<Real>;
+			const int want = static_cast<int>(std::ceil(limits::digits * 0.30102999566398120)) + 1;
+			check(limits::max_digits10 == want, "max_digits10 " + std::to_string(limits::max_digits10) + " != " + std::to_string(want));
+			check(limits::max_digits10 > limits::digits10, "max_digits10 > digits10");
 		}
 
 		// a precision past int: 2^32 - 1 narrowed to -1 and wrote the terminator into the string

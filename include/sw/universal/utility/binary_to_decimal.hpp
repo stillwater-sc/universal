@@ -300,49 +300,119 @@ inline void to_digits(const double* v, std::size_t n, std::vector<char>& s, int&
 	exponent = e;
 }
 
+// The float field of a stream: std::fixed (%f), std::scientific (%e), or neither, which is %g, as
+// std::ostream prints a double under std::defaultfloat (#2252).
+enum class float_format { fixed, scientific, general };
 
-// |v[0] + ... + v[n-1]| in fixed notation with `precision` fraction digits, correctly rounded
-// (ties to even) at 10^-precision: "ddd.fff", or "ddd" for precision 0. The sign is the caller's.
-// As printf("%.*f") does, a value below half a unit of the last place prints as 0.000...
-inline std::string to_fixed(const double* v, std::size_t n, int precision) {
-	if (precision < 0) precision = 0;
+namespace detail {
+
+// Round the exact digits d1.d2d3... * 10^exponent to their first `keep` digits, to nearest, ties to
+// even. keep may be 0 or negative: the rounding position is then above the leading digit. Trailing
+// zeros are dropped and a result of zero is "". A carry out of the leading digit increments exponent.
+inline void round_at(std::string& digits, int& exponent, long long keep) {
+	if (digits.empty() || keep >= static_cast<long long>(digits.size())) return;
+	if (keep < 0) {   // below half a unit of the rounding position
+		digits.clear();
+		return;
+	}
+	const std::size_t k = static_cast<std::size_t>(keep);
+	const char next = digits[k];
+	const bool rest = digits.find_first_not_of('0', k + 1) != std::string::npos;
+	const bool odd = (k > 0) && (((digits[k - 1] - '0') & 1) != 0);   // with nothing kept, the digit is an implied 0
+	const bool up = (next > '5') || (next == '5' && (rest || odd));
+	digits.erase(k);
+	if (up) {
+		std::size_t i = k;
+		while (i > 0 && digits[i - 1] == '9') {
+			digits[i - 1] = '0';
+			--i;
+		}
+		if (i == 0) {   // a carry out of the leading digit, or nothing kept
+			digits.insert(digits.begin(), '1');
+			++exponent;
+		}
+		else {
+			++digits[i - 1];
+		}
+	}
+	const std::size_t last = digits.find_last_not_of('0');
+	if (last == std::string::npos) digits.clear();
+	else digits.erase(last + 1);
+}
+
+// the digit of 10^power in d1.d2d3... * 10^exponent, '0' outside the digits
+inline char digit_at(const std::string& digits, int exponent, long long power) {
+	const long long i = static_cast<long long>(exponent) - power;
+	if (digits.empty() || i < 0 || i >= static_cast<long long>(digits.size())) return '0';
+	return digits[static_cast<std::size_t>(i)];
+}
+
+// rounded digits in fixed notation, `fraction` digits after the point
+inline std::string fixed_body(const std::string& digits, int exponent, long long fraction, bool showpoint) {
+	std::string s;
+	if (digits.empty() || exponent < 0) s += '0';
+	else for (long long p = exponent; p >= 0; --p) s += digit_at(digits, exponent, p);
+	if (fraction > 0 || showpoint) s += '.';
+	for (long long p = -1; p >= -fraction; --p) s += digit_at(digits, exponent, p);
+	return s;
+}
+
+// rounded digits in scientific notation, `fraction` digits after the point, an exponent of at least
+// two digits as printf writes it
+inline std::string scientific_body(const std::string& digits, int exponent, long long fraction, bool showpoint, bool uppercase) {
+	const int e = digits.empty() ? 0 : exponent;
+	std::string s;
+	s += digit_at(digits, 0, 0);   // the significand d1.d2d3...
+	if (fraction > 0 || showpoint) s += '.';
+	for (long long p = -1; p >= -fraction; --p) s += digit_at(digits, 0, p);
+	s += uppercase ? 'E' : 'e';
+	s += (e < 0) ? '-' : '+';
+	const int a = (e < 0) ? -e : e;
+	if (a < 10) s += '0';
+	s += std::to_string(a);
+	return s;
+}
+
+// %g without '#': drop the fraction's trailing zeros, and the point when no fraction is left
+inline void strip_fraction_zeros(std::string& s) {
+	const std::size_t dot = s.find('.');
+	if (dot == std::string::npos) return;
+	std::size_t end = s.find_first_of("eE", dot);
+	if (end == std::string::npos) end = s.size();
+	std::size_t last = end;
+	while (last > dot + 1 && s[last - 1] == '0') --last;
+	if (last == dot + 1) last = dot;
+	s.erase(last, end - last);
+}
+
+} // namespace detail
+
+// |v[0] + ... + v[n-1]| as printf prints a double with "%.*f", "%.*e" or "%.*g" (the field), and
+// with the '#' flag when showpoint is set; the sign is the caller's. Rounded once, to nearest, ties
+// to even, from the exact decimal expansion. A zero sum prints as a zero in that notation. %g takes
+// precision significant digits (0 counts as 1), prints fixed when the rounded value's decimal
+// exponent X satisfies precision > X >= -4 and scientific otherwise, and drops trailing zeros
+// unless showpoint. Precondition: every limb is finite.
+inline std::string format(const double* v, std::size_t n, int precision, float_format field, bool showpoint, bool uppercase) {
+	const long long p = precision < 0 ? 0 : precision;
 	std::string d;
 	int e = 0;
-	std::string out;
-	if (exact_digits(v, n, d, e)) {
-		const long long keepAt = static_cast<long long>(e) + 1 + precision;   // digits down to 10^-precision
-		if (keepAt < 0) {
-			d.clear();   // below a tenth of the last place: rounds to zero
-		}
-		else if (round_digits(d, static_cast<std::size_t>(keepAt))) {
-			++e;
-			// the carry adds a leading digit and the last place stays put: keepAt digits came back
-			// as "100...0" and need one more; with none kept the "1" is already that digit
-			if (keepAt > 0) d.push_back('0');
-		}
+	if (!exact_digits(v, n, d, e)) d.clear();   // a zero sum
+	if (field == float_format::fixed) {
+		detail::round_at(d, e, static_cast<long long>(e) + 1 + p);
+		return detail::fixed_body(d, e, p, showpoint);
 	}
-	else {
-		d.clear();
+	if (field == float_format::scientific) {
+		detail::round_at(d, e, p + 1);
+		return detail::scientific_body(d, e, p, showpoint, uppercase);
 	}
-	if (d.empty() || d.find_first_not_of('0') == std::string::npos) {
-		out = "0";
-		if (precision > 0) { out += '.'; out.append(static_cast<std::size_t>(precision), '0'); }
-		return out;
-	}
-	const int integerDigits = e + 1;
-	if (integerDigits > 0) {
-		out.assign(d, 0, static_cast<std::size_t>(integerDigits));
-		if (precision > 0) { out += '.'; out.append(d, static_cast<std::size_t>(integerDigits), std::string::npos); }
-	}
-	else {
-		out = "0";
-		if (precision > 0) {
-			out += '.';
-			out.append(static_cast<std::size_t>(-integerDigits), '0');
-			out += d;
-		}
-	}
-	return out;
+	const long long P = (p == 0) ? 1 : p;
+	detail::round_at(d, e, P);
+	const long long X = d.empty() ? 0 : e;
+	std::string body = (P > X && X >= -4) ? detail::fixed_body(d, e, P - 1 - X, showpoint)
+	                                      : detail::scientific_body(d, e, P - 1, showpoint, uppercase);
+	if (!showpoint) detail::strip_fraction_zeros(body);
+	return body;
 }
 
 }}} // namespace sw::universal::binary_to_decimal
