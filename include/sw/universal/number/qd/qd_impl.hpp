@@ -964,10 +964,9 @@ public:
 	/// decimal string converter helpers
 
 	// convert to string containing digits number of digits
-	std::string to_string(std::streamsize precision = 7, std::streamsize width = 15, bool fixed = false, bool scientific = true, bool internal = false, bool left = false, bool showpos = false, bool uppercase = false, char fill = ' ') const {
+	std::string to_string(std::streamsize precision = 7, std::streamsize width = 15, bool fixed = false, bool scientific = true, bool internal = false, bool left = false, bool showpos = false, bool uppercase = false, char fill = ' ', bool showpoint = false) const {
 		std::string s;
 		bool negative = sign() ? true : false;
-		int  e{ 0 };
 		precision = binary_to_decimal::digit_count(precision);   // inside int, never negative (#2226)
 		// every limb decides inf and NaN: isinf() and isnan() read the leading limb only (#2226)
 		const int nonfinite = binary_to_decimal::nonfinite(x, 4);
@@ -988,32 +987,13 @@ public:
 			if (isinf() || nonfinite != 0) {
 				s += uppercase ? "INF" : "inf";
 			}
-			else if (sumSign == 0) {
-				s += '0';
-				if (precision > 0) {
-					s += '.';
-					s.append(static_cast<unsigned int>(precision), '0');
-				}
-			}
-			else if (fixed) {
-				// rounded once, at 10^-precision, from the exact decimal expansion (#2226). The digit
-				// count came from log10 truncated toward zero, so every |x| < 1 printed a decade off
-				// and was patched by moving the point; the digits were rounded twice.
-								s += binary_to_decimal::to_fixed(x, 4, static_cast<int>(precision));
-			}
 			else {
-				const int fractionDigits = precision > 0 ? static_cast<int>(precision) : 0;
-				std::vector<char> t(static_cast<size_t>(fractionDigits) + 2);
-				to_digits(t, e, fractionDigits + 1);
-				s += t[0];
-				if (fractionDigits > 0) s += '.';
-				for (int i = 1; i <= fractionDigits; ++i) s += t[static_cast<unsigned>(i)];
-			}
-
-			if (!fixed && !isinf() && nonfinite == 0) {
-				// construct the exponent
-				s += uppercase ? 'E' : 'e';
-				append_exponent(s, e);
+				// %e, %f, or %g when neither field is set, as std::ostream prints a double: rounded once
+				// from the exact decimal expansion (#2226); the default field printed scientific (#2252)
+				const binary_to_decimal::float_format field = scientific ? binary_to_decimal::float_format::scientific
+				                                            : fixed ? binary_to_decimal::float_format::fixed
+				                                                    : binary_to_decimal::float_format::general;
+				s += binary_to_decimal::format(x, 4, static_cast<int>(precision), field, showpoint, uppercase);
 			}
 		}
 
@@ -1106,27 +1086,6 @@ protected:
 	// fully resolved at the point of declaration.  The old int64_t-cast
 	// helpers had two bugs: they ignored x[2] and x[3], and could trigger
 	// UB per C++20 [conv.fpint] for unnormalized inputs.)
-
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////////
-	/// functional helpers
-
-	void append_exponent(std::string& str, int e) const {
-		str += (e < 0 ? '-' : '+');
-		e = std::abs(e);
-		int k;
-		if (e >= 100) {
-			k = (e / 100);
-			str += static_cast<char>('0' + k);
-			e -= 100 * k;
-		}
-
-		k = (e / 10);
-		str += static_cast<char>('0' + k);
-		e -= 10 * k;
-
-		str += static_cast<char>('0' + e);
-	}
 
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
