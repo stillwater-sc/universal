@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: decimal output is correctly rounded (ties to even) in scientific and fixed notation; at 34 digits 1820 of 2000 dd values printed wrong last digits. Fixed notation of |x| < 1 prints the leading 0 and the requested digits (0.125 at precision 5 is `0.12500`, was `.125000`). The sign and zero-ness come from the exact limb sum (`{0, 1}` printed 0), and a non-finite lower limb prints inf or nan. The parse width follows the string, so `1 + 2^-200` reads back from its exact expansion (it read as 1), and a string past double's range is a signed inf (`5e330` printed `nan`) ([#2245](https://github.com/stillwater-sc/universal/pull/2245))
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: `-0` prints with its sign and `parse("-0")` gives -0 (the leading limb's sign bit); limbs that cancel exactly print +0 in either order (`{-1, 1}` printed `-0.0`) ([#2247](https://github.com/stillwater-sc/universal/pull/2247))
 - **internal**: `to_decimal_string(value<>)` formats like `std::ostream`: no float field is `%g` (it was scientific), a precision of 0 stays 0 (was 6), and the digits are correctly rounded, ties to even (they were the shortest digits truncated: 123.456 in fixed at precision 3 printed `123.000`, and 5.4e124 printed `5e+124`); zero prints `0` by default; NaN and inf take showpos and uppercase ([#2250](https://github.com/stillwater-sc/universal/pull/2250))
+- **dd, qd, dd_cascade, td_cascade, qd_cascade**: with no float field set, output is `%g` as for a double (`1` prints `1`, was `1.000000e+00`), and `showpoint` is honoured in every field; `to_string()` called directly keeps its scientific default. `numeric_limits<dd>::max_digits10` is 33 and `numeric_limits<qd>::max_digits10` is 65 (were 31 and 63, equal to `digits10`) ([#2254](https://github.com/stillwater-sc/universal/pull/2254))
 
 ### Added
 
@@ -95,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **dd**: Correctly rounded decimal output for dd, qd and the cascades, with a parse width that follows the string ([#2245](https://github.com/stillwater-sc/universal/pull/2245))
 - **dd**: -0 keeps its sign in print and parse, in dd, qd and the cascades; remove the orphaned education/internal/blocksignificant_operations.cpp ([#2247](https://github.com/stillwater-sc/universal/pull/2247))
 - **internal**: Exact, correctly rounded digits in the value<> decimal converter ([#2250](https://github.com/stillwater-sc/universal/pull/2250))
+- **dd**: Multi-doubles print %g with no float field, and dd/qd max_digits10 is 33/65 ([#2254](https://github.com/stillwater-sc/universal/pull/2254))
 
 ### Performance
 
@@ -118,6 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the integer, rational, areal, sorn and elastic tests taken off the manual branch (#2207), and posit and cfloat printing as double does (#2231)
 - Record the multi-double decimal output (#2226), negative zero (#2246) and the POWER Dockerfile comment (#2212)
 - Record the value<> decimal converter (#2230)
+- Record the multi-double defaultfloat output (#2252) and dd/qd max_digits10 (#2253)
 
 ### CI/CD
 
