@@ -261,8 +261,24 @@ public:
 	constexpr explicit operator double() const { return to_double(); }
 #if LONG_DOUBLE_SUPPORT
 	// to a long double: the correctly rounded double, so it carries double's precision (#2258: there was
-	// no conversion, so generic code that casts to long double did not compile)
-	constexpr explicit operator long double() const { return static_cast<long double>(to_double()); }
+	// no conversion, so generic code that casts to long double did not compile). Past double's range,
+	// where a long double with a wider exponent range still holds the value, digit by digit in long
+	// double, each step rounded once: 10^309 was an infinity on x87 (CodeRabbit on #2258).
+	constexpr explicit operator long double() const {
+		const double d = to_double();
+		if constexpr (std::numeric_limits<long double>::max_exponent > std::numeric_limits<double>::max_exponent) {
+			const bool outside = (d > std::numeric_limits<double>::max()) || (d < -std::numeric_limits<double>::max()) ||
+			                     (d < std::numeric_limits<double>::min() && d > -std::numeric_limits<double>::min());
+			if (outside && !_block.iszero()) {
+				long double ip = 0.0L, fp = 0.0L;
+				for (unsigned i = ndigits; i > radix; --i) ip = 10.0L * ip + static_cast<long double>(_block.digit(i - 1));
+				for (unsigned i = 0; i < radix; ++i) fp = (fp + static_cast<long double>(_block.digit(i))) / 10.0L;
+				const long double v = ip + fp;
+				return _sign ? -v : v;
+			}
+		}
+		return static_cast<long double>(d);
+	}
 #endif
 
 	/////////////////////////////////////////////////////////////////////////

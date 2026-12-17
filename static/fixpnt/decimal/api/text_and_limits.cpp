@@ -188,6 +188,20 @@ int VerifyMoreConversions() {
 		const long double one_ulp = std::ldexp(1.0L, -63);
 		fails += CheckTrue(F20(1.0L + one_ulp).to_string() == "1.00000000000000000011", "dfixpnt<21,20>(1 + 2^-63 L) = " + F20(1.0L + one_ulp).to_string());
 	}
+	if constexpr (std::numeric_limits<long double>::max_exponent > std::numeric_limits<double>::max_exponent) {
+		// past double's range, the long double keeps the value: 10^309 was an infinity (CodeRabbit on #2258)
+		using H = dfixpnt<310, 0>;
+		H h;
+		h.assign("1" + std::string(309, '0'));
+		const long double lh = static_cast<long double>(h);
+		fails += CheckTrue(lh > 0.9999e309L && lh < 1.0001e309L, "(long double)dfixpnt<310,0>(10^309)");
+		const long double nh = static_cast<long double>(-h);
+		fails += CheckTrue(nh < -0.9999e309L && nh > -1.0001e309L, "(long double)dfixpnt<310,0>(-10^309)");
+		using T = dfixpnt<400, 400>;
+		const long double lt = static_cast<long double>(T(SpecificValue::minpos));
+		fails += CheckTrue(lt > 0.9999e-400L && lt < 1.0001e-400L, "(long double)dfixpnt<400,400>(10^-400)");
+		fails += CheckTrue(static_cast<long double>(H(12345)) == 12345.0L, "(long double)dfixpnt<310,0>(12345) still through double");
+	}
 	if constexpr (std::numeric_limits<long double>::digits >= 113) {
 		// binary128 holds 1 + 2^-65 = 1.0000000000000000000271...: every significand bit counts, not only
 		// the top 64 and a sticky bit, which gave 1.00000000000000000011 (CodeRabbit on #2258)

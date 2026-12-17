@@ -284,6 +284,27 @@ int VerifyExpUnderflow() {
 	W three(0);
 	three.setbit(0); three.setbit(1);
 	fails += CheckValue(exp2(W(-1073.4)), three, "exp2(-1073.4) = 3.03 minpos; double's subnormal rounds it to 4 minpos");
+	// -1076 + 2^-43 rounds to -1076 in double, an exact tie at half of minpos; the exact argument is
+	// above it, so the value rounds up, and -1076 - 2^-43 rounds down (CodeRabbit on #2258)
+	W eps(0);
+	eps.setbit(1075u - 43u);                               // 2^-43
+	fails += CheckValue(exp2(W(-1076) + eps), minpos, "exp2(-1076 + 2^-43) is just above the tie: minpos");
+	fails += CheckValue(exp2(W(-1076) - eps), W(0), "exp2(-1076 - 2^-43) is just below the tie: 0");
+	// past double's range: a wide fixpnt holds 2^1024 and more; Modulo wraps, Saturate clamps
+	using B = fixpnt<1100, 0, Modulo, std::uint32_t>;
+	B p1024(0);
+	p1024.setbit(1024);
+	fails += CheckValue(exp2(B(1024)), p1024, "exp2(fixpnt<1100,0,Modulo>(1024)) is 2^1024");
+	fails += CheckValue(exp2(B(1100)), B(0), "exp2(fixpnt<1100,0,Modulo>(1100)) wraps to 0");
+	using BS = fixpnt<1100, 0, Saturate, std::uint32_t>;
+	fails += CheckValue(exp2(BS(1099)), BS(SpecificValue::maxpos), "exp2(fixpnt<1100,0,Saturate>(1099)) saturates");
+	BS p1098(0);
+	p1098.setbit(1098);
+	fails += CheckValue(exp2(BS(1098)), p1098, "exp2(fixpnt<1100,0,Saturate>(1098)) is 2^1098");
+	auto pow2 = [](unsigned k) { BS p(0); p.setbit(k); return p; };
+	const BS e710 = exp(BS(710)), t310 = exp10(BS(310));
+	fails += CheckTrue(e710 > pow2(1024) && e710 < pow2(1025), "exp(710) = 2^1024.3 is between 2^1024 and 2^1025");
+	fails += CheckTrue(t310 > pow2(1029) && t310 < pow2(1030), "exp10(310) = 2^1029.8 is between 2^1029 and 2^1030");
 	return fails;
 }
 
