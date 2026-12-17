@@ -265,6 +265,25 @@ int VerifyExpUnderflow() {
 	fails += CheckValue(exp2(F(-1100)), F(0), "exp2(-1100)");
 	fails += CheckValue(exp(F(0)), F(1), "exp(0)");
 	fails += CheckValue(exp2(F(3)), F(8), "exp2(3)");
+	fails += CheckValue(exp10(F(-400)), F(0), "exp10(-400)");
+	// a fixpnt with more fraction bits than double's range: the value below 2^-1074 is not 0
+	// (CodeRabbit on #2258)
+	using W = fixpnt<1100, 1075, Saturate, std::uint32_t>;
+	const W minpos(SpecificValue::minpos);                 // 2^-1075
+	fails += CheckValue(exp2(W(-1075)), minpos, "exp2(fixpnt<1100,1075>(-1075)) is minpos");
+	fails += CheckValue(exp2(W(-1074.5)), minpos, "exp2(-1074.5) = 1.41 minpos rounds to minpos");
+	fails += CheckValue(exp2(W(-1076)), W(0), "exp2(-1076) is half of minpos, a tie to 0");
+	fails += CheckValue(exp2(W(-1075.5)), minpos, "exp2(-1075.5) = 0.71 minpos rounds to minpos");
+	fails += CheckValue(exp2(W(-1077)), W(0), "exp2(-1077) is 0");
+	fails += CheckValue(exp(W(-745.5)), minpos, "exp(-745.5) = 0.69 minpos rounds to minpos");
+	fails += CheckValue(exp(W(-760)), W(0), "exp(-760) is 0");
+	W two_minpos(0);
+	two_minpos.setbit(1);
+	fails += CheckValue(exp2(W(-1074)), two_minpos, "exp2(-1074) is 2 minpos, through double");
+	fails += CheckValue(exp10(W(-323.6)), minpos, "exp10(-323.6) = 2^-1074.98 = 1.02 minpos, in double's subnormals");
+	W three(0);
+	three.setbit(0); three.setbit(1);
+	fails += CheckValue(exp2(W(-1073.4)), three, "exp2(-1073.4) = 3.03 minpos; double's subnormal rounds it to 4 minpos");
 	return fails;
 }
 
