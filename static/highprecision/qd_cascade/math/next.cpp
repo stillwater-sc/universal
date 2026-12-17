@@ -56,6 +56,14 @@ int VerifyNextAfter(bool reportTestCases) {
 	if (!top.isinf() || !(top > Real(0.0)) || !std::isinf(double(top))) fail("nextafter(max, +inf) is not +inf", top);
 	const Real bottom = nextafter(std::numeric_limits<Real>::lowest(), down);
 	if (!bottom.isinf() || !(bottom < Real(0.0)) || !std::isinf(double(bottom))) fail("nextafter(lowest, -inf) is not -inf", bottom);
+	// a step from an infinity toward the finite range is the finite extreme, and back out is the
+	// infinity again (#2259)
+	if (!(nextafter(up, down) == (std::numeric_limits<Real>::max)())) fail("nextafter(+inf, -inf) is not max()", up);
+	if (!(nextafter(down, up) == std::numeric_limits<Real>::lowest())) fail("nextafter(-inf, +inf) is not lowest()", down);
+	if (!(nexttoward(up, down) == (std::numeric_limits<Real>::max)())) fail("nexttoward(+inf, -inf) is not max()", up);
+	if (!(nexttoward(down, up) == std::numeric_limits<Real>::lowest())) fail("nexttoward(-inf, +inf) is not lowest()", down);
+	if (!(nextafter(up, Real(0.0)) == (std::numeric_limits<Real>::max)())) fail("nextafter(+inf, 0) is not max()", up);
+	if (!nextafter(up, up).isinf() || !nextafter(down, down).isinf()) fail("nextafter(inf, inf) is not inf", up);
 	const Real nan(std::numeric_limits<double>::quiet_NaN());
 	if (!nextafter(nan, Real(1.0)).isnan()) fail("nextafter(NaN, 1) is not NaN", nan);
 	if (!nextafter(Real(1.0), nan).isnan()) fail("nextafter(1, NaN) is not NaN", Real(1.0));
