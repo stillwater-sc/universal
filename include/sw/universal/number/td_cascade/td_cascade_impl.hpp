@@ -288,7 +288,7 @@ public:
     explicit constexpr operator unsigned int()          const noexcept { return convert_to_unsigned_impl<unsigned int>(); }
     explicit constexpr operator unsigned long()         const noexcept { return convert_to_unsigned_impl<unsigned long>(); }
     explicit constexpr operator unsigned long long()    const noexcept { return convert_to_unsigned_impl<unsigned long long>(); }
-    explicit constexpr operator float()                 const noexcept { return static_cast<float>(cascade.to_double()); }
+    explicit constexpr operator float()                 const noexcept { return cascade.to_float(); }
     explicit constexpr operator double()                const noexcept { return cascade.to_double(); }
 
     td_cascade& operator=(const td_cascade&) = default;
@@ -805,7 +805,8 @@ constexpr double tdc_eps = 1.21437276958060737e-47;  // 2^-156 (approximate epsi
 // match, so td_cascade == 0 still chooses these over the double overloads without ambiguity.
 template<std::integral Integer>
 constexpr td_cascade td_cascade_from_integer(Integer v) {
-	if constexpr (std::is_signed_v<Integer>) return td_cascade(static_cast<long long>(v));
+	if constexpr (sizeof(Integer) > 8) return wide_integer_to_multidouble<td_cascade>(v);   // __int128 (#2259)
+	else if constexpr (std::is_signed_v<Integer>) return td_cascade(static_cast<long long>(v));
 	else return td_cascade(static_cast<unsigned long long>(v));
 }
 

@@ -25,7 +25,12 @@ public:
 
 	static constexpr int digits = 159;        // 3 * 53 bits of fraction
 	static constexpr int digits10 = 47;       // floor((159 * log10(2)))
-	static constexpr int max_digits10 = 49;   // ceiling((159 * log10(2)) + 1)
+	// max_digits10 covers the densest expansions: a lower limb can start up to two bits below the
+	// last bit of the limb before it (its sign and a gap bit), so N limbs span digits + 2 (N - 1)
+	// bits, and that many significant digits, plus one, read every such value back (#2259). The
+	// plain ceil(digits * log10 2) + 1 (#2253) lost values whose low limb sits in its top binade.
+	// Expansions with wider gaps between limbs hold finer values still, which no fixed count covers.
+	static constexpr int max_digits10 = 51;   // ceil(163 * log10(2)) + 1
 	static constexpr bool is_signed = true;
 	static constexpr bool is_integer = false;
 	static constexpr bool is_exact = false;

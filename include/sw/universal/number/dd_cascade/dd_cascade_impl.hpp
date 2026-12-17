@@ -315,7 +315,7 @@ public:
     explicit constexpr operator unsigned long long()    const noexcept { return convert_to_unsigned_impl<unsigned long long>(); }
     // through floatcascade::to_double(), as td_cascade and qd_cascade: the limb sum made -0 into +0,
     // since (-0) + (+0) is +0 (#2238)
-    explicit constexpr operator float()                 const noexcept { return static_cast<float>(cascade.to_double()); }
+    explicit constexpr operator float()                 const noexcept { return cascade.to_float(); }
     explicit constexpr operator double()                const noexcept { return cascade.to_double(); }
 
     dd_cascade& operator=(const dd_cascade&) = default;
@@ -970,7 +970,8 @@ inline bool parse(const std::string& number, dd_cascade& value) {
 // match, so dd_cascade == 0 still chooses these over the double overloads without ambiguity.
 template<std::integral Integer>
 constexpr dd_cascade dd_cascade_from_integer(Integer v) {
-	if constexpr (std::is_signed_v<Integer>) return dd_cascade(static_cast<long long>(v));
+	if constexpr (sizeof(Integer) > 8) return wide_integer_to_multidouble<dd_cascade>(v);   // __int128 (#2259)
+	else if constexpr (std::is_signed_v<Integer>) return dd_cascade(static_cast<long long>(v));
 	else return dd_cascade(static_cast<unsigned long long>(v));
 }
 

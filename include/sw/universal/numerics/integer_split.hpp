@@ -5,7 +5,9 @@
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+#include <concepts>
 #include <cstdint>
+#include <type_traits>
 
 namespace sw { namespace universal {
 
@@ -34,6 +36,28 @@ namespace sw { namespace universal {
 		integer_split_limbs r = split_unsigned_integer(m);
 		if (v < 0) { r.high = -r.high; r.low = -r.low; }
 		return r;
+	}
+
+	// An integer wider than 64 bits (__int128 under gnu++20, where std::integral holds for it) in a
+	// multi-double type Real: the magnitude is taken 64 bits at a time from the top, each chunk
+	// exact through Real's 64-bit constructor, and joined by an exact multiply by 2^64 and one add
+	// per chunk. Casting it to long long dropped the high bits, so dd(1) + 2^100 was 1 (#2259).
+	template<typename Real, std::integral Integer>
+	constexpr Real wide_integer_to_multidouble(Integer v) {
+		static_assert(sizeof(Integer) > 8, "wide_integer_to_multidouble is for integers wider than 64 bits");
+		using U = std::make_unsigned_t<Integer>;
+		bool negative = false;
+		U m = static_cast<U>(v);
+		if constexpr (std::is_signed_v<Integer>) {
+			if (v < 0) { negative = true; m = static_cast<U>(U(0) - m); }
+		}
+		constexpr int chunks = static_cast<int>(sizeof(Integer) / 8);
+		Real r(static_cast<unsigned long long>(m >> (64 * (chunks - 1))));
+		for (int k = chunks - 2; k >= 0; --k) {
+			r = r * 18446744073709551616.0;   // 2^64, exact
+			r = r + Real(static_cast<unsigned long long>(m >> (64 * k)));
+		}
+		return negative ? -r : r;
 	}
 
 }} // namespace sw::universal

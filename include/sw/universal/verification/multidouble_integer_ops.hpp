@@ -11,12 +11,55 @@
 // before the operation: dd(2^53 + 1) == 2^53 + 1 was false and dd(2^53 + 1) - (2^53 + 1) was 1
 // (#2227). The integer constructors are exact since #2205, so each mixed result must equal the
 // same operation on the multi-double built from the integer.
+#include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <iostream>
 #include <limits>
 #include <string>
+#include <type_traits>
+#include <vector>
 
 namespace sw { namespace universal { namespace multidouble_verification {
+
+	// An integer wider than 64 bits, where the compiler counts it as std::integral (__int128 under
+	// gnu++20): the operand converted through long long and lost its high bits, so dd(1) + 2^100
+	// was 1 (#2259). Each value has at most 101 significant bits, which every multi-double holds.
+	template<typename Real, typename Wide>
+	int VerifyWideIntegerOperands(const std::string& tag, bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		auto check = [&](bool ok, const std::string& what) {
+			if (!ok) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: " << tag << ' ' << what << '\n';
+			}
+		};
+		const Wide p100 = static_cast<Wide>(1) << 100;
+		struct Case { Wide v; Real want; const char* name; };
+		const Real two100(std::ldexp(1.0, 100)), two64(std::ldexp(1.0, 64));
+		std::vector<Case> cases = {
+			{ p100, two100, "2^100" },
+			{ p100 + 1, two100 + Real(1.0), "2^100 + 1" },
+			{ (static_cast<Wide>(12345) << 64) + 678, Real(12345.0) * two64 + Real(678.0), "12345 * 2^64 + 678" },
+		};
+		if constexpr (std::is_signed_v<Wide>) cases.push_back({ -(p100 + 1), -(two100 + Real(1.0)), "-(2^100 + 1)" });
+		for (const Case& c : cases) {
+			const std::string at = std::string(" at ") + c.name;
+			const Wide v = c.v;
+			check(Real(0.0) + v == c.want && v + Real(0.0) == c.want, "0 + v" + at);
+			check(c.want == v && v == c.want && !(c.want != v), "x == v" + at);
+			check(c.want - Real(1.0) < v && v < c.want + Real(1.0), "x - 1 < v < x + 1" + at);
+			check((Real(1.0) + v) - c.want == Real(1.0), "(1 + v) - x == 1" + at);
+			check(Real(2.0) * v == Real(2.0) * c.want, "2 * v" + at);
+			check(c.want / v == Real(1.0), "x / v == 1" + at);
+			Real y(0.0);
+			y += v;  check(y == c.want, "y += v" + at);
+		}
+		if constexpr (std::is_signed_v<Wide>) {
+			check(Real(0.0) + static_cast<Wide>(-1) == Real(-1.0), "a small negative wide integer");
+		}
+		return nrOfFailedTests;
+	}
 
 	template<typename Real>
 	int VerifyIntegerOperators(const std::string& tag, bool reportTestCases) {
@@ -83,6 +126,14 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		      "narrow integer operands");
 		check((Real(1.5) + 1) == Real(2.5) && (1 - Real(1.5)) == Real(-0.5) && (Real(3.0) / 2) == Real(1.5), "int literal arithmetic");
 		check(Real(2.5) == 2.5 && (Real(1.5) + 1.0) == Real(2.5), "double operands still take the double path");
+#if defined(__SIZEOF_INT128__)
+		__extension__ typedef __int128 int128;             // __extension__: no -Wpedantic warning
+		__extension__ typedef unsigned __int128 uint128;
+		if constexpr (std::integral<int128>) {
+			nrOfFailedTests += VerifyWideIntegerOperands<Real, int128>(tag, reportTestCases);
+			nrOfFailedTests += VerifyWideIntegerOperands<Real, uint128>(tag, reportTestCases);
+		}
+#endif
 		return nrOfFailedTests;
 	}
 
