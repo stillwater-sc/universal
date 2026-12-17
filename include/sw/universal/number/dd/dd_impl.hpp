@@ -36,6 +36,7 @@
 #include <universal/numerics/error_free_ops.hpp>
 #include <universal/numerics/range_limit_add.hpp>   // add_at_range_limit (#1891)
 #include <universal/numerics/integer_split.hpp>   // exact 64-bit integers (#2205)
+#include <universal/numerics/round_to_float.hpp>     // float conversions rounded once (#2259)
 #include <universal/number/shared/nan_encoding.hpp>
 #include <universal/number/shared/infinite_encoding.hpp>
 #include <universal/number/shared/specific_value_encoding.hpp>
@@ -348,7 +349,7 @@ public:
 	explicit constexpr operator unsigned long()         const noexcept { return convert_to_unsigned_impl<unsigned long>(); }
 	explicit constexpr operator unsigned long long()    const noexcept { return convert_to_unsigned_impl<unsigned long long>(); }
 	// a zero converts from its leading limb: -0 + +0 is +0 (#2032)
-	explicit constexpr operator float()                 const noexcept { return static_cast<float>(hi == 0.0 ? hi : hi + lo); }
+	explicit constexpr operator float()                 const noexcept { const double limbs[2]{ hi, lo }; return expansion_to_float(limbs, 2); }
 	explicit constexpr operator double()                const noexcept { return hi == 0.0 ? hi : hi + lo; }
 
 
@@ -764,7 +765,8 @@ public:
 		if (strLength < static_cast<size_t>(width)) {
 			size_t nrCharsToFill = (width - strLength);
 			if (internal) {
-				if (negative)
+				// the fill goes after a sign, as for a double: '-', or the '+' of showpos (#2259)
+				if (!s.empty() && (s[0] == '-' || s[0] == '+'))
 					s.insert(static_cast<std::string::size_type>(1), nrCharsToFill, fill);
 				else
 					s.insert(static_cast<std::string::size_type>(0), nrCharsToFill, fill);
@@ -1383,7 +1385,8 @@ constexpr dd operator/(double lhs, const dd& rhs) {
 // match, so dd == 0 still chooses these over the double overloads without ambiguity.
 template<std::integral Integer>
 constexpr dd dd_from_integer(Integer v) {
-	if constexpr (std::is_signed_v<Integer>) return dd(static_cast<long long>(v));
+	if constexpr (sizeof(Integer) > 8) return wide_integer_to_multidouble<dd>(v);   // __int128 (#2259)
+	else if constexpr (std::is_signed_v<Integer>) return dd(static_cast<long long>(v));
 	else return dd(static_cast<unsigned long long>(v));
 }
 

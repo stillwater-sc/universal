@@ -28,6 +28,7 @@
 #include <universal/native/manipulators_core.hpp>   // scale(), without the to_triple/to_hex text layer
 #include <universal/numerics/error_free_ops.hpp>
 #include <universal/numerics/range_limit_add.hpp>   // add_at_range_limit (#1891)
+#include <universal/numerics/round_to_float.hpp>     // float conversions rounded once (#2259)
 #include <universal/number/shared/nan_encoding.hpp>
 #include <universal/number/shared/infinite_encoding.hpp>
 #include <universal/number/shared/specific_value_encoding.hpp>
@@ -141,6 +142,18 @@ public:
     // which are then summed from the largest with the half-way correction of Shewchuk's msum (as in
     // Python's math.fsum). Adding the components in plain double rounded the tail first, so
     // {1, 2^-53, 2^-200} went to 1 instead of 1 + 2^-52 (#2205).
+    // Conversion to float, rounded once: the double d nearest the value, and the sign of the exact
+    // rest value - d, which decides a d that lands on a float midpoint (#2259)
+    constexpr float to_float() const {
+        const double d = to_double();
+        if (d == 0.0 || d - d != 0.0) return static_cast<float>(d);   // zero, inf or NaN
+        floatcascade<N + 1> rest{};
+        for (size_t i = 0; i < N; ++i) rest[i] = e[i];
+        rest[N] = -d;
+        const double r = rest.to_double();
+        return round_to_float(d, (r > 0.0) - (r < 0.0));
+    }
+
     constexpr double to_double() const {
         // a zero converts from its leading component, so -0 stays -0: (-0) + (+0) is +0 (#2107)
         if (e[0] == 0.0) {
@@ -1956,7 +1969,8 @@ std::string floatcascade<N>::to_string(
     if (strLength < static_cast<size_t>(width)) {
         size_t nrCharsToFill = (width - strLength);
         if (internal) {
-            if (negative)
+            // the fill goes after a sign, as for a double: '-', or the '+' of showpos (#2259)
+            if (!s.empty() && (s[0] == '-' || s[0] == '+'))
                 s.insert(static_cast<std::string::size_type>(1), nrCharsToFill, fill);
             else
                 s.insert(static_cast<std::string::size_type>(0), nrCharsToFill, fill);

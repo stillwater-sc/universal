@@ -49,7 +49,12 @@ public:
 
 	static constexpr int  digits                   = 2 * std::numeric_limits<double>::digits;
 	static constexpr int  digits10                 = static_cast<int>(digits * 0.30103);
-	static constexpr int  max_digits10             = (digits * 30103 + 99999) / 100000 + 1;   // ceil(digits * log10(2)) + 1, as the cascades (#2253)
+	// max_digits10 covers the densest expansions: a lower limb can start up to two bits below the
+	// last bit of the limb before it (its sign and a gap bit), so N limbs span digits + 2 (N - 1)
+	// bits, and that many significant digits, plus one, read every such value back (#2259). The
+	// plain ceil(digits * log10 2) + 1 (#2253) lost values whose low limb sits in its top binade.
+	// Expansions with wider gaps between limbs hold finer values still, which no fixed count covers.
+	static constexpr int  max_digits10             = ((digits + 2) * 30103 + 99999) / 100000 + 1;   // 34
 	static constexpr bool is_signed                = true;
 	static constexpr bool is_integer               = false;
 	static constexpr bool is_exact                 = false;

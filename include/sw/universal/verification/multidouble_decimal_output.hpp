@@ -16,7 +16,9 @@
 // The checks, for a Real holding N limbs:
 //   - a value a double holds prints exactly as std::ostream prints that double, scientific, fixed and
 //     with no float field, which is %g (#2252), showpoint included;
-//   - max_digits10 is ceil(digits * log10(2)) + 1 (#2253);
+//   - max_digits10 is ceil((digits + 2 (N - 1)) * log10(2)) + 1, and the densest expansions read
+//     back at it (#2253, #2259);
+//   - width, fill, left and internal place the padding as for a double, after a '+' too (#2259);
 //   - a zero is negative only when every limb is zero and the leading one is -0.0, in print and
 //     parse alike; limbs that cancel exactly print +0 (#2246);
 //   - multi-limb values print their exact decimal expansion, a tie and the sticky bit across limbs
@@ -290,13 +292,65 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			expect(Real(1.0).to_string(6, 0), "1.000000e+00", "to_string(6, 0) of 1");
 		}
 
-		// max_digits10 is ceil(digits * log10(2)) + 1, as for the cascades: dd and qd gave digits10,
-		// 31 and 63, where 106 and 212 bits need 33 and 65 (#2253)
+		// max_digits10 covers the densest expansions: each lower limb in its top binade, or one binade
+		// below it, so N limbs span digits + 2 (N - 1) bits. ceil(digits * log10(2)) + 1 (#2253), 33 for
+		// dd and 65 for qd, lost 13 to 1724 dd values in 20000 and up to 17039 qd values (#2259)
 		{
 			using limits = std::numeric_limits<Real>;
-			const int want = static_cast<int>(std::ceil(limits::digits * 0.30102999566398120)) + 1;
+			const int span = limits::digits + 2 * static_cast<int>(N - 1);
+			const int want = static_cast<int>(std::ceil(span * 0.30102999566398120)) + 1;
+			const int literal = (N == 2) ? 34 : (N == 3) ? 51 : 67;
 			check(limits::max_digits10 == want, "max_digits10 " + std::to_string(limits::max_digits10) + " != " + std::to_string(want));
+			check(limits::max_digits10 == literal, "max_digits10 " + std::to_string(limits::max_digits10) + " != " + std::to_string(literal));
 			check(limits::max_digits10 > limits::digits10, "max_digits10 > digits10");
+
+			std::mt19937_64 rng(2259);
+			std::uniform_int_distribution<std::uint64_t> bits(0, (std::uint64_t(1) << 52) - 1);
+			std::uniform_int_distribution<int> binade(-300, 300);
+			int lost = 0;
+			for (int below : { 54, 55 }) {
+				for (int k = 0; k < 2000; ++k) {
+					// a significand in [1, 2) with 52 random bits, a sign, and an exponent
+					auto limb = [&](int e) {
+						const double m = 1.0 + static_cast<double>(bits(rng)) * 0x1p-52;
+						return std::ldexp((rng() & 1) ? -m : m, e);
+					};
+					Real a(0.0);
+					int e = binade(rng);
+					a[0] = std::fabs(limb(e));
+					for (unsigned i = 1; i < N; ++i) { e -= below; a[i] = limb(e); }
+					const std::string s = print_as(a, std::ios_base::scientific, limits::max_digits10 - 1);
+					Real b(0.0);
+					bool same = parse(s, b);
+					for (unsigned i = 0; same && i < N; ++i) same = (b[i] == a[i]);
+					if (!same) ++lost;
+				}
+			}
+			check(lost == 0, "the densest expansions read back at max_digits10: " + std::to_string(lost) + " of 4000 did not");
+		}
+
+		// width and fill as for a double: internal padding goes after the sign, the '+' of showpos too,
+		// where the multi-doubles padded in front of a '+' (#2259)
+		{
+			const std::ios_base::fmtflags adjust[] = { std::ios_base::internal, std::ios_base::left, std::ios_base::right };
+			const std::ios_base::fmtflags fields[] = { std::ios_base::fmtflags(0), std::ios_base::scientific, std::ios_base::fixed };
+			for (double v : { 6e-24, -6e-24, 1.5, -1.5, 0.0, -0.0, 12345.678 }) {
+				for (std::ios_base::fmtflags a : adjust) {
+					for (std::ios_base::fmtflags f : fields) {
+						for (bool plus : { false, true }) {
+							const std::ios_base::fmtflags flags = a | f | (plus ? std::ios_base::showpos : std::ios_base::fmtflags(0));
+							std::ostringstream od, om;
+							od.flags(flags); om.flags(flags);
+							od.fill('*'); om.fill('*');
+							od << std::setprecision(6) << std::setw(30) << v;
+							om << std::setprecision(6) << std::setw(30) << Real(v);
+							std::ostringstream what;
+							what << v << " in width 30 with flags " << flags;
+							expect(om.str(), od.str(), what.str());
+						}
+					}
+				}
+			}
 		}
 
 		// a precision past int: 2^32 - 1 narrowed to -1 and wrote the terminator into the string
