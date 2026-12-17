@@ -241,6 +241,17 @@ int VerifyBinaryTextRoundTrip() {
 		z.assign(text);
 		if (z != x) fails += CheckTrue(false, "assign(" + text + ")");
 	}
+	// to_binary(x, true) marks nibbles with apostrophes, which parse() skips (CodeRabbit on #2258)
+	using N = fixpnt<12, 4, Modulo, std::uint16_t>;
+	for (unsigned i = 0; i < 4096; i += 7) {
+		N a, b;
+		a.setbits(i);
+		const std::string text = to_binary(a, true);
+		if (!parse(text, b) || b != a) fails += CheckTrue(false, "parse(" + text + ")");
+	}
+	N nb;
+	fails += CheckTrue(parse("0b0000'0010.0100", nb) && nb == N(2.25), "parse(\"0b0000'0010.0100\")");
+	fails += CheckTrue(!parse("0b0000'0010.01'00.", nb), "parse rejects a second radix point after a marker");
 	using I = fixpnt<8, 0, Modulo, std::uint8_t>;          // no fraction bits: "0b00000101." has its point last
 	I u;
 	fails += CheckTrue(parse(to_binary(I(5)), u) && u == I(5), "parse(to_binary(fixpnt<8,0>(5)))");
@@ -302,6 +313,17 @@ int VerifyExpUnderflow() {
 		fails += CheckValue(exp2(V(-1076)), pw(-1076), "exp2(fixpnt<1200,1150>(-1076)) is exact");
 		const V below = exp2(V(-1076) - e43) - pw(-1077);   // 2^-1077 (2 - 0.69 2^-43 ...)
 		fails += CheckTrue(below < pw(-1077) && below > pw(-1078), "exp2(-1076 - 2^-43) is just below 2^-1076");
+	}
+	// a residual just below 1 rounds to 1 in double: 2^r is 2, and the carry moves into the exponent
+	// (CodeRabbit on #2258: the 54th significand bit was dropped, and the result was 0)
+	{
+		using C = fixpnt<1200, 100, Saturate, std::uint32_t>;
+		using CM = fixpnt<1200, 100, Modulo, std::uint32_t>;
+		auto pw = [](unsigned k) { C p(0); p.setbit(100u + k); return p; };
+		const C c = exp2(C(1025) - C(SpecificValue::minpos));   // 2^(1025 - 2^-100)
+		fails += CheckTrue(c > pw(1024) + pw(1023) && c <= pw(1025), "exp2(fixpnt<1200,100,Saturate>(1025 - 2^-100)) is near 2^1025");
+		const CM cm = exp2(CM(1025) - CM(SpecificValue::minpos));
+		fails += CheckTrue(to_binary(cm) == to_binary(c), "exp2(fixpnt<1200,100,Modulo>(1025 - 2^-100)) is the Saturate value");
 	}
 	// past double's range: a wide fixpnt holds 2^1024 and more; Modulo wraps, Saturate clamps
 	using B = fixpnt<1100, 0, Modulo, std::uint32_t>;

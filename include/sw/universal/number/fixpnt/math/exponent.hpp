@@ -53,8 +53,17 @@ namespace detail {
 		else {
 			if (k >= static_cast<double>(nbits) + 64.0) return result;   // every bit above nbits
 		}
-		const int s = static_cast<int>(k);
-		const std::uint64_t M = static_cast<std::uint64_t>(std::ldexp(std::exp2(r), 52));   // [2^52, 2^53)
+		int s = static_cast<int>(k);
+		std::uint64_t M = static_cast<std::uint64_t>(std::ldexp(std::exp2(r), 52));   // [2^52, 2^53]
+		if (M >> 53) {
+			// a residual just below 1 rounds to 1 in double, and 2^r to 2: the carry moves into the
+			// exponent, and the range is checked again (CodeRabbit on #2258)
+			M >>= 1;
+			++s;
+			if constexpr (arithmetic == Saturate) {
+				if (s >= ib - 1) return result.maxpos();
+			}
+		}
 		for (int i = 0; i < 53; ++i) {
 			const int j = s - 52 + i + static_cast<int>(rbits);   // fixpnt bit of weight 2^(s - 52 + i)
 			if (j < static_cast<int>(nbits) && ((M >> i) & 1u)) result.setbit(static_cast<unsigned>(j));

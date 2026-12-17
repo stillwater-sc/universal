@@ -81,6 +81,7 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 				point = true;
 				continue;
 			}
+			if (c == '\'') continue;   // to_binary(x, true)'s nibble markers (CodeRabbit on #2258)
 			if (!sp::is_binary_digit(c)) return false;
 			tmp <<= 1;
 			if (c == '1') tmp.setbit(0, true);

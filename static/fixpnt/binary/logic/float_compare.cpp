@@ -121,6 +121,16 @@ int VerifyWideComparisons(bool reportTestCases) {
 		c.setbit(5);
 		check(c > w && w < c, "1 + 2^-200 > 1 - 2^-200 L");
 		check(D(1.25) == 1.25L && D(1.25) < 1.25L + std::ldexp(1.0L, -150), "1.25 against 1.25 L and 1.25 + 2^-150 L");
+		// the low part 2000 bits below the high one, which a conversion into the fixpnt drops
+		using E = fixpnt<2002, 1000, Saturate, std::uint32_t>;
+		E big(0);
+		big.setbit(2000);                                  // 2^1000
+		E ulp(0);
+		ulp.setbit(0);                                     // 2^-1000
+		const E g = big - ulp;
+		const long double gv = std::ldexp(1.0L, 1000) - std::ldexp(1.0L, -1000);
+		check(g == gv && gv == g && !(g < gv) && !(g > gv), "fixpnt<2002,1000>(2^1000 - 2^-1000) == 2^1000 - 2^-1000 L");
+		check(g - ulp < gv && big > gv && big != gv, "2^1000 - 2^-999 < 2^1000 - 2^-1000 L < 2^1000");
 	}
 #endif
 	return nrOfFailedTests;
