@@ -183,6 +183,20 @@ int VerifyMoreConversions() {
 		const long double big = std::ldexp(1.0L, 62) + 1.0L;   // 2^62 + 1, which no double holds
 		using B = dfixpnt<19, 0>;
 		fails += CheckTrue(B(big).to_string() == "4611686018427387905", "dfixpnt<19,0>(2^62 + 1 L) = " + B(big).to_string());
+		// 1 + 2^-63 = 1.000000000000000000108..., rounded at 20 fraction digits
+		using F20 = dfixpnt<21, 20>;
+		const long double one_ulp = std::ldexp(1.0L, -63);
+		fails += CheckTrue(F20(1.0L + one_ulp).to_string() == "1.00000000000000000011", "dfixpnt<21,20>(1 + 2^-63 L) = " + F20(1.0L + one_ulp).to_string());
+	}
+	if constexpr (std::numeric_limits<long double>::digits >= 113) {
+		// binary128 holds 1 + 2^-65 = 1.0000000000000000000271...: every significand bit counts, not only
+		// the top 64 and a sticky bit, which gave 1.00000000000000000011 (CodeRabbit on #2258)
+		using F20 = dfixpnt<21, 20>;
+		const long double v = 1.0L + std::ldexp(1.0L, -65);
+		fails += CheckTrue(F20(v).to_string() == "1.00000000000000000003", "dfixpnt<21,20>(1 + 2^-65 L) = " + F20(v).to_string());
+		const long double w = -(std::ldexp(1.0L, 100) + std::ldexp(1.0L, -12));   // 113 bits apart
+		using G = dfixpnt<40, 8>;
+		fails += CheckTrue(G(w).to_string() == "-1267650600228229401496703205376.00024414", "dfixpnt<40,8>(-(2^100 + 2^-12) L) = " + G(w).to_string());
 	}
 #endif
 	return fails;

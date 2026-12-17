@@ -192,30 +192,39 @@ public:
 	}
 
 #if LONG_DOUBLE_SUPPORT
-	// a long double exactly, rounded half away from zero as a double is: one a double holds takes the
-	// double path; the rest go digit by digit from a significand of up to 64 bits (x87 is exact). A wider
-	// one (binary128, double-double) keeps its top 64 bits rounded to odd, the last as a sticky bit.
+	// a long double exactly, rounded half away from zero as a double is, digit by digit from its
+	// significand (a value a double holds gives what the double conversion gives)
 	constexpr dfixpnt& operator=(long double rhs) {
 		clear();
 		if (rhs != rhs || rhs == 0.0L) return *this;
 		const bool negative = (rhs < 0.0L);
 		if (negative) rhs = -rhs;
 		if (rhs > std::numeric_limits<long double>::max()) return saturated(negative);   // an infinity
-		if (rhs <= static_cast<long double>(std::numeric_limits<double>::max()) && static_cast<long double>(static_cast<double>(rhs)) == rhs) {
-			*this = static_cast<double>(rhs);
-			if (negative) *this = -*this;
-			return *this;
-		}
 		constexpr long double two63 = 9223372036854775808.0L;   // 2^63
+		constexpr long double two64 = 2.0L * two63;
 		constexpr long double two32 = 4294967296.0L;
 		int e = 0;
-		while (rhs >= two63 * two32 * 2.0L) { rhs /= two32; e += 32; }
-		while (rhs >= two63 * 2.0L) { rhs *= 0.5L; ++e; }
+		while (rhs >= two64 * two32) { rhs /= two32; e += 32; }
+		while (rhs >= two64) { rhs *= 0.5L; ++e; }
 		while (rhs < two63 / two32) { rhs *= two32; e -= 32; }
 		while (rhs < two63) { rhs *= 2.0L; --e; }
-		std::uint64_t m = static_cast<std::uint64_t>(rhs);      // the top 64 bits, truncated
-		if (static_cast<long double>(m) != rhs) m |= 1u;         // round to odd
-		return assign_dyadic({ m, e }, negative);
+		// the significand in 64-bit chunks, most significant first, into a register one chunk wider:
+		// x87 (64 bits) takes one chunk, binary128 (113) two, both exactly. A sticky bit kept only the
+		// top 64 bits, so dfixpnt<21,20>(1 + 2^-65 L) was 1.00000000000000000011 (CodeRabbit on #2258).
+		// An IBM double-double whose low part reaches past 128 bits rounds to odd at bit 128.
+		long_decimal_work w{};
+		const std::uint64_t hi = static_cast<std::uint64_t>(rhs);   // the top 64 bits
+		long double rest = rhs - static_cast<long double>(hi);      // exact: [0, 1)
+		add_at_radix(w, hi);
+		if (rest != 0.0L) {
+			rest *= two64;
+			std::uint64_t lo = static_cast<std::uint64_t>(rest);    // the next 64 bits
+			if (static_cast<long double>(lo) != rest) lo |= 1u;     // round to odd past 128 bits
+			for (int k = 0; k < 64; ++k) double_digits(w);
+			add_at_radix(w, lo);
+			e -= 64;
+		}
+		return round_work(w, e, negative);
 	}
 #endif
 
@@ -698,6 +707,8 @@ private:
 	// (16 digits above the radix), for a carry, and for a 63-bit integer part above the radix.
 	static constexpr unsigned work_digits = ndigits + 20u;
 	using decimal_work = std::array<std::uint8_t, work_digits>;
+	// for a long double: room for a 128-bit significand (39 digits) above the radix
+	using long_decimal_work = std::array<std::uint8_t, work_digits + 20u>;
 
 	// a finite positive double as m * 2^e with an integer m in [2^52, 2^53). A product with a power of two
 	// is exact while it stays a normal double, and a doubling is always exact, subnormals included.
@@ -718,23 +729,29 @@ private:
 	// last bit dropped deciding the rounding, half away from zero
 	constexpr dfixpnt& assign_dyadic(const dyadic& d, bool negative) {
 		decimal_work w{};
-		std::uint64_t m = d.m;                              // m < 2^64: at most 20 digits, above the radix
-		for (unsigned i = radix; m != 0; ++i) { w[i] = static_cast<std::uint8_t>(m % 10u); m /= 10u; }
-		if (d.e >= 0) {
+		add_at_radix(w, d.m);                               // m < 2^64: at most 20 digits, above the radix
+		return round_work(w, d.e, negative);
+	}
+
+	// w 2^e, with w an integer held at the radix: doubled e times or halved -e times, the last bit
+	// dropped deciding the rounding, half away from zero
+	template<std::size_t W>
+	constexpr dfixpnt& round_work(std::array<std::uint8_t, W>& w, int e, bool negative) {
+		if (e >= 0) {
 			if (beyond_storage(w)) return saturated(negative);
-			for (int k = 0; k < d.e; ++k) {
+			for (int k = 0; k < e; ++k) {
 				double_digits(w);
 				if (beyond_storage(w)) return saturated(negative);
 			}
 		}
 		else {
 			bool half = false;                              // the last bit dropped: the rounding bit
-			for (int k = 0; k < -d.e; ++k) {
+			for (int k = 0; k < -e; ++k) {
 				if (all_zero(w)) { half = false; break; }   // only zeros are left to drop
 				half = halve_digits(w);
 			}
 			if (half) {                                     // ties away from zero: the sticky bits do not matter
-				for (unsigned i = 0; i < work_digits; ++i) {
+				for (std::size_t i = 0; i < W; ++i) {
 					if (w[i] < 9u) { ++w[i]; break; }
 					w[i] = 0;
 				}
@@ -882,27 +899,42 @@ private:
 		}
 	}
 
-	static constexpr bool all_zero(const decimal_work& w) {
-		for (unsigned i = 0; i < work_digits; ++i) if (w[i] != 0) return false;
+	template<std::size_t W>
+	static constexpr bool all_zero(const std::array<std::uint8_t, W>& w) {
+		for (std::size_t i = 0; i < W; ++i) if (w[i] != 0) return false;
 		return true;
 	}
 	// a magnitude of 10^ndigits or more
-	static constexpr bool beyond_storage(const decimal_work& w) {
-		for (unsigned i = ndigits; i < work_digits; ++i) if (w[i] != 0) return true;
+	template<std::size_t W>
+	static constexpr bool beyond_storage(const std::array<std::uint8_t, W>& w) {
+		for (std::size_t i = ndigits; i < W; ++i) if (w[i] != 0) return true;
 		return false;
 	}
-	static constexpr void double_digits(decimal_work& w) {
+	// w += m 10^radix, for a w whose digits from radix + 20 up leave room for the carry
+	template<std::size_t W>
+	static constexpr void add_at_radix(std::array<std::uint8_t, W>& w, std::uint64_t m) {
 		unsigned carry = 0;
-		for (unsigned i = 0; i < work_digits; ++i) {
+		for (std::size_t i = radix; i < W && (m != 0 || carry != 0); ++i) {
+			const unsigned v = w[i] + static_cast<unsigned>(m % 10u) + carry;
+			w[i] = static_cast<std::uint8_t>(v % 10u);
+			carry = v / 10u;
+			m /= 10u;
+		}
+	}
+	template<std::size_t W>
+	static constexpr void double_digits(std::array<std::uint8_t, W>& w) {
+		unsigned carry = 0;
+		for (std::size_t i = 0; i < W; ++i) {
 			const unsigned v = 2u * w[i] + carry;
 			w[i] = static_cast<std::uint8_t>(v % 10u);
 			carry = v / 10u;
 		}
 	}
 	// w = floor(w / 2); returns the bit dropped
-	static constexpr bool halve_digits(decimal_work& w) {
+	template<std::size_t W>
+	static constexpr bool halve_digits(std::array<std::uint8_t, W>& w) {
 		unsigned rem = 0;
-		for (unsigned i = work_digits; i-- > 0;) {
+		for (std::size_t i = W; i-- > 0;) {
 			const unsigned v = 10u * rem + w[i];
 			w[i] = static_cast<std::uint8_t>(v / 2u);
 			rem = v % 2u;
