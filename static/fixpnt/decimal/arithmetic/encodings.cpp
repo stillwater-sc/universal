@@ -96,6 +96,50 @@ int VerifyLimitsAgree(bool reportTestCases) {
 	return nrOfFailedTests;
 }
 
+// BID at 10 to 19 digits: the product was built in BID at 2N digits, past BID's 19-digit limit, so
+// * did not compile (#2258). The operands are random digit strings, as no double or long long holds
+// 19 digits; BID must print what BCD prints for + - * /.
+template<unsigned N, unsigned R, bool arithmetic>
+int VerifyWideBID(int nrSamples, bool reportTestCases) {
+	using BCD = dfixpnt<N, R, DecimalEncoding::BCD, arithmetic, std::uint8_t>;
+	using BID = dfixpnt<N, R, DecimalEncoding::BID, arithmetic, std::uint32_t>;
+	std::mt19937_64 rng(2258);
+	auto operand = [&]() {
+		std::string s = (rng() & 1u) ? "-" : "";
+		const unsigned digits = 1u + static_cast<unsigned>(rng() % N);   // 1 .. N significant digits
+		std::string d;
+		for (unsigned i = 0; i < digits; ++i) d += static_cast<char>('0' + rng() % 10u);
+		while (d.size() < N) d = "0" + d;
+		s += d.substr(0, N - R);
+		if (R > 0) s += "." + d.substr(N - R);
+		return s;
+	};
+	int nrOfFailedTests = 0;
+	auto fail = [&](const std::string& what) {
+		++nrOfFailedTests;
+		if (reportTestCases && nrOfFailedTests < 10) std::cerr << "FAIL: dfixpnt<" << N << ',' << R << "> " << what << '\n';
+	};
+	for (int k = 0; k < nrSamples; ++k) {
+		const std::string x = operand(), y = operand();
+		BCD a, b;
+		BID e, f;
+		a.assign(x); b.assign(y); e.assign(x); f.assign(y);
+		if (a.to_string() != e.to_string()) { fail("assign " + x + ": " + a.to_string() + " / " + e.to_string()); continue; }
+		const std::string pair = x + ", " + y;
+		if ((a + b).to_string() != (e + f).to_string()) fail("sum " + pair);
+		if ((a - b).to_string() != (e - f).to_string()) fail("difference " + pair);
+		if ((a * b).to_string() != (e * f).to_string()) fail("product " + pair + ": " + (a * b).to_string() + " / " + (e * f).to_string());
+		if (!b.iszero() && (a / b).to_string() != (e / f).to_string()) fail("quotient " + pair);
+	}
+	// an exact product at the full width: (10^9 + 1)^2 = 10^18 + 2 10^9 + 1 in 19 integer digits
+	if constexpr (N == 19 && R == 0) {
+		BID g;
+		g.assign("1000000001");
+		if ((g * g).to_string() != "1000000002000000001") fail("(10^9 + 1)^2 = " + (g * g).to_string());
+	}
+	return nrOfFailedTests;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -141,6 +185,10 @@ try {
 	// BID storage is 30 bits for 9 digits and 24 bits for 7, so magnitudes >= 2^29 (~5.4e8)
 	// and >= 2^23 (~8.4e6) set its top bit: about half of all random operands
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodingsAgree<9, 4, Modulo>(2000, reportTestCases), "dfixpnt<9,4,Modulo>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideBID<12, 4, Modulo>(2000, reportTestCases), "dfixpnt<12,4,BID,Modulo>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideBID<12, 4, Saturate>(2000, reportTestCases), "dfixpnt<12,4,BID,Saturate>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideBID<19, 0, Modulo>(2000, reportTestCases), "dfixpnt<19,0,BID,Modulo>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyWideBID<19, 9, Saturate>(2000, reportTestCases), "dfixpnt<19,9,BID,Saturate>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodingsAgree<9, 4, Saturate>(2000, reportTestCases), "dfixpnt<9,4,Saturate>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodingsAgree<7, 3, Modulo>(2000, reportTestCases), "dfixpnt<7,3,Modulo>", test_tag);
 	// N % 3 == 2: DPD's leading digit sits in a 7-bit two-digit group (#1480)

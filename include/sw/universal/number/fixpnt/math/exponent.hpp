@@ -16,30 +16,18 @@ namespace sw { namespace universal {
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> exp(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	//if (isnan(x)) return x;
-	fixpnt<nbits, rbits, arithmetic, bt> p;
-	double d = std::exp(double(x));
-	if (d == 0.0) {
-		p.minpos();
-	}
-	else {
-		p = d;
-	}
-	return p;
+	// an underflow is 0, as any result below half of minpos rounds to: d == 0 gave minpos, so
+	// exp(-1000) was minpos while exp(-20) was 0 (#2258)
+	return fixpnt<nbits, rbits, arithmetic, bt>(std::exp(double(x)));
 }
 
 // Base-2 exponential function
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> exp2(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	//if (isnan(x)) return x;
-	fixpnt<nbits, rbits, arithmetic, bt> p;
-	double d = std::exp2(double(x));
-	if (d == 0.0) {
-		p.minpos();
-	}
-	else {
-		p = d;
-	}
-	return p;
+	// an underflow is 0, as any result below half of minpos rounds to: d == 0 gave minpos, so
+	// exp(-1000) was minpos while exp(-20) was 0 (#2258)
+	return fixpnt<nbits, rbits, arithmetic, bt>(std::exp2(double(x)));
 }
 
 // Base-10 exponential function

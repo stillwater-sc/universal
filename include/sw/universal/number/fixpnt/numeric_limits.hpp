@@ -69,7 +69,8 @@ public:
 	static constexpr bool is_exact    = false;
 	static constexpr int radix        = 2;
 
-	static constexpr int min_exponent   = -int(rbits);
+	// the standard's convention, min() = 2^(min_exponent - 1) = 2^-rbits: it was -rbits (#2258)
+	static constexpr int min_exponent   = 1 - int(rbits);
 	// A fixpnt's smallest magnitude is 2^-rbits and its largest ~2^(nbits-1-rbits), so
 	// the decimal exponent range comes from those widths rather than from a stored
 	// exponent field (#1604).

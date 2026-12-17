@@ -70,13 +70,25 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 
 	switch (pfx.base) {
 	case sp::number_base::binary: {
+		// the bit pattern, with an optional radix point that must sit rbits from the end, as
+		// to_binary() prints it ("0b0010.0100"): the point was rejected, so to_binary's text did not
+		// parse back (#2258)
+		bool point = false;
+		unsigned fractionDigits = 0;
 		for (char c : body) {
+			if (c == '.') {
+				if (point) return false;
+				point = true;
+				continue;
+			}
 			if (!sp::is_binary_digit(c)) return false;
 			tmp <<= 1;
 			if (c == '1') tmp.setbit(0, true);
 			digit_found = true;
+			if (point) ++fractionDigits;
 		}
 		if (!digit_found) return false;
+		if (point && fractionDigits != rbits) return false;
 		break;
 	}
 	case sp::number_base::octal: {
@@ -253,9 +265,9 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 	}
 
 	// a negated bit pattern: Modulo wraps, so -maxneg is maxneg; Saturate's unary minus clamps it
-	// to maxpos (CodeRabbit on #2118)
+	// to maxpos (CodeRabbit on #2118). Unary minus does both since #2258.
 	if (negative) {
-		if constexpr (arithmetic == Modulo) tmp.twosComplement(); else tmp = -tmp;
+		tmp = -tmp;
 	}
 	value = tmp;
 	return true;

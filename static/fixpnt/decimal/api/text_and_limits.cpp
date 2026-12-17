@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <cmath>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -142,6 +143,51 @@ int VerifyZeroSign() {
 	return fails;
 }
 
+// numeric_limits names the radix 10, and the exponents follow the standard's convention: min() is
+// radix^(min_exponent - 1), and 10^(max_exponent - 1) is the largest power of ten held (#2258)
+int VerifyRadixAndExponents() {
+	int fails = 0;
+	using L = std::numeric_limits<dfixpnt<8, 3>>;
+	static_assert(L::radix == 10, "numeric_limits<dfixpnt>::radix");
+	fails += CheckTrue(L::radix_value == 10, "radix_value is kept");
+	fails += CheckTrue(L::min_exponent == -2 && L::max_exponent == 5, "dfixpnt<8,3> min_exponent -2, max_exponent 5");
+	fails += CheckTrue(L::min_exponent10 == -3 && L::max_exponent10 == 4, "dfixpnt<8,3> exponent10 pair -3, 4");
+	fails += CheckTrue(double(L::min()) == 0.001, "dfixpnt<8,3> min() == 10^(min_exponent - 1)");
+	using F = std::numeric_limits<dfixpnt<3, 3>>;
+	fails += CheckTrue(F::min_exponent == -2 && F::max_exponent == 0 && F::max_exponent10 == -1, "dfixpnt<3,3> exponents");
+	using I = std::numeric_limits<dfixpnt<5, 0>>;
+	fails += CheckTrue(I::min_exponent == 1 && I::max_exponent == 5 && I::is_integer, "dfixpnt<5,0> exponents");
+	return fails;
+}
+
+// long double in and out, and the integer types beyond int, long and long long (#2258: 1.5L was
+// ambiguous, and there were no unsigned, short or char casts)
+int VerifyMoreConversions() {
+	int fails = 0;
+	using D = dfixpnt<8, 3>;
+	fails += CheckTrue(static_cast<unsigned>(D(42.9)) == 42u && static_cast<short>(D(-42.9)) == -42, "unsigned and short casts");
+	fails += CheckTrue(static_cast<unsigned char>(D(7)) == 7u && static_cast<char>(D(7)) == 7, "char casts");
+	fails += CheckTrue(static_cast<unsigned long>(D(99999.999)) == 99999ul, "unsigned long cast");
+#if LONG_DOUBLE_SUPPORT
+	fails += CheckTrue(D(1.5L) == D(1.5) && D(-2.125L) == D(-2.125), "dfixpnt<8,3>(1.5L), (-2.125L)");
+	D a;
+	a = 0.0625L;                                           // 0.0625 rounds half away from zero to 0.063
+	fails += CheckTrue(a == D(0.063), "dfixpnt<8,3> = 0.0625L rounds to 0.063, got " + a.to_string());
+	fails += CheckTrue(static_cast<long double>(D(2.5)) == 2.5L, "(long double)dfixpnt<8,3>(2.5)");
+	fails += CheckTrue(D(std::numeric_limits<long double>::infinity()) == D(SpecificValue::maxpos), "dfixpnt<8,3>(inf L) saturates");
+	fails += CheckTrue(D(std::numeric_limits<long double>::quiet_NaN()).iszero(), "dfixpnt<8,3>(NaN L) is 0");
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		// 0.1L carries 64 or more bits: it is 0.1 to 19 digits, where 0.1 (double) is 0.1000000000000000055
+		using W = dfixpnt<20, 19>;
+		fails += CheckTrue(W(0.1L).to_string() == "0.1000000000000000000", "dfixpnt<20,19>(0.1L) = " + W(0.1L).to_string());
+		const long double big = std::ldexp(1.0L, 62) + 1.0L;   // 2^62 + 1, which no double holds
+		using B = dfixpnt<19, 0>;
+		fails += CheckTrue(B(big).to_string() == "4611686018427387905", "dfixpnt<19,0>(2^62 + 1 L) = " + B(big).to_string());
+	}
+#endif
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards
@@ -184,6 +230,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTextRounding<dfixpnt<4, 2, DecimalEncoding::DPD, true>>(), test_tag, "excess fraction digits round, Modulo");
 	nrOfFailedTestCases += ReportTestResult(VerifyText<dfixpnt<6, 2, DecimalEncoding::BCD, Saturate>>(), test_tag, "assign, parse, operator>>, BCD Saturate");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroSign<dfixpnt<4, 2, DecimalEncoding::BCD>>(), test_tag, "ceil and floor zero sign");
+	nrOfFailedTestCases += ReportTestResult(VerifyRadixAndExponents(), test_tag, "numeric_limits radix and exponents (#2258)");
+	nrOfFailedTestCases += ReportTestResult(VerifyMoreConversions(), test_tag, "long double and the other integer casts (#2258)");
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -301,6 +301,65 @@ int VerifyRoundOnce() {
 	return nrOfFailedTestCases;
 }
 
+// A fixpnt read out of any quire is rounded once from the accumulator and saturates past its range,
+// in Modulo too, as quire_resolve does (#2116). Through double a Modulo fixpnt wrapped: a sum of 20
+// read as fixpnt<8,4,Modulo> was 4, and a fixpnt wider than double lost its low bits (#2258).
+int VerifyFixpntRoundOut() {
+	using namespace sw::universal;
+	int nrOfFailedTestCases = 0;
+	auto check = [&](bool ok, const std::string& label) {
+		if (!ok) {
+			++nrOfFailedTestCases;
+			std::cerr << "FAIL: " << label << '\n';
+		}
+	};
+	using M = fixpnt<8, 4, Modulo, uint8_t>;
+	using S = fixpnt<8, 4, Saturate, uint8_t>;
+	{
+		quire<S> q;
+		accumulator_clear(q);
+		accumulator_add_product(q, S(4), S(5));            // 20, past [-8, 8)
+		check(accumulator_value(q, std::type_identity<M>{}) == M(SpecificValue::maxpos), "quire<fixpnt<8,4,Saturate>> 20 read as Modulo saturates to maxpos");
+		check(accumulator_value(q, std::type_identity<S>{}) == S(SpecificValue::maxpos), "20 read as Saturate is maxpos");
+		accumulator_add_product(q, S(-5), S(5));           // 20 - 25 = -5
+		check(accumulator_value(q, std::type_identity<M>{}) == M(-5), "-5 read as Modulo is -5");
+		accumulator_add_product(q, S(-4), S(4));           // -21
+		check(accumulator_value(q, std::type_identity<M>{}) == M(SpecificValue::maxneg), "-21 read as Modulo saturates to maxneg");
+	}
+	{
+		// another element type: cfloat products, read as a Modulo fixpnt with a different scale
+		using C = cfloat<16, 5, uint16_t, true, false, false>;
+		quire<C> q;
+		accumulator_clear(q);
+		accumulator_add_product(q, C(3.0), C(7.0));        // 21
+		check(accumulator_value(q, std::type_identity<M>{}) == M(SpecificValue::maxpos), "quire<cfloat<16,5>> 21 read as fixpnt<8,4,Modulo> saturates");
+		accumulator_add_product(q, C(-3.0), C(6.875));     // 21 - 20.625 = 0.375
+		check(accumulator_value(q, std::type_identity<M>{}) == M(0.375), "0.375 read as fixpnt<8,4,Modulo>");
+		accumulator_add_product(q, C(0.03125), C(1.0));    // 0.40625 = 0.375 + 1/32: a tie between 0.375 and 0.4375
+		check(accumulator_value(q, std::type_identity<M>{}) == M(0.375), "a tie rounds to even (0.375, raw 6)");
+	}
+	{
+		// a fixpnt wider than double keeps every bit of the sum
+		using W = fixpnt<80, 8, Modulo, uint32_t>;
+		quire<W> q;
+		accumulator_clear(q);
+		W big(1);
+		big <<= 60;
+		W ulp;
+		ulp.setbits(1);
+		accumulator_add_product(q, big, W(1));
+		accumulator_add_product(q, ulp, W(1));             // 2^60 + 2^-8
+		using W2 = fixpnt<96, 16, Modulo, uint32_t>;
+		W2 expected(1);
+		expected <<= 60;
+		W2 e2;
+		e2.setbits(256);                                    // 2^-8 with 16 fraction bits
+		expected += e2;
+		check(accumulator_value(q, std::type_identity<W2>{}) == expected, "2^60 + 2^-8 read as fixpnt<96,16> is exact");
+	}
+	return nrOfFailedTestCases;
+}
+
 // quire<float> and quire<double>: the products are exact, subnormals
 // included, and the round-out reads the whole quire.
 template<typename Real>
@@ -396,6 +455,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(client::VerifyProtocolConstraints(), "quire", "protocol constraints");
 	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOut(), "quire<cfloat<32,8>>", "round-out to float/double");
 	nrOfFailedTestCases += ReportTestResult(client::VerifyRoundOnce(), "quire", "round-out once, exact assign");
+	nrOfFailedTestCases += ReportTestResult(client::VerifyFixpntRoundOut(), "quire", "round-out to a fixpnt saturates (#2258)");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<16, 1>>(4096.0, true, "posit<16,1>"), "quire<posit<16,1>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<32, 2>>(1048576.0 * 1024.0 * 1024.0, true, "posit<32,2>"), "quire<posit<32,2>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<bposit<16, 6, 5, std::uint16_t>>(4096.0, true, "bposit<16,6,5>"), "quire<bposit<16,6,5>>", "accumulator protocol");

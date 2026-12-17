@@ -30,6 +30,9 @@ int VerifyDivideByZeroThrows(bool reportTestCases) {
 	expectThrow([&] { Fixpnt r = minusone / zero; (void)r; }, "-1 / 0");
 	expectThrow([&] { Fixpnt r = zero / zero; (void)r; }, "0 / 0");
 	expectThrow([&] { Fixpnt r(one); r /= zero; }, "1 /= 0");
+	// the remainder raises the fixpnt exception too: it threw the block's own (#2258)
+	expectThrow([&] { Fixpnt r = one % zero; (void)r; }, "1 % 0");
+	expectThrow([&] { Fixpnt r(minusone); r %= zero; }, "-1 %= 0");
 	// a nonzero divisor is untouched
 	if (one / Fixpnt(2) != Fixpnt(0.5)) {
 		++nrOfFailedTests;

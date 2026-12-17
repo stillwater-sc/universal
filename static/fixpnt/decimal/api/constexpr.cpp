@@ -157,19 +157,36 @@ try {
 	}
 
 	// ----------------------------------------------------------------------------
-	// Pure-fractional dfixpnt<N, N> (idigits == 0): ++/-- must not write OOB.
-	// For these types ++/-- are no-ops since 1 is not representable.
-	// (Per CodeRabbit critical finding on PR #803.)
+	// Pure-fractional dfixpnt<N, N> (idigits == 0): 1 is past the range, but x +- 1
+	// need not be. ++/-- step in a wider magnitude and then wrap (Modulo) or clamp
+	// (Saturate), as += does; they were no-ops, so --0.5 was 0.5 (#2258). The step
+	// stays in bounds (CodeRabbit on PR #803).
 	// ----------------------------------------------------------------------------
 	{
-		using DF = dfixpnt<3, 3>;  // values in (-0.999, 0.999); idigits == 0
-		constexpr DF half(0.5);
-		constexpr DF cx_inc = []() { DF t(0.5); ++t; return t; }();
-		constexpr DF cx_dec = []() { DF t(0.5); --t; return t; }();
-		// ++/-- are no-ops for fully-fractional dfixpnt -- the alternative
-		// would write past the last digit (UB).
-		static_assert(cx_inc == half, "constexpr ++ is no-op for dfixpnt<N,N>");
-		static_assert(cx_dec == half, "constexpr -- is no-op for dfixpnt<N,N>");
+		using DF = dfixpnt<3, 3>;  // Modulo: values in [-0.999, 0.999]; idigits == 0
+		constexpr DF half(0.5), mhalf(-0.5);
+		constexpr DF cx_inc = []() { DF t(0.5); ++t; return t; }();     // 1.5 keeps .500
+		constexpr DF cx_dec = []() { DF t(0.5); --t; return t; }();     // -0.5
+		constexpr DF cx_ninc = []() { DF t(-0.5); ++t; return t; }();   // 0.5
+		constexpr DF cx_post = []() { DF t(0.25); DF u = t--; return u; }();
+		static_assert(cx_inc == half, "constexpr ++0.5 wraps 1.5 to 0.5 in dfixpnt<3,3,Modulo>");
+		static_assert(cx_dec == mhalf, "constexpr --0.5 is -0.5 in dfixpnt<3,3>");
+		static_assert(cx_ninc == half, "constexpr ++(-0.5) is 0.5 in dfixpnt<3,3>");
+		static_assert(cx_post == DF(0.25), "constexpr postfix -- returns the old value");
+
+		using DS = dfixpnt<3, 3, DecimalEncoding::BCD, Saturate>;
+		constexpr DS sinc = []() { DS t(0.5); ++t; return t; }();
+		constexpr DS sdec = []() { DS t(-0.5); --t; return t; }();
+		constexpr DS sninc = []() { DS t(-0.5); ++t; return t; }();
+		static_assert(sinc == DS(SpecificValue::maxpos), "constexpr ++0.5 saturates to 0.999 in dfixpnt<3,3,Saturate>");
+		static_assert(sdec == DS(SpecificValue::maxneg), "constexpr --(-0.5) saturates to -0.999 in dfixpnt<3,3,Saturate>");
+		static_assert(sninc == DS(0.5), "constexpr ++(-0.5) is 0.5 in dfixpnt<3,3,Saturate>");
+
+		using D2 = dfixpnt<4, 2, DecimalEncoding::BCD, Saturate>;
+		constexpr D2 top = []() { D2 t(99.5); ++t; return t; }();
+		constexpr D2 cross = []() { D2 t(0.25); --t; return t; }();
+		static_assert(top == D2(SpecificValue::maxpos), "constexpr ++99.50 saturates to 99.99");
+		static_assert(cross == D2(-0.75), "constexpr --0.25 is -0.75");
 	}
 
 	// ----------------------------------------------------------------------------
@@ -207,7 +224,7 @@ try {
 		constexpr long long round_trip = static_cast<long long>(small);
 		static_assert(round_trip == 42LL, "constexpr: dfixpnt<25,5>(42) -> 42");
 
-		// Negative path also goes through to_int64()'s clamp logic.
+		// Negative path also goes through to_integer()'s clamp logic.
 		constexpr D25 neg(-7.0);
 		constexpr long long neg_round = static_cast<long long>(neg);
 		static_assert(neg_round == -7LL, "constexpr: dfixpnt<25,5>(-7) -> -7");
@@ -226,8 +243,10 @@ try {
 
 		constexpr D25 maxn(SpecificValue::maxneg);
 		constexpr long long clamped_neg = static_cast<long long>(maxn);
-		static_assert(clamped_neg == std::numeric_limits<long long>::min(),
-			"constexpr: dfixpnt<25,5>(maxneg) clamps to LLONG_MIN");
+		// the integer-cast rule (#2104, adopted for dfixpnt in #2258): past the range is -max(), as
+		// min() is the integer NaR
+		static_assert(clamped_neg == -std::numeric_limits<long long>::max(),
+			"constexpr: dfixpnt<25,5>(maxneg) clamps to -LLONG_MAX");
 	}
 	{
 		// dfixpnt<20, 5>: ndigits = 20 -> max_magnitude = 10^20 exceeds UINT64_MAX.
@@ -261,7 +280,7 @@ try {
 		constexpr D25_2 big(1.0e15);
 		constexpr long long big_lo = static_cast<long long>(big);
 		static_assert(big_lo == 1000000000000000LL,
-			"constexpr: dfixpnt<25,5>(1e15) round-trips through wide to_int64");
+			"constexpr: dfixpnt<25,5>(1e15) round-trips through the wide integer cast");
 	}
 
 	// ----------------------------------------------------------------------------

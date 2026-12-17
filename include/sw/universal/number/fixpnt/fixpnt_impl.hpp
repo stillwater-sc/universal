@@ -308,9 +308,14 @@ public:
 					setbit(position, false);
 					++position;
 				}
-				else {
+				else if (*r == '1') {
 					setbit(position, true);
 					++position;
+				}
+				else {
+					// any other character made a 1 bit (#2258): malformed text is 0, as in parse()
+					clear();
+					break;
 				}
 			}
 		}
@@ -363,11 +368,13 @@ public:
 	// prefix operators
 	constexpr fixpnt operator-() const {
 		fixpnt a = sw::universal::twosComplement(*this);
-		constexpr fixpnt maxnegative(SpecificValue::maxneg);
-		if (a == maxnegative) {
-			a.flip(); // approximate but closed to negated value
+		// -maxneg is 2^(ib-1), one past maxpos: Saturate clamps it to maxpos, and Modulo wraps it to
+		// maxneg itself, as 0 - maxneg and abs(maxneg) do; it gave maxpos in both modes (#2258)
+		if constexpr (arithmetic == Saturate) {
+			constexpr fixpnt maxnegative(SpecificValue::maxneg);
+			if (a == maxnegative) a.flip();
 		}
-		return a; 
+		return a;
 	}
 	// one's complement
 	constexpr fixpnt operator~() const { 
@@ -587,6 +594,16 @@ public:
 		return *this;
 	}
 	constexpr fixpnt& operator%=(const fixpnt& rhs) {
+		// a zero divisor as in /=: it went straight to the block, which returned 0 silently or threw
+		// the block's own exception (#2258). Without the throw the remainder is 0 in both modes.
+#if FIXPNT_THROW_DIVIDE_BY_ZERO
+		if (rhs.iszero()) throw fixpnt_divide_by_zero();
+#else
+		if (rhs.iszero()) {
+			setzero();
+			return *this;
+		}
+#endif
 		_block %= rhs._block;
 		return *this;
 	}
@@ -695,6 +712,7 @@ public:
 	constexpr void normalize(blocktriple<tfbits, BlockTripleOperator::REP, TargetBlockType>& tgt) const {
 		if (iszero()) { tgt.setzero(); return; }
 		tgt.clear();
+		tgt.setradix();   // the REP layout's radix: a cleared significand has radix nbits, so double(tgt) read 4x too small (#2258)
 		tgt.setnormal();
 		tgt.setsign(isneg());
 		// get magnitude
@@ -840,6 +858,13 @@ protected:
 		}
 		else if constexpr (std::is_floating_point_v<Arith>) {
 			if (v == 0.0) return f;
+			// NaN is 0 in both modes, and an infinity is 0 in Modulo (Saturate clamps it below): read as
+			// a value, the all-ones exponent landed at 2^1024 in a fixpnt with more than 1024 integer
+			// bits, and a long double NaN gave +-0.5 past 62 bits (#2258)
+			if (v != v) return f;
+			if constexpr (arithmetic == Modulo) {
+				if (v == std::numeric_limits<Arith>::infinity() || v == -std::numeric_limits<Arith>::infinity()) return f;
+			}
 			if constexpr (arithmetic == Saturate) {	// check if the value is in the representable range
 				// Clamp at +/-2^(ib-1), a power of two and so exact in every floating-point format.
 				// A |v| below it rounds to at most 2^(ib-1): for a negative v that is maxneg, and for
@@ -867,7 +892,9 @@ protected:
 			uint64_t bits{ 0 };
 			extractFields(v, s, unbiasedExponent, fraction, bits); // use native conversion
 			if (unbiasedExponent > 0) fraction |= (1ull << ieee754_parameter<Arith>::fbits);
-			int biasedExponent = static_cast<int>(unbiasedExponent) - ieee754_parameter<Arith>::bias;
+			// a subnormal has the exponent of the smallest normal, 1 - bias, not -bias: it landed one bit
+			// low, so float 2^-149 read back as 0 and 3 * denorm_min as 2 * denorm_min (#2258)
+			int biasedExponent = static_cast<int>(unbiasedExponent > 0 ? unbiasedExponent : 1) - ieee754_parameter<Arith>::bias;
 			int radixPoint = ieee754_parameter<Arith>::fbits - biasedExponent;
 
 			// our fixed-point has its radixPoint at rbits
@@ -1404,162 +1431,220 @@ constexpr inline bool operator>=(unsigned long long lhs, const fixpnt<nbits, rbi
 	return !(fixpnt_compare_integer(rhs, lhs) > 0);
 }
 //////////////////////////////////////////////////////////////////////////////////////////////////////
-// fixpnt - literal float/double binary logic operators
-// equal: precondition is that the byte-storage is properly nulled in all arithmetic paths
+// fixpnt - native floating-point comparisons, exact (#2258)
+//
+// The floating-point operand used to be converted into the fixpnt, which rounds, wraps in Modulo and
+// saturates in Saturate, and maps NaN and inf to 0: fixpnt<8,4,Modulo>(-8) == 8.0 was true, 1.0 < 1.03
+// false, and fixpnt(0) == NaN true. Now a value past the range is above or below every fixpnt, a NaN
+// is unordered, and inside the range v is rounded onto the fixpnt grid, t: when t holds more bits than
+// the floating-point type, v was on the grid already, so t is v; otherwise t is exact in it, and
+// v - t breaks the tie. The result is -1, 0 or +1 as f is below, at or above v, and 2 for a NaN.
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt, typename Real>
+constexpr int fixpnt_compare_real(const fixpnt<nbits, rbits, arithmetic, bt>& f, Real v) {
+	static_assert(std::is_floating_point_v<Real>, "fixpnt_compare_real: a floating-point type");
+	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
+	if (v != v) return 2;
+	if (v == std::numeric_limits<Real>::infinity()) return -1;
+	if (v == -std::numeric_limits<Real>::infinity()) return 1;
+	// the range is [-2^(ib-1), 2^(ib-1)), ib the integer bits; 2^(ib-1) is exact in Real or past it
+	constexpr int topExponent = static_cast<int>(nbits) - static_cast<int>(rbits) - 1;
+	if constexpr (topExponent < std::numeric_limits<Real>::max_exponent) {
+		Real bound(1);
+		if constexpr (topExponent >= 0) { for (int i = 0; i < topExponent; ++i) bound *= Real(2); }
+		else { for (int i = 0; i < -topExponent; ++i) bound /= Real(2); }
+		if (v >= bound) return -1;
+		if (v < -bound) return 1;
+	}
+	const Fixpnt t(v);   // the grid point nearest v
+	if (v > Real(0) && t.isneg()) return -1;   // rounded up to 2^(ib-1), which wraps in Modulo: v is above maxpos
+	if (f < t) return -1;
+	if (t < f) return 1;
+	const Real back = static_cast<Real>(t);   // exact, see above
+	return (v > back) ? -1 : ((v < back) ? 1 : 0);
+}
+
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator==(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator!=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return !operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c != 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator< (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator<(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == -1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(rhs), lhs);
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs)) || operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == -1 || c == 0);
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return !operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == 1 || c == 0);
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator==(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 0;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator!=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c != 0;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator< (float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 1;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator> (float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == -1;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator<=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == 1 || c == 0);
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+constexpr inline bool operator>=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == -1 || c == 0);
 }
 
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator==(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator!=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return !operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c != 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator< (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator<(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == -1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(rhs), lhs);
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs)) || operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == -1 || c == 0);
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return !operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
- 
-#if LONG_DOUBLE_SUPPORT
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator==(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator!=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return !operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator< (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator<(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs)) || operator==(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return !operator< (lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-#endif
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal float/double - fixpnt binary logic operators
-// precondition is that the byte-storage is properly nulled in all arithmetic paths
-
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator==(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator!=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator< (float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator<(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator> (float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (rhs, fixpnt<nbits, rbits, arithmetic, bt>(lhs));
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator<=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs) || operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator>=(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == 1 || c == 0);
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator==(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator!=(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c != 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator< (double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator<(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator> (double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (rhs, fixpnt<nbits, rbits, arithmetic, bt>(lhs));
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == -1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator<=(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs) || operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == 1 || c == 0);
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 constexpr inline bool operator>=(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == -1 || c == 0);
 }
 
 #if LONG_DOUBLE_SUPPORT
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator==(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+inline bool operator==(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator!=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+inline bool operator!=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c != 0;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator< (long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator<(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+inline bool operator< (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == -1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator> (long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (rhs, fixpnt<nbits, rbits, arithmetic, bt>(lhs));
+inline bool operator> (const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return c == 1;
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator<=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs) || operator==(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+inline bool operator<=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == -1 || c == 0);
 }
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline bool operator>=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return !operator< (fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
+inline bool operator>=(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
+	const int c = fixpnt_compare_real(lhs, rhs);
+	return (c == 1 || c == 0);
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator==(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 0;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator!=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c != 0;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator< (long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == 1;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator> (long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return c == -1;
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator<=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == 1 || c == 0);
+}
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+inline bool operator>=(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
+	const int c = fixpnt_compare_real(rhs, lhs);
+	return (c == -1 || c == 0);
 }
 #endif
 

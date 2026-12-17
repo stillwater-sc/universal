@@ -17,6 +17,8 @@
 #include <universal/number/shared/specific_value_encoding.hpp>
 #include <universal/number/shared/decimal_encoding.hpp>
 #include <universal/number/shared/decimal_bits.hpp>
+#include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104)
+#include <universal/utility/directives.hpp>           // LONG_DOUBLE_SUPPORT
 
 // exceptions
 #include <universal/number/dfixpnt/exceptions.hpp>
@@ -130,6 +132,9 @@ public:
 	// constructors from floating-point types
 	constexpr dfixpnt(float iv)  : _sign{false}, _block{} { *this = static_cast<double>(iv); }
 	constexpr dfixpnt(double iv) : _sign{false}, _block{} { *this = iv; }
+#if LONG_DOUBLE_SUPPORT
+	constexpr dfixpnt(long double iv) : _sign{false}, _block{} { *this = iv; }
+#endif
 
 	/////////////////////////////////////////////////////////////////////////
 	// assignment operators for native types
@@ -183,34 +188,36 @@ public:
 
 		const dyadic d = decompose(rhs);
 		if (assign_dyadic_fast(d, negative)) return *this;
-		decimal_work w{};
-		std::uint64_t m = d.m;                              // m < 2^53: at most 16 digits, above the radix
-		for (unsigned i = radix; m != 0; ++i) { w[i] = static_cast<std::uint8_t>(m % 10u); m /= 10u; }
-		if (d.e >= 0) {
-			if (beyond_storage(w)) return saturated(negative);
-			for (int k = 0; k < d.e; ++k) {
-				double_digits(w);
-				if (beyond_storage(w)) return saturated(negative);
-			}
-		}
-		else {
-			bool half = false;                              // the last bit dropped: the rounding bit
-			for (int k = 0; k < -d.e; ++k) {
-				if (all_zero(w)) { half = false; break; }   // only zeros are left to drop
-				half = halve_digits(w);
-			}
-			if (half) {                                     // ties away from zero: the sticky bits do not matter
-				for (unsigned i = 0; i < work_digits; ++i) {
-					if (w[i] < 9u) { ++w[i]; break; }
-					w[i] = 0;
-				}
-			}
-			if (beyond_storage(w)) return saturated(negative);   // halving could leave it above storage
-		}
-		for (unsigned i = 0; i < ndigits; ++i) _block.setdigit(i, w[i]);
-		_sign = negative && !_block.iszero();               // a magnitude that rounds to 0 is +0
-		return *this;
+		return assign_dyadic(d, negative);
 	}
+
+#if LONG_DOUBLE_SUPPORT
+	// a long double exactly, rounded half away from zero as a double is: one a double holds takes the
+	// double path; the rest go digit by digit from a significand of up to 64 bits (x87 is exact). A wider
+	// one (binary128, double-double) keeps its top 64 bits rounded to odd, the last as a sticky bit.
+	constexpr dfixpnt& operator=(long double rhs) {
+		clear();
+		if (rhs != rhs || rhs == 0.0L) return *this;
+		const bool negative = (rhs < 0.0L);
+		if (negative) rhs = -rhs;
+		if (rhs > std::numeric_limits<long double>::max()) return saturated(negative);   // an infinity
+		if (rhs <= static_cast<long double>(std::numeric_limits<double>::max()) && static_cast<long double>(static_cast<double>(rhs)) == rhs) {
+			*this = static_cast<double>(rhs);
+			if (negative) *this = -*this;
+			return *this;
+		}
+		constexpr long double two63 = 9223372036854775808.0L;   // 2^63
+		constexpr long double two32 = 4294967296.0L;
+		int e = 0;
+		while (rhs >= two63 * two32 * 2.0L) { rhs /= two32; e += 32; }
+		while (rhs >= two63 * 2.0L) { rhs *= 0.5L; ++e; }
+		while (rhs < two63 / two32) { rhs *= two32; e -= 32; }
+		while (rhs < two63) { rhs *= 2.0L; --e; }
+		std::uint64_t m = static_cast<std::uint64_t>(rhs);      // the top 64 bits, truncated
+		if (static_cast<long double>(m) != rhs) m |= 1u;         // round to odd
+		return assign_dyadic({ m, e }, negative);
+	}
+#endif
 
 	constexpr dfixpnt& operator=(signed char rhs)        { return *this = static_cast<long long>(rhs); }
 	constexpr dfixpnt& operator=(short rhs)              { return *this = static_cast<long long>(rhs); }
@@ -225,34 +232,37 @@ public:
 	/////////////////////////////////////////////////////////////////////////
 	// conversion operators
 
-	constexpr explicit operator int() const { return static_cast<int>(to_int64()); }
-	constexpr explicit operator long() const { return static_cast<long>(to_int64()); }
-	constexpr explicit operator long long() const { return to_int64(); }
-	constexpr explicit operator unsigned long long() const { return static_cast<unsigned long long>(to_int64()); }
+	// Integer casts follow the library's integer-cast rule (shared/integer_cast.hpp, #2104), as
+	// fixpnt's do (#2111): truncate toward zero, saturate past the range to +-max(), an unsigned
+	// type to [0, max() - 1], a negative value to 0. They wrapped: int(5000000000) was 705032704,
+	// and a negative value cast to unsigned long long was 2^64 - |x| (#2258).
+	constexpr explicit operator signed char() const        { return to_integer<signed char>(); }
+	constexpr explicit operator short() const              { return to_integer<short>(); }
+	constexpr explicit operator int() const                { return to_integer<int>(); }
+	constexpr explicit operator long() const               { return to_integer<long>(); }
+	constexpr explicit operator long long() const          { return to_integer<long long>(); }
+	constexpr explicit operator char() const               { return to_integer<char>(); }
+	constexpr explicit operator unsigned char() const      { return to_integer<unsigned char>(); }
+	constexpr explicit operator unsigned short() const     { return to_integer<unsigned short>(); }
+	constexpr explicit operator unsigned int() const       { return to_integer<unsigned int>(); }
+	constexpr explicit operator unsigned long() const      { return to_integer<unsigned long>(); }
+	constexpr explicit operator unsigned long long() const { return to_integer<unsigned long long>(); }
 	// correctly rounded, to nearest with ties to even; float is rounded once, not through double
 	constexpr explicit operator float() const { return static_cast<float>(to_binary<24, -126, 127>()); }
 	constexpr explicit operator double() const { return to_double(); }
+#if LONG_DOUBLE_SUPPORT
+	// to a long double: the correctly rounded double, so it carries double's precision (#2258: there was
+	// no conversion, so generic code that casts to long double did not compile)
+	constexpr explicit operator long double() const { return static_cast<long double>(to_double()); }
+#endif
 
 	/////////////////////////////////////////////////////////////////////////
 	// arithmetic operators
 
-	// prefix increment
-	// For dfixpnt<N, N> (idigits == 0, e.g. dfixpnt<3,3>), the type holds
-	// values in (-1, 1) and 1 is not representable, so ++/-- on the integer
-	// part are no-ops: setdigit(radix, 1) would write past the last digit
-	// (radix == ndigits) and the storage no longer asserts.  Guarded with
-	// if constexpr so the OOB path is removed at compile time.
-	constexpr dfixpnt& operator++() {
-		if constexpr (idigits > 0) {
-			dfixpnt one;
-			one._sign = false;
-			one._block.clear();
-			one._block.setdigit(radix, 1); // value = 1.0
-			return *this += one;
-		}
-		// For idigits == 0, no integer-part-of-1 to add; ++ is a no-op.
-		return *this;
-	}
+	// prefix increment and decrement: x +- 1 in a magnitude one digit wider, then Saturate clamps and
+	// Modulo keeps the low digits, as += does. With no integer digits (dfixpnt<3,3>) 1 itself is past
+	// the range, but x +- 1 need not be: ++(-0.5) is 0.5. They were no-ops there (#2258).
+	constexpr dfixpnt& operator++() { step_by_one(false); return *this; }
 	// postfix increment
 	constexpr dfixpnt operator++(int) {
 		dfixpnt tmp(*this);
@@ -260,16 +270,7 @@ public:
 		return tmp;
 	}
 	// prefix decrement
-	constexpr dfixpnt& operator--() {
-		if constexpr (idigits > 0) {
-			dfixpnt one;
-			one._sign = false;
-			one._block.clear();
-			one._block.setdigit(radix, 1);
-			return *this -= one;
-		}
-		return *this;
-	}
+	constexpr dfixpnt& operator--() { step_by_one(true); return *this; }
 	// postfix decrement
 	constexpr dfixpnt operator--(int) {
 		dfixpnt tmp(*this);
@@ -329,8 +330,16 @@ public:
 	constexpr dfixpnt& operator*=(const dfixpnt& rhs) {
 		bool result_sign = _sign != rhs._sign;
 
-		// wide multiply: 2*ndigits product
-		auto wide_result = wide_mul(_block, rhs._block);
+		// wide multiply: 2*ndigits product, built in BCD as += and /= build theirs. In the operand's
+		// encoding, BID's 19-digit limit failed to compile from 10 digits up (#2258)
+		blockdecimal<ndigits, DecimalEncoding::BCD, bt> a, b;
+		a.clear();
+		b.clear();
+		for (unsigned i = 0; i < ndigits; ++i) {
+			a.setdigit(i, _block.digit(i));
+			b.setdigit(i, rhs._block.digit(i));
+		}
+		auto wide_result = wide_mul(a, b);
 
 		// the product has 2*radix fractional digits; we need to shift right by 'radix'
 		// to get back to ndigits.radix format, rounding half away from zero on the magnitude, as
@@ -387,6 +396,27 @@ public:
 	}
 
 private:
+	// x + 1 (down = false) or x - 1 (down = true), from the magnitudes one digit wider
+	constexpr void step_by_one(bool down) {
+		blockdecimal<ndigits + 1, DecimalEncoding::BCD, bt> a, one;
+		a.clear();
+		one.clear();
+		for (unsigned i = 0; i < ndigits; ++i) a.setdigit(i, _block.digit(i));
+		one.setdigit(radix, 1);                              // radix <= ndigits: inside the wider magnitude
+		if (_sign == down) {                                 // x and the step have one sign: |x| + 1
+			a += one;
+			set_magnitude(a, _sign);
+		}
+		else if (a < one) {                                  // the step crosses zero: 1 - |x|, of the step's sign
+			one -= a;
+			set_magnitude(one, down);
+		}
+		else {                                               // |x| - 1, of x's sign
+			a -= one;
+			set_magnitude(a, _sign);
+		}
+	}
+
 	// a magnitude of up to W digits into this dfixpnt with the given sign: past ndigits digits,
 	// Saturate clamps to all nines and Modulo keeps the low ndigits (#2112). Zero is +0.
 	template<unsigned W, DecimalEncoding E>
@@ -646,34 +676,18 @@ private:
 	// constant expression.  Switch to MSD-first Horner with per-step
 	// overflow detection in unsigned long long, then clamp on cast.
 	// Matches blockdecimal::to_long_long.
-	constexpr long long to_int64() const {
-		constexpr unsigned long long pos_max =
-			static_cast<unsigned long long>(std::numeric_limits<long long>::max());
-		constexpr unsigned long long neg_max = pos_max + 1ull;  // |LLONG_MIN|
-
-		unsigned long long mag = 0;
+	// the integer part, truncated toward zero, by the integer-cast rule: past 64 bits or the
+	// type's range it saturates, and a negative value into an unsigned type is 0
+	template<typename Integer>
+	constexpr Integer to_integer() const {
+		std::uint64_t mag = 0;
 		bool overflow = false;
-		// MSD-first: iterate i from ndigits-1 down to radix (inclusive on radix).
-		// Loop bound expressed as `i > radix` with `i - 1` index, so radix
-		// itself is the last digit consumed.
-		for (unsigned i = ndigits; i > radix; --i) {
-			// Detect overflow before mag *= 10 (would wrap around in unsigned).
-			if (mag > neg_max / 10ull) { overflow = true; break; }
-			mag *= 10ull;
-			unsigned d = _block.digit(i - 1);
-			// Detect overflow before mag += d.
-			if (mag > neg_max - d) { overflow = true; break; }
-			mag += d;
+		for (unsigned i = ndigits; i > radix; --i) {           // most significant digit first
+			const unsigned d = _block.digit(i - 1);
+			if (mag > (std::numeric_limits<std::uint64_t>::max() - d) / 10u) { overflow = true; break; }
+			mag = 10u * mag + d;
 		}
-		if (_sign) {
-			// Negative: |LLONG_MIN| = LLONG_MAX + 1 = neg_max, so values in
-			// [0, neg_max] represent.  mag == neg_max is exactly LLONG_MIN.
-			if (overflow || mag == neg_max) return std::numeric_limits<long long>::min();
-			return -static_cast<long long>(mag);
-		}
-		// Positive: clamp at LLONG_MAX.
-		if (overflow || mag > pos_max) return std::numeric_limits<long long>::max();
-		return static_cast<long long>(mag);
+		return integer_from_magnitude<Integer>(_sign, overflow, mag);
 	}
 
 	// convert to double, correctly rounded
@@ -698,6 +712,38 @@ private:
 		while (v < two52 / two32) { v *= two32; e -= 32; }  // stays < 2^52: exact
 		while (v < two52) { v *= 2.0; --e; }
 		return { static_cast<std::uint64_t>(v), e };
+	}
+
+	// m 2^e, digit by digit: m in decimal at the radix, then doubled e times or halved -e times, the
+	// last bit dropped deciding the rounding, half away from zero
+	constexpr dfixpnt& assign_dyadic(const dyadic& d, bool negative) {
+		decimal_work w{};
+		std::uint64_t m = d.m;                              // m < 2^64: at most 20 digits, above the radix
+		for (unsigned i = radix; m != 0; ++i) { w[i] = static_cast<std::uint8_t>(m % 10u); m /= 10u; }
+		if (d.e >= 0) {
+			if (beyond_storage(w)) return saturated(negative);
+			for (int k = 0; k < d.e; ++k) {
+				double_digits(w);
+				if (beyond_storage(w)) return saturated(negative);
+			}
+		}
+		else {
+			bool half = false;                              // the last bit dropped: the rounding bit
+			for (int k = 0; k < -d.e; ++k) {
+				if (all_zero(w)) { half = false; break; }   // only zeros are left to drop
+				half = halve_digits(w);
+			}
+			if (half) {                                     // ties away from zero: the sticky bits do not matter
+				for (unsigned i = 0; i < work_digits; ++i) {
+					if (w[i] < 9u) { ++w[i]; break; }
+					w[i] = 0;
+				}
+			}
+			if (beyond_storage(w)) return saturated(negative);   // halving could leave it above storage
+		}
+		for (unsigned i = 0; i < ndigits; ++i) _block.setdigit(i, w[i]);
+		_sign = negative && !_block.iszero();               // a magnitude that rounds to 0 is +0
+		return *this;
 	}
 
 	// v * 2^k, exactly, for a result that is representable: every intermediate keeps the bits of v, and its

@@ -112,6 +112,29 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	{
+		// a fixpnt is zero or normal; zero is not normal (#2258: isnormal(0) was true), and the
+		// classification reads the encoding, not a double that may underflow
+		using F = fixpnt<16, 8, Modulo, std::uint16_t>;
+		using W = fixpnt<1200, 1100, Saturate, std::uint32_t>;
+		auto check = [&](bool ok, const char* label) {
+			if (!ok) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cerr << "FAIL: " << label << '\n';
+			}
+		};
+		const F zero(0), one(1), minpos(SpecificValue::minpos), maxneg(SpecificValue::maxneg);
+		check(!isnormal(zero), "isnormal(0) is false");
+		check(isnormal(one) && isnormal(minpos) && isnormal(maxneg), "isnormal of a nonzero value");
+		check(iszero(zero) && !iszero(minpos), "iszero");
+		check(isfinite(zero) && isfinite(maxneg), "isfinite");
+		check(!isinf(maxneg) && !isnan(zero), "isinf, isnan");
+		check(fpclassify(zero) == FP_ZERO && fpclassify(minpos) == FP_NORMAL && fpclassify(maxneg) == FP_NORMAL, "fpclassify");
+		const W tiny(SpecificValue::minpos);               // 2^-1100, below double's range
+		check(fpclassify(tiny) == FP_NORMAL && isnormal(tiny), "fpclassify(fixpnt<1200,1100> minpos) is FP_NORMAL");
+		check(fpclassify(W(0)) == FP_ZERO && !isnormal(W(0)), "fpclassify(fixpnt<1200,1100> 0) is FP_ZERO");
+		std::cout << "classify " << (nrOfFailedTestCases == 0 ? "PASS" : "FAIL") << '\n';
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

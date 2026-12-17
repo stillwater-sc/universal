@@ -12,10 +12,11 @@
 
 namespace std {
 
-template<unsigned ndigits, unsigned radix, sw::universal::DecimalEncoding encoding, bool arithmetic, typename bt>
-class numeric_limits< sw::universal::dfixpnt<ndigits, radix, encoding, arithmetic, bt> > {
+// the radix point is the template parameter rdx here, so the member can be the standard's radix (#2258)
+template<unsigned ndigits, unsigned rdx, sw::universal::DecimalEncoding encoding, bool arithmetic, typename bt>
+class numeric_limits< sw::universal::dfixpnt<ndigits, rdx, encoding, arithmetic, bt> > {
 public:
-	using Dfixpnt = sw::universal::dfixpnt<ndigits, radix, encoding, arithmetic, bt>;
+	using Dfixpnt = sw::universal::dfixpnt<ndigits, rdx, encoding, arithmetic, bt>;
 
 	static constexpr bool is_specialized = true;
 
@@ -29,7 +30,7 @@ public:
 		return Dfixpnt(sw::universal::SpecificValue::maxneg);
 	}
 	static constexpr Dfixpnt epsilon() {
-		Dfixpnt eps(sw::universal::SpecificValue::minpos);   // 10^-radix; built whole: a default
+		Dfixpnt eps(sw::universal::SpecificValue::minpos);   // 10^-rdx; built whole: a default
 		return eps;                                          // dfixpnt left the other digits uninitialized (#2112)
 	}
 	static constexpr Dfixpnt round_error() {
@@ -52,14 +53,18 @@ public:
 	static constexpr int  digits10     = static_cast<int>(ndigits);
 	static constexpr int  max_digits10 = static_cast<int>(ndigits);
 	static constexpr bool is_signed    = true;
-	static constexpr bool is_integer   = (radix == 0);
+	static constexpr bool is_integer   = (rdx == 0);
 	static constexpr bool is_exact     = true;
-	static constexpr int  radix_value  = 10;  // using radix_value to avoid shadowing template param
+	static constexpr int  radix        = 10;   // digits and the exponents count decimal digits
+	static constexpr int  radix_value  = radix;   // the earlier name, kept
 
-	static constexpr int  min_exponent   = -static_cast<int>(radix);
-	static constexpr int  min_exponent10 = -static_cast<int>(radix);
-	static constexpr int  max_exponent   = static_cast<int>(ndigits - radix - 1);
-	static constexpr int  max_exponent10 = static_cast<int>(ndigits - radix - 1);
+	// the standard's convention (#2258): min() = radix^(min_exponent - 1) = 10^-rdx, and the largest
+	// power of ten held is 10^(max_exponent - 1) = 10^(idigits - 1); they were -rdx and idigits - 1.
+	// The exponent10 pair names the powers themselves and is unchanged.
+	static constexpr int  min_exponent   = 1 - static_cast<int>(rdx);
+	static constexpr int  min_exponent10 = -static_cast<int>(rdx);
+	static constexpr int  max_exponent   = static_cast<int>(ndigits - rdx);
+	static constexpr int  max_exponent10 = static_cast<int>(ndigits - rdx) - 1;
 	static constexpr bool has_infinity       = false;
 	static constexpr bool has_quiet_NaN      = false;
 	static constexpr bool has_signaling_NaN  = false;

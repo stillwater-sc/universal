@@ -177,7 +177,8 @@ Real quire_round_to(const quire<NumberType, capacity, LimbType>& q) {
 	return q.sign() ? -r : r;
 }
 
-/// The round-out. To the element type: quire_resolve, one rounding. To float or
+/// The round-out. To the element type: quire_resolve, one rounding. To a type with a
+/// quire_to(q, type_identity<Result>) found by ADL (fixpnt): that, one rounding. To float or
 /// double: quire_round_to, one rounding. To an integral type or a narrow one:
 /// convert_to, one rounding. To bool: whether the sum is nonzero. Otherwise through the correctly
 /// rounded double, which may round twice.
@@ -186,6 +187,10 @@ template<typename NumberType, unsigned capacity, typename LimbType, typename Res
 Result accumulator_value(const quire<NumberType, capacity, LimbType>& q, std::type_identity<Result>) {
 	if constexpr (std::is_same_v<Result, NumberType>) {
 		return quire_resolve(q);
+	}
+	else if constexpr (requires { quire_to(q, std::type_identity<Result>{}); }) {
+		// a number system that reads its own values out of any quire exactly (fixpnt, #2258), found by ADL
+		return quire_to(q, std::type_identity<Result>{});
 	}
 	else if constexpr (std::is_same_v<Result, bool>) {
 		return !q.iszero();   // nonzero, also below double's range (CodeRabbit on #2208)
