@@ -193,14 +193,27 @@ int VerifyMoreConversions() {
 		using H = dfixpnt<310, 0>;
 		H h;
 		h.assign("1" + std::string(309, '0'));
-		const long double lh = static_cast<long double>(h);
-		fails += CheckTrue(lh > 0.9999e309L && lh < 1.0001e309L, "(long double)dfixpnt<310,0>(10^309)");
-		const long double nh = static_cast<long double>(-h);
-		fails += CheckTrue(nh < -0.9999e309L && nh > -1.0001e309L, "(long double)dfixpnt<310,0>(-10^309)");
+		// the bounds are formed at run time: a literal past double's range would not parse on a
+		// long double without the wider range, where this block is discarded
+		const long double e309 = 1e300L * 1e9L, em400 = 1e-300L * 1e-100L;
+		const long double lh = static_cast<long double>(h) / e309;
+		fails += CheckTrue(lh > 0.9999L && lh < 1.0001L, "(long double)dfixpnt<310,0>(10^309)");
+		const long double nh = static_cast<long double>(-h) / e309;
+		fails += CheckTrue(nh < -0.9999L && nh > -1.0001L, "(long double)dfixpnt<310,0>(-10^309)");
 		using T = dfixpnt<400, 400>;
-		const long double lt = static_cast<long double>(T(SpecificValue::minpos));
-		fails += CheckTrue(lt > 0.9999e-400L && lt < 1.0001e-400L, "(long double)dfixpnt<400,400>(10^-400)");
+		const long double lt = static_cast<long double>(T(SpecificValue::minpos)) / em400;
+		fails += CheckTrue(lt > 0.9999L && lt < 1.0001L, "(long double)dfixpnt<400,400>(10^-400)");
 		fails += CheckTrue(static_cast<long double>(H(12345)) == 12345.0L, "(long double)dfixpnt<310,0>(12345) still through double");
+	}
+	if constexpr (std::numeric_limits<long double>::digits == 106) {
+		// an IBM double-double holds 1 + 2^-200: it is 1 to 45 digits, and 1 + 2^-130 is 1 + 7.3e-40
+		// (CodeRabbit on #2258: a sticky bit at bit 128 gave 1.0000000000000000000000000000000000000059)
+		using F45 = dfixpnt<46, 45>;
+		const long double v = 1.0L + std::ldexp(1.0L, -200);
+		fails += CheckTrue(F45(v).to_string() == "1." + std::string(45, '0'), "dfixpnt<46,45>(1 + 2^-200 L) = " + F45(v).to_string());
+		const long double u = 1.0L + std::ldexp(1.0L, -130);   // 7.346839692639297...e-40
+		fails += CheckTrue(F45(u).to_string() == "1.000000000000000000000000000000000000000734684", "dfixpnt<46,45>(1 + 2^-130 L) = " + F45(u).to_string());
+		fails += CheckTrue(F45(-u).to_string() == "-1.000000000000000000000000000000000000000734684", "dfixpnt<46,45>(-(1 + 2^-130) L)");
 	}
 	if constexpr (std::numeric_limits<long double>::digits >= 113) {
 		// binary128 holds 1 + 2^-65 = 1.0000000000000000000271...: every significand bit counts, not only

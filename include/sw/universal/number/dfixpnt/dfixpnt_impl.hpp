@@ -208,21 +208,24 @@ public:
 		while (rhs >= two64) { rhs *= 0.5L; ++e; }
 		while (rhs < two63 / two32) { rhs *= two32; e -= 32; }
 		while (rhs < two63) { rhs *= 2.0L; --e; }
-		// the significand in 64-bit chunks, most significant first, into a register one chunk wider:
-		// x87 (64 bits) takes one chunk, binary128 (113) two, both exactly. A sticky bit kept only the
-		// top 64 bits, so dfixpnt<21,20>(1 + 2^-65 L) was 1.00000000000000000011 (CodeRabbit on #2258).
-		// An IBM double-double whose low part reaches past 128 bits rounds to odd at bit 128.
+		// the significand in 64-bit chunks, most significant first, every bit of it, then rounded once:
+		// x87 (64 bits) takes one chunk, binary128 (113) two. A sticky bit kept only the top 64 bits, so
+		// dfixpnt<21,20>(1 + 2^-65 L) was 1.00000000000000000011. An IBM double-double holds its low
+		// double up to ~2100 bits below the high one: a sticky bit at any fixed position can sit above
+		// a fine decimal grid (1 + 2^-200 into dfixpnt<46,45>), and a decimal half-unit is not dyadic,
+		// so only the whole low part rounds correctly (CodeRabbit on #2258).
 		long_decimal_work w{};
-		const std::uint64_t hi = static_cast<std::uint64_t>(rhs);   // the top 64 bits
-		long double rest = rhs - static_cast<long double>(hi);      // exact: [0, 1)
-		add_at_radix(w, hi);
-		if (rest != 0.0L) {
+		long double rest = rhs;                                    // [2^63, 2^64)
+		for (unsigned chunk = 0; chunk < long_double_chunks; ++chunk) {
+			const std::uint64_t c = static_cast<std::uint64_t>(rest);   // the next 64 bits
+			rest -= static_cast<long double>(c);                   // exact: [0, 1)
+			if (chunk > 0) {
+				for (int k = 0; k < 64; ++k) double_digits(w);
+				e -= 64;
+			}
+			add_at_radix(w, c);
+			if (rest == 0.0L) break;
 			rest *= two64;
-			std::uint64_t lo = static_cast<std::uint64_t>(rest);    // the next 64 bits
-			if (static_cast<long double>(lo) != rest) lo |= 1u;     // round to odd past 128 bits
-			for (int k = 0; k < 64; ++k) double_digits(w);
-			add_at_radix(w, lo);
-			e -= 64;
 		}
 		return round_work(w, e, negative);
 	}
@@ -723,8 +726,15 @@ private:
 	// (16 digits above the radix), for a carry, and for a 63-bit integer part above the radix.
 	static constexpr unsigned work_digits = ndigits + 20u;
 	using decimal_work = std::array<std::uint8_t, work_digits>;
-	// for a long double: room for a 128-bit significand (39 digits) above the radix
-	using long_decimal_work = std::array<std::uint8_t, work_digits + 20u>;
+	// for a long double: room for every chunk of its significand above the radix, 20 digits a chunk.
+	// x87 and binary128 hold at most 128 contiguous bits; any other long double (IBM double-double)
+	// may spread its bits over its whole exponent range
+	static constexpr unsigned long_double_chunks =
+		(std::numeric_limits<long double>::digits <= 64) ? 1u :
+		(std::numeric_limits<long double>::digits == 113) ? 2u :
+		static_cast<unsigned>(std::numeric_limits<long double>::max_exponent - std::numeric_limits<long double>::min_exponent +
+		                      std::numeric_limits<long double>::digits) / 64u + 2u;
+	using long_decimal_work = std::array<std::uint8_t, work_digits + 20u * long_double_chunks>;
 
 	// a finite positive double as m * 2^e with an integer m in [2^52, 2^53). A product with a power of two
 	// is exact while it stays a normal double, and a doubling is always exact, subnormals included.

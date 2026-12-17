@@ -290,6 +290,19 @@ int VerifyExpUnderflow() {
 	eps.setbit(1075u - 43u);                               // 2^-43
 	fails += CheckValue(exp2(W(-1076) + eps), minpos, "exp2(-1076 + 2^-43) is just above the tie: minpos");
 	fails += CheckValue(exp2(W(-1076) - eps), W(0), "exp2(-1076 - 2^-43) is just below the tie: 0");
+	// the residual of a rounded argument is kept: in fixpnt<1200,1150>, -1076 + 2^-43 rounds to -1076
+	// in double, and the exact value 2^-1076 2^(2^-43) is 2^-1076 + 0.69 2^-1119 (CodeRabbit on #2258)
+	{
+		using V = fixpnt<1200, 1150, Saturate, std::uint32_t>;
+		auto pw = [](int k) { V p(0); p.setbit(static_cast<unsigned>(1150 + k)); return p; };
+		V e43(0);
+		e43.setbit(1150u - 43u);
+		const V offset = exp2(V(-1076) + e43) - pw(-1076);
+		fails += CheckTrue(offset > pw(-1120) && offset < pw(-1119), "exp2(fixpnt<1200,1150>(-1076 + 2^-43)) - 2^-1076 is 0.69 2^-1119");
+		fails += CheckValue(exp2(V(-1076)), pw(-1076), "exp2(fixpnt<1200,1150>(-1076)) is exact");
+		const V below = exp2(V(-1076) - e43) - pw(-1077);   // 2^-1077 (2 - 0.69 2^-43 ...)
+		fails += CheckTrue(below < pw(-1077) && below > pw(-1078), "exp2(-1076 - 2^-43) is just below 2^-1076");
+	}
 	// past double's range: a wide fixpnt holds 2^1024 and more; Modulo wraps, Saturate clamps
 	using B = fixpnt<1100, 0, Modulo, std::uint32_t>;
 	B p1024(0);

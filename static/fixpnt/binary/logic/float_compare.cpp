@@ -103,6 +103,25 @@ int VerifyWideComparisons(bool reportTestCases) {
 	const long double ld = std::ldexp(1.0L, 80);
 	check(k > ld && ld < k && k != ld, "2^80 + 2^-8 > 2^80 (long double)");
 	check(W100(1.5) < 1.5000000001L && W100(1.5) > 1.4999999999L && W100(1.5) == 1.5L, "1.5 against long doubles near it");
+	if constexpr (std::numeric_limits<long double>::digits == 106) {
+		// an IBM double-double holds 1 + 2^-200 exactly; so does fixpnt<210,205> (CodeRabbit on #2258)
+		using D = fixpnt<210, 205, Modulo, std::uint32_t>;
+		D a(0);
+		a.setbit(205);
+		a.setbit(5);                                       // 1 + 2^-200
+		const long double v = 1.0L + std::ldexp(1.0L, -200);
+		check(a == v && v == a && !(a < v) && !(a > v) && a <= v && a >= v, "fixpnt<210,205>(1 + 2^-200) == 1 + 2^-200 L");
+		D b(a);
+		b.setbit(5, false);
+		b.setbit(4);                                       // 1 + 2^-201
+		check(b < v && v > b && b != v, "1 + 2^-201 < 1 + 2^-200 L");
+		const long double w = 1.0L - std::ldexp(1.0L, -200);   // a negative low part
+		D c(0);
+		c.setbit(205);
+		c.setbit(5);
+		check(c > w && w < c, "1 + 2^-200 > 1 - 2^-200 L");
+		check(D(1.25) == 1.25L && D(1.25) < 1.25L + std::ldexp(1.0L, -150), "1.25 against 1.25 L and 1.25 + 2^-150 L");
+	}
 #endif
 	return nrOfFailedTests;
 }

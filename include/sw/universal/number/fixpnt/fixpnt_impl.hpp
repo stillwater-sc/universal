@@ -1459,8 +1459,26 @@ constexpr int fixpnt_compare_real(const fixpnt<nbits, rbits, arithmetic, bt>& f,
 	if (v > Real(0) && t.isneg()) return -1;   // rounded up to 2^(ib-1), which wraps in Modulo: v is above maxpos
 	if (f < t) return -1;
 	if (t < f) return 1;
-	const Real back = static_cast<Real>(t);   // exact, see above
-	return (v > back) ? -1 : ((v < back) ? 1 : 0);
+	if constexpr (std::is_same_v<Real, long double> && std::numeric_limits<long double>::digits == 106) {
+		// An IBM double-double holds bits that are not contiguous, so t can hold v exactly with more
+		// bits than a conversion back keeps: fixpnt<210,205>(1 + 2^-200 L) compared below 1 + 2^-200
+		// (CodeRabbit on #2258). v is hi + lo exactly, two doubles with |lo| <= ulp(hi) / 2.
+		const double hi = static_cast<double>(v);
+		const double lo = static_cast<double>(v - static_cast<long double>(hi));
+		const int ch = fixpnt_compare_real(t, hi);
+		if (ch == 0) return (lo > 0.0) ? -1 : ((lo < 0.0) ? 1 : 0);   // t == hi: lo decides
+		// hi off the grid is a nonzero multiple of ulp(hi) away from t, more than |lo|: hi decides
+		using Wide = fixpnt<nbits + 1, rbits, arithmetic, bt>;
+		const Wide H(hi);
+		if (fixpnt_compare_real(H, hi) != 0) return ch;
+		// hi on the grid: v - t = (hi - t) + lo, with hi - t exact one bit wider
+		const int cd = fixpnt_compare_real(H - Wide(t), -lo);
+		return (cd == 1) ? -1 : ((cd == -1) ? 1 : 0);
+	}
+	else {
+		const Real back = static_cast<Real>(t);   // exact, see above
+		return (v > back) ? -1 : ((v < back) ? 1 : 0);
+	}
 }
 
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
