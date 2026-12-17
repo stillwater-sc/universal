@@ -146,7 +146,7 @@ public:
     // rest value - d, which decides a d that lands on a float midpoint (#2259)
     constexpr float to_float() const {
         const double d = to_double();
-        if (d == 0.0 || d - d != 0.0) return static_cast<float>(d);   // zero, inf or NaN
+        if (d == 0.0 || round_to_float_nonfinite(d)) return static_cast<float>(d);   // zero, inf or NaN
         floatcascade<N + 1> rest{};
         for (size_t i = 0; i < N; ++i) rest[i] = e[i];
         rest[N] = -d;

@@ -7,8 +7,14 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <bit>
 #include <cstdint>
+#include <limits>
 
 namespace sw { namespace universal {
+
+	// infinity and NaN by comparison: inf - inf makes a NaN, which constant evaluation rejects
+	constexpr bool round_to_float_nonfinite(double v) noexcept {
+		return v != v || v == std::numeric_limits<double>::infinity() || v == -std::numeric_limits<double>::infinity();
+	}
 
 	// A value v = d + r, where d is the double nearest v and r the exact rest, rounded once to float.
 	// static_cast<float>(d) rounds twice: when d lands exactly on the midpoint of two floats, the
@@ -20,7 +26,7 @@ namespace sw { namespace universal {
 		if (residualSign == 0 || d != d) return f;
 		const double fd = static_cast<double>(f);
 		if (fd == d) return f;                       // d is a float, and v is within half a double ulp of it
-		if (fd - fd != 0.0) {
+		if (round_to_float_nonfinite(fd)) {
 			// f overflowed: d is at or past the overflow midpoint 2^128 - 2^103, where the tie goes to
 			// inf; a rest toward zero keeps v below it, at the largest float
 			constexpr double overflowMidpoint = 0x1.ffffffp+127;
@@ -45,7 +51,7 @@ namespace sw { namespace universal {
 	constexpr float expansion_to_float(const double* x, int n) noexcept {
 		if (n == 1 || x[0] == 0.0) return static_cast<float>(x[0]);
 		const double s = x[0] + x[1];
-		if (s - s != 0.0) return static_cast<float>(s);   // inf or NaN
+		if (round_to_float_nonfinite(s)) return static_cast<float>(s);   // inf or NaN
 		const double e = x[1] - (s - x[0]);              // exact, as |x[0]| >= |x[1]|
 		int sign = (e > 0.0) - (e < 0.0);
 		for (int k = 2; sign == 0 && k < n; ++k) sign = (x[k] > 0.0) - (x[k] < 0.0);

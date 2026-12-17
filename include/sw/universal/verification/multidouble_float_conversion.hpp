@@ -70,6 +70,17 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		expect(float(Real(std::numeric_limits<double>::infinity())), inf, "inf");
 		expect(float(Real(std::numeric_limits<double>::quiet_NaN())), std::numeric_limits<float>::quiet_NaN(), "NaN");
 
+		// the conversion is a constant expression for an infinity too: classifying it by inf - inf
+		// made a NaN, which constant evaluation rejects
+		{
+			constexpr float cinf = float(Real(std::numeric_limits<double>::infinity()));
+			constexpr float cneg = float(Real(-std::numeric_limits<double>::infinity()));
+			constexpr float cone = float(Real(1.0) + Real(0x1p-24));
+			expect(cinf, inf, "constexpr inf");
+			expect(cneg, -inf, "constexpr -inf");
+			expect(cone, one, "constexpr 1 + 2^-24");
+		}
+
 		// random midpoints across the float range, with a tail on a random side
 		std::mt19937_64 rng(2259);
 		std::uniform_int_distribution<std::uint32_t> significand(0, (1u << 23) - 1);
