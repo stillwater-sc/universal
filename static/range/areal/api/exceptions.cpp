@@ -76,6 +76,21 @@ try {
 		catch (...) { ++nrOfFailures; }
 		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "NaN operands");
 
+		// a signalling NaN operand of +, -, * throws as in / (#2260); a quiet one gives a quiet NaN
+		nrOfFailures = 0;
+		if (!throwsAs([] { Number a(SpecificValue::snan), b(1); Number c = a + b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(1), b(SpecificValue::snan); Number c = a + b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(SpecificValue::snan), b(1); Number c = a - b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(1), b(SpecificValue::snan); Number c = a - b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(SpecificValue::snan), b(1); Number c = a * b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		if (!throwsAs([] { Number a(1), b(SpecificValue::snan); Number c = a * b; (void)c; }, areal_operand_is_nan{})) ++nrOfFailures;
+		try {
+			Number q(SpecificValue::qnan), one(1);
+			if (!(q + one).isnan(NAN_TYPE_QUIET) || !(one - q).isnan(NAN_TYPE_QUIET) || !(q * one).isnan(NAN_TYPE_QUIET)) ++nrOfFailures;
+		}
+		catch (...) { ++nrOfFailures; }
+		nrOfFailedTestCases += ReportTestResult(nrOfFailures, "areal<16,5>", "signalling NaN in +, -, *");
+
 		// an invalid operation delivers the quiet NaN, so dividing by it does not throw (#2234)
 		nrOfFailures = 0;
 		try {

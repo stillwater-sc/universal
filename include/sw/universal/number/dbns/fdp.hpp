@@ -41,37 +41,12 @@ constexpr unsigned dbns_product_fbits() {
 	return bits < 2u ? 1u : bits - 1u;   // fraction bits: all but the leading one
 }
 
-template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
-blocktriple<dbns_product_fbits<nbits, fbbits>(), BlockTripleOperator::REP, bt>
-quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
-          const dbns<nbits, fbbits, bt, xtra...>& rhs) {
-	constexpr unsigned product_fbits = dbns_product_fbits<nbits, fbbits>();
-	using ResultBT = blocktriple<product_fbits, BlockTripleOperator::REP, bt>;
-	constexpr unsigned bt_radix = ResultBT::radix;  // = product_fbits: the leading bit's position
-
-	// the product's binary range must fit the quire and a blocktriple's scale: 3^(2 MAX_B) within 2^1023
-	constexpr unsigned sbbits = nbits - fbbits - 1u;
-	constexpr unsigned max_b = (1u << sbbits) - 1u;
-	static_assert(static_cast<unsigned>(2.0 * max_b * 1.585) <= 1023u,
-		"quire_mul<dbns>: second-base exponent range exceeds binary64. "
-		"Reduce sbbits (= nbits - fbbits - 1) so 2 * (2^sbbits - 1) * log2(3) <= 1023.");
-	// and the first base: the quire holds every exact product, down to 2^-(2 MAX_A), only up to fbbits = 11
-	// (quire_traits<dbns>); past that a product would be dropped by the accumulator
-	static_assert(fbbits <= 11u, "quire_mul<dbns>: the first-base exponent range exceeds what a quire<dbns> holds exactly (fbbits <= 11)");
-
-	ResultBT product;
-
-	// NaN first: NaN * 0 is NaN
-	if (lhs.isnan() || rhs.isnan()) {
-		product.setnan();
-		return product;
-	}
-	if (lhs.iszero() || rhs.iszero()) return product;
-
-	const uint64_t A = static_cast<uint64_t>(lhs.extractExponent(0)) + rhs.extractExponent(0);
-	const uint64_t B = static_cast<uint64_t>(lhs.extractExponent(1)) + rhs.extractExponent(1);
-	// N = 3^B, exactly, in 32-bit limbs
-	constexpr unsigned limbs = (product_fbits + 1u + 31u) / 32u + 1u;
+// the exact value (-1)^sign 3^B 2^-A into a blocktriple whose fbits + 1 bits hold 3^B: N = 3^B is built
+// in 32-bit limbs and its bits are copied below the leading one (#2151)
+template<unsigned fbits, typename bt>
+void dbns_exact_value(blocktriple<fbits, BlockTripleOperator::REP, bt>& v, bool sign, uint64_t A, uint64_t B) {
+	constexpr unsigned bt_radix = blocktriple<fbits, BlockTripleOperator::REP, bt>::radix;  // = fbits: the leading bit's position
+	constexpr unsigned limbs = (fbits + 1u + 31u) / 32u + 1u;
 	// 3^20 < 2^32 at a time, over the limbs in use: B passes of a multiply by 3 over every limb took
 	// 4.5 us at B = 505 in dbns<12,3> (#2204)
 	uint32_t N[limbs] = {};
@@ -94,12 +69,43 @@ quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
 	auto bit = [&](int i) { return ((N[i / 32] >> (i % 32)) & 1u) != 0; };
 	while (top > 0 && !bit(top)) --top;
 
-	product.setnormal();
-	product.setsign(lhs.sign() != rhs.sign());
-	product.setscale(top - static_cast<int>(A));   // N 2^-A, N in [2^top, 2^(top+1))
+	v.setnormal();
+	v.setsign(sign);
+	v.setscale(top - static_cast<int>(A));   // N 2^-A, N in [2^top, 2^(top+1))
 	for (int k = 0; k <= top && k <= static_cast<int>(bt_radix); ++k) {
-		product.setbit(bt_radix - static_cast<unsigned>(k), bit(top - k));
+		v.setbit(bt_radix - static_cast<unsigned>(k), bit(top - k));
 	}
+}
+
+template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
+blocktriple<dbns_product_fbits<nbits, fbbits>(), BlockTripleOperator::REP, bt>
+quire_mul(const dbns<nbits, fbbits, bt, xtra...>& lhs,
+          const dbns<nbits, fbbits, bt, xtra...>& rhs) {
+	constexpr unsigned product_fbits = dbns_product_fbits<nbits, fbbits>();
+	using ResultBT = blocktriple<product_fbits, BlockTripleOperator::REP, bt>;
+
+	// the product's binary range must fit the quire and a blocktriple's scale: 3^(2 MAX_B) within 2^1023
+	constexpr unsigned sbbits = nbits - fbbits - 1u;
+	constexpr unsigned max_b = (1u << sbbits) - 1u;
+	static_assert(static_cast<unsigned>(2.0 * max_b * 1.585) <= 1023u,
+		"quire_mul<dbns>: second-base exponent range exceeds binary64. "
+		"Reduce sbbits (= nbits - fbbits - 1) so 2 * (2^sbbits - 1) * log2(3) <= 1023.");
+	// and the first base: the quire holds every exact product, down to 2^-(2 MAX_A), only up to fbbits = 11
+	// (quire_traits<dbns>); past that a product would be dropped by the accumulator
+	static_assert(fbbits <= 11u, "quire_mul<dbns>: the first-base exponent range exceeds what a quire<dbns> holds exactly (fbbits <= 11)");
+
+	ResultBT product;
+
+	// NaN first: NaN * 0 is NaN
+	if (lhs.isnan() || rhs.isnan()) {
+		product.setnan();
+		return product;
+	}
+	if (lhs.iszero() || rhs.iszero()) return product;
+
+	const uint64_t A = static_cast<uint64_t>(lhs.extractExponent(0)) + rhs.extractExponent(0);
+	const uint64_t B = static_cast<uint64_t>(lhs.extractExponent(1)) + rhs.extractExponent(1);
+	dbns_exact_value(product, lhs.sign() != rhs.sign(), A, B);
 	return product;
 }
 
@@ -207,14 +213,29 @@ fdp(const Vector& x, const Vector& y) {
 
 // A dbns value as an exact quire operand: (-1)^s 0.5^a 3^b is dyadic, and 3^b has up to
 // 1.585 MAX_B bits, more than normalize()'s fbbits + 1, which truncated it (3^5 = 243
-// kept 6 of its 8 bits in dbns<12,5>). x * 1 through quire_mul is exact; quire += x and -= x take it (#2204).
+// kept 6 of its 8 bits in dbns<12,5>). quire += x and -= x take it (#2204).
+// One operand needs 3^MAX_B within 2^1023 and inside the quire, not the product bound 3^(2 MAX_B)
+// that quire_mul needs: dbns<16,6> fell back to normalize(), and 64896 of its 65534 encodings
+// were added wrong (#2260).
+template<unsigned nbits, unsigned fbbits>
+constexpr unsigned dbns_operand_fbits() {
+	constexpr unsigned sbbits = nbits - fbbits - 1u;
+	constexpr double maxB = static_cast<double>((1ull << sbbits) - 1ull);
+	constexpr unsigned bits = static_cast<unsigned>(maxB * 1.5849625007211562) + 1u;
+	return bits < 2u ? 1u : bits - 1u;   // fraction bits: all but the leading one
+}
+
 template<unsigned nbits, unsigned fbbits, typename bt, auto... xtra>
-	requires (fbbits <= 11u && static_cast<unsigned>(2.0 * static_cast<double>((1ull << (nbits - fbbits - 1u)) - 1ull) * 1.585) <= 1023u)
+	requires (fbbits <= 11u && nbits - fbbits - 1u <= 10u
+		&& static_cast<unsigned>(static_cast<double>((1ull << (nbits - fbbits - 1u)) - 1ull) * 1.585) <= 1023u
+		&& (1u << fbbits) - 1u <= quire_traits<dbns<nbits, fbbits, bt, xtra...>>::radix_point
+		&& dbns_operand_fbits<nbits, fbbits>() + 1u < quire_traits<dbns<nbits, fbbits, bt, xtra...>>::upper_range)
 auto quire_exact_operand(const dbns<nbits, fbbits, bt, xtra...>& x) {
-	using Dbns = dbns<nbits, fbbits, bt, xtra...>;
-	Dbns one;
-	one.clear();   // exponents (0, 0): 1
-	return quire_mul(x, one);
+	blocktriple<dbns_operand_fbits<nbits, fbbits>(), BlockTripleOperator::REP, bt> v;
+	if (x.isnan()) { v.setnan(); return v; }
+	if (x.iszero()) { v.setzero(); return v; }
+	dbns_exact_value(v, x.sign(), static_cast<uint64_t>(x.extractExponent(0)), static_cast<uint64_t>(x.extractExponent(1)));
+	return v;
 }
 
 }} // namespace sw::universal

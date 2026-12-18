@@ -57,6 +57,30 @@ namespace sw { namespace universal {
 			nrOfFailedTests += check(r.precision == "FP16" && r.meets_accuracy && r.meets_energy_budget, "1e-3 -> FP16, got " + r.precision, reportTestCases);
 		}
 		{
+			// the accuracy is met by the candidate's epsilon, not by its total bits: FP16 (16 bits
+			// for 1e-4's 14) met 1e-4 with an epsilon of 9.8e-4 (#2260)
+			auto r = opt.recommend(1e-4, 1.0, { {"FP16", 16}, {"FP32", 32} });
+			nrOfFailedTests += check(r.precision == "FP32" && r.meets_accuracy, "1e-4 -> FP32, got " + r.precision, reportTestCases);
+			auto p = opt.recommend(1e-3, 10.0, { {"posit<8,0>", 8}, {"posit<16,1>", 16} });
+			nrOfFailedTests += check(p.precision == "posit<16,1>" && p.meets_accuracy, "1e-3 -> posit<16,1> (eps 2^-12), got " + p.precision, reportTestCases);
+			auto b = opt.recommend(1e-2, 10.0, { {"BF16", 16} });
+			nrOfFailedTests += check(b.meets_accuracy, "BF16 (eps 2^-7) meets 1e-2", reportTestCases);
+			auto b3 = opt.recommend(1e-3, 10.0, { {"BF16", 16} });
+			nrOfFailedTests += check(!b3.meets_accuracy, "BF16 (eps 2^-7) does not meet 1e-3", reportTestCases);
+			nrOfFailedTests += check(PGOOptimizer::candidate_epsilon("cfloat<16,5>", 16) == std::ldexp(1.0, -10)
+				&& PGOOptimizer::candidate_epsilon("posit<32,2>", 32) == std::ldexp(1.0, -27)
+				&& PGOOptimizer::candidate_epsilon("FP64", 64) == std::ldexp(1.0, -52), "candidate epsilons", reportTestCases);
+			// names that contain FLOAT take their own epsilon, not binary32's (CodeRabbit on #2260)
+			nrOfFailedTests += check(PGOOptimizer::candidate_epsilon("bfloat16", 16) == std::ldexp(1.0, -7)
+				&& PGOOptimizer::candidate_epsilon("float16", 16) == std::ldexp(1.0, -10)
+				&& PGOOptimizer::candidate_epsilon("float64", 64) == std::ldexp(1.0, -52)
+				&& PGOOptimizer::candidate_epsilon("float8_e5m2", 8) == std::ldexp(1.0, -2)
+				&& PGOOptimizer::candidate_epsilon("float8_e4m3", 8) == std::ldexp(1.0, -3)
+				&& PGOOptimizer::candidate_epsilon("float", 32) == std::ldexp(1.0, -23)
+				&& PGOOptimizer::candidate_epsilon("TF32", 19) == std::ldexp(1.0, -10), "candidate epsilons of FLOAT names", reportTestCases);
+			nrOfFailedTests += check(!opt.recommend(1e-4, 10.0, {{"bfloat16", 16}}).meets_accuracy, "bfloat16 misses 1e-4", reportTestCases);
+		}
+		{
 			auto r = opt.recommend(1e-3, 1.0, {});
 			nrOfFailedTests += check(!r.meets_accuracy && !r.meets_energy_budget && r.bit_width == 0, "no candidates -> nothing met", reportTestCases);
 		}
@@ -177,6 +201,41 @@ namespace sw { namespace universal {
 				// dd sums to 0 exactly; double gets -1 and float -2^25
 				if (pt.precision_name == "FP64" || pt.precision_name == "FP32") {
 					nrOfFailedTests += check(!pt.meets_accuracy && std::isinf(pt.relative_error), pt.precision_name + "'s nonzero sum against a zero reference fails, error " + std::to_string(pt.relative_error), reportTestCases);
+				}
+			}
+		}
+		{
+			// a NaN result is wrong, not exact: x^5 / x^5 in FP16 is inf / inf, whose NaN error was
+			// folded with std::max and dropped, so FP16 met any accuracy (#2260)
+			Autotuner nan;
+			nan.enableTiming(false);
+			nan.setAccuracyRequirement(1e-2);
+			auto x5 = [](auto x) { auto p = x * x * x * x * x; return p / p; };
+			auto u = nan.tuneUnaryFunction("x^5/x^5", x5, { 1000.0, 2000.0 });
+			for (const auto& pt : u.all_points) {
+				if (pt.precision_name == "FP16") {
+					nrOfFailedTests += check(!pt.meets_accuracy && std::isinf(pt.relative_error), "FP16 x^5/x^5 at 1000 is NaN: error inf, got " + std::to_string(pt.relative_error), reportTestCases);
+				}
+				if (pt.precision_name == "FP64") {
+					nrOfFailedTests += check(pt.meets_accuracy, "FP64 x^5/x^5 at 1000 is 1", reportTestCases);
+				}
+			}
+			std::vector<std::pair<double, double>> pairs{ { 1e5, 1e5 } };
+			auto bin = nan.tuneBinaryFunction("ab/ab", [](auto a, auto b) { auto p = a * b; return p / p; }, pairs);
+			for (const auto& pt : bin.all_points) {
+				if (pt.precision_name == "FP16") {
+					nrOfFailedTests += check(!pt.meets_accuracy && std::isinf(pt.relative_error), "FP16 ab/ab at 1e5 is NaN: error inf", reportTestCases);
+				}
+			}
+			std::vector<std::vector<double>> vecs{ { 1e5, 1e5 } };
+			auto red = nan.tuneReduction("x/x", [](const auto& v) {
+				using T = typename std::decay_t<decltype(v)>::value_type;
+				T p = v[0] * v[1];
+				return p / p;
+			}, vecs);
+			for (const auto& pt : red.all_points) {
+				if (pt.precision_name == "FP16") {
+					nrOfFailedTests += check(!pt.meets_accuracy && std::isinf(pt.relative_error), "FP16 reduction to NaN: error inf", reportTestCases);
 				}
 			}
 		}

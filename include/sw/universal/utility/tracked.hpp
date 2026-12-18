@@ -129,13 +129,23 @@ public:
 	/// A zero value with an uncertain encoding has an infinite relative error, as for
 	/// TrackedBounded and TrackedLNS (#1546); it returned 0, so valid_bits claimed full
 	/// precision (#2203)
+	/// The encoding decides, not the double images of the bounds: an uncertain value spans
+	/// (value, next(value)), one ulp, so its relative error is 1 / N, with value = N ulp and N the
+	/// significand read as an integer. areal<64,12>'s uncertain zero spans (0, minpos) with minpos
+	/// below double's range (#2203), and (1/3) 2^-1060 had both bounds round to the same double,
+	/// so error() was 0 and valid_bits claimed full precision (#2260).
 	double relative_error() const noexcept {
-		const double v = std::abs(double(value_));
-		const double e = error();
-		// the encoding decides, not the double image of the error: areal<64,12>'s uncertain zero
-		// spans (0, minpos) with minpos below double's range, so error() is 0 there too
-		if (v == 0.0) return is_exact() ? 0.0 : std::numeric_limits<double>::infinity();
-		return e / v;
+		if (is_exact()) return 0.0;
+		if (value_.isnan()) return std::numeric_limits<double>::quiet_NaN();
+		if (value_.iszero() || value_.isinf()) return std::numeric_limits<double>::infinity();
+		ArealType next_val = value_;
+		++next_val;
+		if (next_val.isinf()) return std::numeric_limits<double>::infinity();   // (maxpos, inf)
+		constexpr unsigned fb = ArealType::fbits;
+		double N = 0.0;
+		for (unsigned k = fb; k >= 1u; --k) N = N * 2.0 + (value_.test(k) ? 1.0 : 0.0);   // fraction bits 1..fbits
+		if (value_.scale() >= ArealType::MIN_EXP_NORMAL) N += std::ldexp(1.0, static_cast<int>(fb));   // the hidden bit
+		return 1.0 / N;
 	}
 
 	double valid_bits() const noexcept {

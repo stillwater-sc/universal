@@ -123,6 +123,44 @@ int VerifyFma(bool reportTestCases, int nrOfRandoms, std::uint64_t seed, int max
 	return nrOfFailedTestCases;
 }
 
+// past 26 significand bits, where FmaReference's double product is no longer exact: an IEEE
+// double layout, cfloat<64,11> with subnormals, against std::fma, which is correctly rounded
+// (#2260; the fused rounding of wide significands had no test, 0 failures by hand). Random
+// doubles of moderate scale, half of them cancelling the product against c, then random
+// encodings over the whole range, which reach subnormal, overflowing and tie results.
+template<typename Cfloat>
+int VerifyFmaAgainstNative(bool reportTestCases, int nrOfRandoms, std::uint64_t seed) {
+	using namespace sw::universal;
+	static_assert(Cfloat::nbits == 64 && Cfloat::es == 11 && Cfloat::hasSubnormals && !Cfloat::hasMaxExpValues, "an IEEE double layout");
+	std::mt19937_64 rng(seed);
+	std::uniform_real_distribution<double> significand(-2.0, 2.0);
+	std::uniform_int_distribution<int> scale(-60, 60);
+	int nrOfFailedTestCases = 0;
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		double x, y, z;
+		if (i % 3 == 2) {
+			// raw encodings: every exponent, subnormals included
+			x = sw::universal::BitCast<double>(rng()); y = sw::universal::BitCast<double>(rng()); z = sw::universal::BitCast<double>(rng());
+			if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+		}
+		else {
+			x = std::ldexp(significand(rng), scale(rng));
+			y = std::ldexp(significand(rng), scale(rng));
+			z = (i & 1) ? -(x * y) * (1.0 + std::ldexp(significand(rng), -40))   // cancels to a few bits
+			            : std::ldexp(significand(rng), 2 * scale(rng));
+		}
+		const double ref = std::fma(x, y, z);
+		if (std::isnan(ref)) continue;
+		const Cfloat result = fma(Cfloat(x), Cfloat(y), Cfloat(z));
+		const double r = double(result);
+		if (!(r == ref || (std::isinf(r) && std::isinf(ref) && (r > 0) == (ref > 0))) || std::signbit(r) != std::signbit(ref)) {
+			++nrOfFailedTestCases;
+			if (reportTestCases && nrOfFailedTestCases < 10) std::cout << "FAIL: fma(" << x << ", " << y << ", " << z << ") = " << r << " reference " << ref << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
+}
+
 // zeros, cancellation and the infinities, as IEEE-754 fma
 template<typename Cfloat>
 int VerifyFmaSpecialCases(bool reportTestCases) {
@@ -227,6 +265,12 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C12_4 >(reportTestCases, 10000, 5,  0, true),  type_tag(C12_4()), "fma full range");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C16_5 >(reportTestCases, 10000, 6,  0, true),  type_tag(C16_5()), "fma full range");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma< C32_8 >(reportTestCases, 10000, 7,  0, true),  type_tag(C32_8()), "fma full range");
+	// a MinGW CRT fma is correctly rounded only where the toolchain enables fma (tracked_bounded.hpp's fma_is_trusted)
+#if !defined(__MINGW32__) || defined(__FMA__)
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaAgainstNative< cfloat<64, 11, uint8_t,  true, false, false> >(reportTestCases, 30000, 9),  "cfloat<64,11,uint8_t>",  "fma against std::fma");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaAgainstNative< cfloat<64, 11, uint32_t, true, false, false> >(reportTestCases, 30000, 10), "cfloat<64,11,uint32_t>", "fma against std::fma");
+	nrOfFailedTestCases += ReportTestResult(VerifyFmaAgainstNative< cfloat<64, 11, uint64_t, true, false, false> >(reportTestCases, 30000, 11), "cfloat<64,11,uint64_t>", "fma against std::fma");
+#endif
 #endif
 
 #if REGRESSION_LEVEL_2

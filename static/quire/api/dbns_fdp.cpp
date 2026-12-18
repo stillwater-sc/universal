@@ -451,6 +451,57 @@ int TestExactOperand() {
 	return fails;
 }
 
+// quire += x is exact for layouts whose product bound 3^(2 MAX_B) passes 2^1023 but whose operand
+// 3^MAX_B does not: dbns<16,6> (MAX_B = 511) fell back to normalize(), and q += 243 held 242 (#2260).
+// Every encoding: below 3^34 the value is exact in double; above, 3 x, added three times, must equal
+// the encoding with b + 1, which a significand truncated to fbbits + 1 bits does not.
+int TestExactOperandWideB() {
+	using namespace sw::universal;
+	int fails = 0;
+	using Scalar = dbns<16, 6, uint16_t>;
+	constexpr unsigned maxA = (1u << 6) - 1u, maxB = (1u << 9) - 1u;
+	for (int s = 0; s < 2; ++s) {
+		for (unsigned b = 0; b <= maxB; ++b) {
+			for (unsigned a = 0; a <= maxA; ++a) {
+				Scalar x;
+				x.clear();
+				x.setexponent(0, a);
+				x.setexponent(1, b);
+				x.setsign(s == 1);
+				if (x.isnan() || x.iszero()) continue;
+				quire<Scalar> q;
+				q += x;
+				if (b <= 33u) {
+					const double want = (s ? -1.0 : 1.0) * std::ldexp(std::pow(3.0, static_cast<double>(b)), -static_cast<int>(a));
+					if (q.convert_to<double>() != want) {
+						if (++fails < 5) std::cerr << "FAIL: quire<dbns<16,6>> += " << (s ? "-" : "") << "3^" << b << " 2^-" << a << " holds " << q.convert_to<double>() << ", expected " << want << '\n';
+					}
+				}
+				if (b < maxB) {
+					q += x;
+					q += x;
+					Scalar y(x);
+					y.setexponent(1, b + 1u);
+					q -= y;
+					if (!q.iszero()) {
+						if (++fails < 5) std::cerr << "FAIL: quire<dbns<16,6>>: 3 * 3^" << b << " 2^-" << a << " != 3^" << (b + 1) << " 2^-" << a << '\n';
+					}
+				}
+			}
+		}
+	}
+	// the sweep's repro: dbns<16,6>(243), (729), (2187) are exact encodings
+	for (double v : { 243.0, 729.0, 2187.0 }) {
+		quire<Scalar> q;
+		q += Scalar(v);
+		if (q.convert_to<double>() != v) {
+			++fails;
+			std::cerr << "FAIL: quire<dbns<16,6>> += " << v << " holds " << q.convert_to<double>() << '\n';
+		}
+	}
+	return fails;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -463,6 +514,7 @@ try {
 
 	nrOfFailedTestCases += ReportTestResult(TestQuireMul(), "dbns quire_mul", "unrounded product");
 	nrOfFailedTestCases += ReportTestResult(TestExactOperand(), "dbns quire", "exact operand");
+	nrOfFailedTestCases += ReportTestResult(TestExactOperandWideB(), "dbns quire", "exact operand, dbns<16,6>");
 	nrOfFailedTestCases += ReportTestResult(TestBasicFdp(), "dbns fdp", "basic dot product");
 	nrOfFailedTestCases += ReportTestResult(TestFdp1024(), "dbns fdp", "1024-element vectors");
 	nrOfFailedTestCases += ReportTestResult(TestLimbBoundary(), "dbns quire", "limb-boundary carry/borrow");

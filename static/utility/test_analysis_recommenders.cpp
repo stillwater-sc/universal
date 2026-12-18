@@ -16,6 +16,7 @@
 #include <universal/utility/range_analyzer.hpp>
 #include <universal/utility/type_advisor.hpp>
 #include <universal/utility/precision_config_generator.hpp>
+#include <universal/utility/pareto_explorer.hpp>
 #include <universal/utility/scale_tracker.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -92,35 +93,101 @@ namespace sw { namespace universal {
 		return nrOfFailedTests;
 	}
 
-	// TypeAdvisor's table agrees with numeric_limits (it was typed in by hand, and five entries
-	// were wrong)
-	template<typename T>
-	int VerifyAdvisorRow(const TypeAdvisor& advisor, const std::string& name, bool reportTestCases) {
-		for (const auto& t : advisor.knownTypes()) {
-			if (t.name != name) continue;
-			using L = std::numeric_limits<T>;
-			int nrOfFailedTests = 0;
-			nrOfFailedTests += check(t.max_value == double(L::max()), name + " max " + std::to_string(t.max_value), reportTestCases);
-			nrOfFailedTests += check(t.min_positive == double(L::min()), name + " min " + std::to_string(t.min_positive), reportTestCases);
-			nrOfFailedTests += check(t.epsilon == double(L::epsilon()), name + " epsilon " + std::to_string(t.epsilon), reportTestCases);
-			return nrOfFailedTests;
-		}
-		return check(false, name + " is not in the advisor's table", reportTestCases);
-	}
+	// TypeAdvisor's table holds the types' ranges and precision (it was typed in by hand, and five
+	// entries were wrong, #2203). The table is built from numeric_limits since then, so the expected
+	// values here are independent constants, not numeric_limits again (#2260).
+	// tol: the relative tolerance; lns<16,8>'s epsilon() is (1 + ulp) - 1 rounded to an lns value,
+	// within one step 2^(1/256) of 2^(1/256) - 1
+	struct AdvisorRow { const char* name; double max, min, eps, sub, tol; };
 
 	int VerifyTypeAdvisorTable(bool reportTestCases) {
 		TypeAdvisor advisor;
 		int nrOfFailedTests = 0;
-		nrOfFailedTests += VerifyAdvisorRow<posit<8, 0>>(advisor, "posit<8,0>", reportTestCases);
-		nrOfFailedTests += VerifyAdvisorRow<posit<32, 2>>(advisor, "posit<32,2>", reportTestCases);
-		nrOfFailedTests += VerifyAdvisorRow<posit<64, 3>>(advisor, "posit<64,3>", reportTestCases);
-		nrOfFailedTests += VerifyAdvisorRow<lns<16, 8>>(advisor, "lns<16,8>", reportTestCases);
-		nrOfFailedTests += VerifyAdvisorRow<cfloat<16, 5, std::uint16_t, true, false, false>>(advisor, "half (cfloat<16,5>)", reportTestCases);
-		nrOfFailedTests += VerifyAdvisorRow<double>(advisor, "double (cfloat<64,11>)", reportTestCases);
+		const double lnsStep = 1.0 / 256.0;   // lns<16,8>: 8 fraction bits of the exponent
+		const AdvisorRow rows[] = {
+			{ "half (cfloat<16,5>)",     65504.0,                   0x1p-14,   0x1p-10, 0x1p-24, 1e-14 },
+			{ "bfloat16 (cfloat<16,8>)", 0x1.fep+127,               0x1p-126,  0x1p-7,  0x1p-133, 1e-14 },
+			{ "float (cfloat<32,8>)",    0x1.fffffep+127,           0x1p-126,  0x1p-23, 0x1p-149, 1e-14 },
+			{ "double (cfloat<64,11>)",  0x1.fffffffffffffp+1023,   0x1p-1022, 0x1p-52, 0x1p-1074, 1e-14 },
+			{ "posit<8,0>",              0x1p+6,                    0x1p-6,    0x1p-5,  0x1p-6, 1e-14 },
+			{ "posit<16,1>",             0x1p+28,                   0x1p-28,   0x1p-12, 0x1p-28, 1e-14 },
+			{ "posit<32,2>",             0x1p+120,                  0x1p-120,  0x1p-27, 0x1p-120, 1e-14 },
+			{ "posit<64,3>",             0x1p+496,                  0x1p-496,  0x1p-58, 0x1p-496, 1e-14 },
+			{ "fixpnt<16,8>",            128.0 - 0x1p-8,            0x1p-8,    0x1p-8,  0x1p-8, 1e-14 },
+			{ "lns<16,8>",               std::exp2(64.0 - lnsStep), std::exp2(-64.0 + lnsStep), std::exp2(lnsStep) - 1.0, std::exp2(-64.0 + lnsStep), std::exp2(lnsStep) - 1.0 },
+		};
+		auto close = [](double a, double b, double tol) { return std::abs(a - b) <= std::abs(b) * tol; };
+		for (const auto& row : rows) {
+			bool found = false;
+			for (const auto& t : advisor.knownTypes()) {
+				if (t.name != row.name) continue;
+				found = true;
+				const std::string n = row.name;
+				nrOfFailedTests += check(close(t.max_value, row.max, row.tol), n + " max " + std::to_string(t.max_value), reportTestCases);
+				nrOfFailedTests += check(close(t.min_positive, row.min, row.tol), n + " min", reportTestCases);
+				nrOfFailedTests += check(close(t.epsilon, row.eps, row.tol), n + " epsilon " + std::to_string(t.epsilon), reportTestCases);
+				nrOfFailedTests += check(close(t.min_subnormal, row.sub, row.tol), n + " smallest subnormal", reportTestCases);
+			}
+			nrOfFailedTests += check(found, std::string(row.name) + " is in the advisor's table", reportTestCases);
+		}
 		// a range past double's is clamped to double's, never inf or 0
 		for (const auto& t : advisor.knownTypes()) {
 			nrOfFailedTests += check(std::isfinite(t.max_value) && t.min_positive > 0.0, t.name + " range is not finite", reportTestCases);
 		}
+		return nrOfFailedTests;
+	}
+
+	// TypeAdvisor's range check: the largest magnitude of negative data, and data below a type's
+	// denorm_min (#2260). {-1e10, -1} has maxValue() -1, so half, posit<8,0> and fixpnt<16,8> met
+	// its range; 1e-50 passed for any type with subnormals.
+	int VerifyTypeAdvisorRange(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		TypeAdvisor advisor;
+		auto meets = [&](const range_analyzer<double>& ra, const std::string& name) {
+			for (const auto& rec : advisor.recommend(ra)) if (rec.type.name == name) return rec.meets_range;
+			return false;
+		};
+		{
+			range_analyzer<double> ra;
+			ra.observe(-1e10); ra.observe(-1.0);
+			for (const char* n : { "half (cfloat<16,5>)", "posit<8,0>", "fixpnt<16,8>", "posit<16,1>" }) {
+				nrOfFailedTests += check(!meets(ra, n), std::string(n) + " does not cover {-1e10, -1}", reportTestCases);
+			}
+			nrOfFailedTests += check(meets(ra, "float (cfloat<32,8>)"), "float covers {-1e10, -1}", reportTestCases);
+		}
+		{
+			range_analyzer<double> ra;
+			ra.observe(1e-50); ra.observe(1.0);
+			for (const char* n : { "half (cfloat<16,5>)", "bfloat16 (cfloat<16,8>)", "float (cfloat<32,8>)" }) {
+				nrOfFailedTests += check(!meets(ra, n), std::string(n) + " does not cover 1e-50", reportTestCases);
+			}
+			nrOfFailedTests += check(meets(ra, "double (cfloat<64,11>)"), "double covers 1e-50", reportTestCases);
+		}
+		{
+			// a subnormal of float itself is covered by float's subnormals
+			range_analyzer<double> ra;
+			ra.observe(1e-40); ra.observe(1.0);
+			nrOfFailedTests += check(meets(ra, "float (cfloat<32,8>)"), "float covers 1e-40 with its subnormals", reportTestCases);
+			nrOfFailedTests += check(!meets(ra, "posit<32,2>"), "posit<32,2> (minpos 2^-120) does not cover 1e-40", reportTestCases);
+		}
+		return nrOfFailedTests;
+	}
+
+	// recommendMixedPrecision under a tight energy budget: the compute type was the budget's
+	// choice, posit<8,0> at 0.031, and the input guard copied it into the inputs (#2260)
+	int VerifyMixedPrecisionBudget(bool reportTestCases) {
+		int nrOfFailedTests = 0;
+		for (double budget : { 0.05, 0.2, 0.45 }) {
+			auto r = recommendMixedPrecision("gemm", 1e-7, budget);
+			nrOfFailedTests += check(r.compute_precision.relative_accuracy <= 1e-5,
+				"budget " + std::to_string(budget) + ": compute " + r.compute_precision.name + " meets 100x the accuracy", reportTestCases);
+			nrOfFailedTests += check(r.input_precision.relative_accuracy <= 1e-5,
+				"budget " + std::to_string(budget) + ": input " + r.input_precision.name + " meets 100x the accuracy", reportTestCases);
+		}
+		// a loose accuracy keeps the budget's cheap compute type
+		auto loose = recommendMixedPrecision("gemm", 1e-1, 0.05);
+		nrOfFailedTests += check(loose.compute_precision.relative_accuracy > 1e-3,
+			"a loose accuracy keeps a cheap compute type, got " + loose.compute_precision.name, reportTestCases);
 		return nrOfFailedTests;
 	}
 
@@ -233,6 +300,8 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyRangeAnalyzerRecommendation(reportTestCases), test_tag, "range_analyzer recommendation");
 	nrOfFailedTestCases += ReportTestResult(VerifyTypeAdvisorTable(reportTestCases), test_tag, "TypeAdvisor table");
+	nrOfFailedTestCases += ReportTestResult(VerifyTypeAdvisorRange(reportTestCases), test_tag, "TypeAdvisor range of negative and tiny data");
+	nrOfFailedTestCases += ReportTestResult(VerifyMixedPrecisionBudget(reportTestCases), test_tag, "recommendMixedPrecision under a budget");
 	nrOfFailedTestCases += ReportTestResult(VerifyConfigGeneratorFallbacks(reportTestCases), test_tag, "config generator fallbacks");
 	nrOfFailedTestCases += ReportTestResult(VerifyScaleTrackerClear(reportTestCases), test_tag, "scaleTracker clear");
 #endif

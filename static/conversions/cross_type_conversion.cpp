@@ -1241,6 +1241,41 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		if (!z0.iszero() || z0.sign()) fail("cfloat<16,12>(0) * cfloat<60,11>(2^1000) is not +0");
 		if (!z1.iszero() || z1.sign()) fail("cfloat<16,12>(0) / cfloat<60,11>(2^1000) is not +0");
 	}
+	{
+		// a compound into a cfloat with one fraction bit, which the intermediate does not round into:
+		// the right operand was rounded into the left type first (#2260, found by the oracle below)
+		using C1 = cfloat<8, 6, uint8_t, true, false, false>;   // values 1.0 and 1.5 times 2^e
+		using C2 = cfloat<9, 6, uint8_t, true, false, false>;
+		C1 a(-24.0); a -= C2(56.0);       // -80 is the tie between -64 (even) and -96; 56 rounded to 64 gave -88 -> -96
+		if (!(a == C1(-64.0))) fail("cfloat<8,6>(-24) -= cfloat<9,6>(56) is not -64");
+		C1 m(-100663296.0); m *= C2(std::ldexp(-1.25, -18));   // 480 is nearer 512 than 384
+		if (!(m == C1(512.0))) fail("cfloat<8,6>(-1.5 2^26) *= cfloat<9,6>(-1.25 2^-18) is not 512");
+		if (!(C1(-24.0) - C2(56.0) == C2(-80.0))) fail("cfloat<8,6>(-24) - cfloat<9,6>(56) is not -80");
+	}
+	{
+		// a modular fixpnt keeps no odd bit: the product wraps past the range, and the bits below the
+		// double's last place round in the fixpnt (CodeRabbit on #2263). Exact: 2^51 + 6291456 + 1/256
+		using F32 = fixpnt<32, 4, Modulo, uint32_t>;
+		using F31 = fixpnt<31, 4, Modulo, uint32_t>;
+		const F32 a(67108864.0625);
+		const F31 b(33554432.0625);
+		F32 c = a; c *= b;
+		if (!(c == F32(6291456.0))) fail("fixpnt<32,4,Modulo> *= fixpnt<31,4,Modulo> past the range is not 6291456");
+		if (!(F32(a * b) == F32(6291456.0))) fail("fixpnt<32,4,Modulo> * fixpnt<31,4,Modulo> past the range is not 6291456");
+	}
+	{
+		// an infinite operand keeps the left type's own compound operator, as before #2260: a saturating
+		// fixpnt converts inf to maxpos first (CodeRabbit on #2263)
+		using F = fixpnt<8, 4, Saturate, uint8_t>;
+		using H = cfloat<16, 5, uint16_t, true, false, false>;
+		H inf; inf.setinf(false);
+		F c(-1.0); c += inf;
+		if (!(c == F(6.9375))) fail("fixpnt<8,4,Saturate>(-1) += binary16(inf) is not -1 + maxpos");
+		F d(-1.0); d -= -inf;   // -inf converts to maxneg = -8
+		if (!(d == F(7.0))) fail("fixpnt<8,4,Saturate>(-1) -= binary16(-inf) is not -1 - maxneg");
+		F m(-1.0); m -= inf;
+		if (!(m == F(-8.0))) fail("fixpnt<8,4,Saturate>(-1) -= binary16(inf) is not maxneg");
+	}
 	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
 	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
 
@@ -1273,6 +1308,174 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		const bool above2 = ((p - 2.0) + std::fma(d, d, -p)) > 0.0;
 		if (!(r2 < img) == above2 || (r2 > img) == above2) fail("lns<16,4>(sqrt 2) against its rounded double image is misordered");
 	}
+	return fails;
+}
+
+// A seeded random oracle for the mixed-type operators (#2260): #2224 cited 200,000 pairs checked by
+// hand, and the tree held only the hand-picked cases above. The reference is the exact result rounded
+// to odd in a double -- TwoSum, or the fma residual for * and / -- which a result type of at most 51
+// significand bits then rounds once, exactly as from the exact value: round-to-odd keeps the sticky
+// bit two places below the result's last digit. Every operand is exact in a double and every
+// result type lies inside double's range; past double's range the operands are scaled by exact
+// powers of two (VerifyMixedOraclePastDouble).
+namespace mixed_oracle {
+	inline bool odd(double v) { return (sw::universal::BitCast<std::uint64_t>(v) & 1ull) != 0; }
+	// the exact value s + e (|e| below half an ulp of s) rounded to odd
+	inline double to_odd(double s, double e) {
+		if (e == 0.0 || !std::isfinite(s) || odd(s)) return s;
+		return std::nextafter(s, (e > 0.0) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity());
+	}
+	inline double odd_add(double x, double y) {
+		const double s = x + y, bp = s - x;
+		return to_odd(s, (x - (s - bp)) + (y - bp));
+	}
+	inline double odd_mul(double x, double y) {
+		const double p = x * y;
+		return to_odd(p, std::fma(x, y, -p));
+	}
+	inline double odd_div(double x, double y) {
+		const double q = x / y;
+		const double r = std::fma(-q, y, x);   // exact: x - q y, with no underflow for these operands
+		// the exact quotient is q + r / y: above q when r and y have the same sign
+		return to_odd(q, (r == 0.0) ? 0.0 : (((r > 0.0) == (y > 0.0)) ? 1.0 : -1.0));
+	}
+	template<typename T>
+	T draw(std::mt19937_64& rng, bool shortPattern) {
+		T v;
+		// a short pattern clears the low half of the encoding: few significant bits, so results land
+		// on exact ties as well as between them
+		const std::uint64_t bits = shortPattern ? (rng() & ~((1ull << (T::nbits / 2)) - 1ull)) : rng();
+		v.setbits(bits);
+		return v;
+	}
+	template<typename T>
+	bool usable(const T& v) {
+		if constexpr (requires { v.isnan(); }) { if (v.isnan()) return false; }
+		if constexpr (requires { v.isinf(); }) { if (v.isinf()) return false; }
+		if constexpr (requires { v.isnar(); }) { if (v.isnar()) return false; }   // posit NaR
+		return true;
+	}
+	template<typename R>
+	bool same(const R& got, const R& want) {
+		if (!(got == want)) return false;
+		if constexpr (requires { want.iszero(); want.sign(); }) {
+			if (want.iszero() && got.sign() != want.sign()) return false;
+		}
+		return true;
+	}
+}
+
+// a op b in promote_t<A, B>, and the compound a op= b in A when A is a cfloat or posit
+template<typename A, typename B, bool compound>
+int VerifyMixedOracle(const std::string& tag, std::uint64_t seed, int nrOfRandoms, bool reportTestCases) {
+	using namespace mixed_oracle;
+	using R = promote_t<A, B>;
+	static_assert(std::numeric_limits<R>::digits <= 51 && std::numeric_limits<A>::digits <= 51, "round-to-odd needs two bits below the result");
+	std::mt19937_64 rng(seed);
+	int fails = 0;
+	auto report = [&](const char* op, const A& a, const B& b, double got, double want) {
+		if (++fails <= 10 && reportTestCases) {
+			std::cerr << "FAIL: " << tag << ' ' << std::setprecision(17) << double(a) << ' ' << op << ' ' << double(b)
+			          << " = " << got << ", expected " << want << '\n';
+		}
+	};
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		const A a = draw<A>(rng, (i & 1) != 0);
+		const B b = draw<B>(rng, (i & 2) != 0);
+		if (!usable(a) || !usable(b)) continue;
+		const double x = double(a), y = double(b);
+		const double refs[4] = { odd_add(x, y), odd_add(x, -y), odd_mul(x, y), (y != 0.0) ? odd_div(x, y) : 0.0 };
+		const char* ops[4] = { "+", "-", "*", "/" };
+		for (int op = 0; op < 4; ++op) {
+			if (op == 3 && y == 0.0) continue;
+			R got;
+			switch (op) {
+			case 0: got = a + b; break;
+			case 1: got = a - b; break;
+			case 2: got = a * b; break;
+			default: got = a / b; break;
+			}
+			const R want(refs[op]);
+			if (!same(got, want)) report(ops[op], a, b, double(got), double(want));
+			if constexpr (compound) {
+				A c = a;
+				switch (op) {
+				case 0: c += b; break;
+				case 1: c -= b; break;
+				case 2: c *= b; break;
+				default: c /= b; break;
+				}
+				const A cwant(refs[op]);
+				if (!same(c, cwant)) report((std::string(ops[op]) + "=").c_str(), a, b, double(c), double(cwant));
+			}
+		}
+	}
+	return fails;
+}
+
+// past double's range: cfloat<32,12> operands scaled by 2^1200, exactly. A product or quotient with
+// an in-range operand is the oracle's result scaled back; a sum with a binary16 lies within half an
+// ulp of the large operand (ulp >= 2^1181), so rounds back to it, the sticky bit deciding nothing.
+int VerifyMixedOraclePastDouble(std::uint64_t seed, int nrOfRandoms, bool reportTestCases) {
+	using namespace mixed_oracle;
+	using C = cfloat<32, 12, uint32_t, true, false, false>;
+	using H = cfloat<16, 5, uint16_t, true, false, false>;
+	static_assert(std::is_same_v<promote_t<C, H>, C>, "cfloat<32,12> holds binary16's range");
+	const C scale = C(std::ldexp(1.0, 600)) * C(std::ldexp(1.0, 600));   // 2^1200
+	std::mt19937_64 rng(seed);
+	int fails = 0;
+	auto fail = [&](const std::string& what) { if (++fails <= 10 && reportTestCases) std::cerr << "FAIL: " << what << '\n'; };
+	for (int i = 0; i < nrOfRandoms; ++i) {
+		// a cfloat<32,12> in [2^-40, 2^40), then 2^1200 times it
+		C m;
+		m.setbits((rng() & 0x7FFFFull) | ((static_cast<std::uint64_t>(2047 - 40 + (rng() % 80))) << 19) | ((rng() & 1ull) << 31));
+		const C big = m * scale;   // exact: a power of two
+		const H h = draw<H>(rng, (i & 1) != 0);
+		if (!usable(h)) continue;
+		const double x = double(m), y = double(h);
+		if (y != 0.0) {
+			const C want = C(odd_mul(x, y)) * scale;
+			if (!same(C(big * h), want)) fail("cfloat<32,12>(" + std::to_string(x) + " 2^1200) * " + std::to_string(y));
+			C c = big; c *= h;
+			if (!same(c, want)) fail("cfloat<32,12>(" + std::to_string(x) + " 2^1200) *= " + std::to_string(y));
+			const C wq = C(odd_div(x, y)) * scale;
+			if (!same(C(big / h), wq)) fail("cfloat<32,12>(" + std::to_string(x) + " 2^1200) / " + std::to_string(y));
+		}
+		if (!same(C(big + h), big) || !same(C(big - h), big) || !same(C(h - big), C(-big))) fail("cfloat<32,12>(" + std::to_string(x) + " 2^1200) +- " + std::to_string(y));
+		C s = big; s += h;
+		if (!same(s, big)) fail("cfloat<32,12>(" + std::to_string(x) + " 2^1200) += " + std::to_string(y));
+	}
+	return fails;
+}
+
+int VerifyMixedOracles(bool reportTestCases) {
+	int fails = 0;
+	// a MinGW CRT fma is correctly rounded only where the toolchain enables fma (as the cfloat fma test)
+#if !defined(__MINGW32__) || defined(__FMA__)
+	using Half    = cfloat<16, 5, uint16_t, true, false, false>;
+	using Half8   = cfloat<16, 5, uint8_t, true, false, false>;    // uint8 limbs
+	using Quarter = cfloat<8, 2, uint8_t, true, false, false>;
+	using HalfSat = cfloat<16, 5, uint16_t, true, true, true>;     // maxexp values, saturating
+	using C8_4    = cfloat<8, 4, uint8_t, true, false, false>;
+	using C9_6    = cfloat<9, 6, uint8_t, true, false, false>;     // 2 fraction bits
+	using C8_6    = cfloat<8, 6, uint8_t, true, false, false>;     // 1 fraction bit
+	constexpr int N = 20000;
+	fails += VerifyMixedOracle<posit<16, 1>, fixpnt<16, 8>, true>("posit<16,1> op fixpnt<16,8>", 1, N, reportTestCases);
+	fails += VerifyMixedOracle<posit<32, 2>, cfloat<12, 4, uint8_t, true, false, false>, true>("posit<32,2> op cfloat<12,4>", 2, N, reportTestCases);
+	fails += VerifyMixedOracle<cfloat<12, 4, uint8_t, true, false, false>, posit<32, 2>, true>("cfloat<12,4> op posit<32,2>", 3, N, reportTestCases);
+	fails += VerifyMixedOracle<Half, posit<8, 0>, true>("binary16 op posit<8,0>", 4, N, reportTestCases);
+	fails += VerifyMixedOracle<posit<8, 0>, Half, true>("posit<8,0> op binary16", 5, N, reportTestCases);
+	fails += VerifyMixedOracle<Half8, Quarter, true>("binary16 (uint8) op cfloat<8,2>", 6, N, reportTestCases);
+	fails += VerifyMixedOracle<Quarter, Half8, true>("cfloat<8,2> op binary16 (uint8)", 7, N, reportTestCases);
+	fails += VerifyMixedOracle<HalfSat, C8_4, true>("saturating cfloat<16,5> op cfloat<8,4>", 8, N, reportTestCases);
+	fails += VerifyMixedOracle<C8_4, HalfSat, true>("cfloat<8,4> op saturating cfloat<16,5>", 9, N, reportTestCases);
+	fails += VerifyMixedOracle<C9_6, C8_6, true>("cfloat<9,6> op cfloat<8,6>", 10, N, reportTestCases);
+	fails += VerifyMixedOracle<C8_6, C9_6, true>("cfloat<8,6> op cfloat<9,6>", 11, N, reportTestCases);
+	fails += VerifyMixedOracle<C9_6, fixpnt<8, 4>, true>("cfloat<9,6> op fixpnt<8,4>", 12, N, reportTestCases);
+	fails += VerifyMixedOraclePastDouble(13, N, reportTestCases);
+#else
+	(void)reportTestCases;
+#endif
 	return fails;
 }
 
@@ -1689,6 +1892,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyMixedExactness(reportTestCases), "dd/cfloat/integer", "mixed operators in the promoted type");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerRealComparison(reportTestCases), "integer", "compared with floating-point values");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediate(reportTestCases), "integer/fixpnt/cfloat/lns", "blocktriple intermediate, exact compares");
+	nrOfFailedTestCases += ReportTestResult(VerifyMixedOracles(reportTestCases), "cfloat/posit/fixpnt", "mixed operators against a round-to-odd oracle");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactIntermediateLns(reportTestCases), "lns/cfloat", "lns exponent domain, compound fallback");
 
 	////////////////////////////////////////////////////////////////////

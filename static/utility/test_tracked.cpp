@@ -242,6 +242,32 @@ namespace {
 			fails += expect_true(std::isinf(z.relative_error()), "its relative error is infinite though error() underflows", reportTestCases);
 		}
 
+		// a nonzero uncertain value whose bounds round to the same double: the encoding decides,
+		// and its relative error is one ulp over the value, 2^-51 .. 2^-50 for areal<64,12>'s 50
+		// fraction bits. It reported error 0 and full precision (#2260).
+		{
+			using Areal64w = areal<64, 12>;
+			const Areal64w x = Areal64w(1.0 / 3.0) * Areal64w(std::ldexp(1.0, -1060));
+			Tracked<Areal64w, ErrorStrategy::Inherent> t(x);
+			const double r = t.relative_error();
+			fails += expect_true(!t.is_exact(), "(1/3) 2^-1060 is uncertain in areal<64,12>", reportTestCases);
+			fails += expect_true(r >= std::ldexp(1.0, -51) && r <= std::ldexp(1.0, -50),
+				("(1/3) 2^-1060 has a relative error of one ulp, got " + std::to_string(r)).c_str(), reportTestCases);
+			fails += expect_true(t.valid_bits() < double(std::numeric_limits<Areal64w>::digits),
+				"and fewer valid bits than its digits", reportTestCases);
+			// in double's range the encoding's 1 / N agrees with the width to the next encoding
+			const Areal64w y = Areal64w(1.0 / 3.0);
+			Areal64w ny = y; ++ny;
+			const double viaDouble = (double(ny) - double(y)) / double(y);
+			Tracked<Areal64w, ErrorStrategy::Inherent> ty(y);
+			fails += expect_true(std::abs(ty.relative_error() - viaDouble) <= viaDouble * 1e-12,
+				"1/3 in areal<64,12>: 1 / N matches (next - value) / value", reportTestCases);
+			// the scale binade and the ulp of an areal subnormal: (0, 2 ulp) has N = 1
+			Areal64w s; s.setbits(0x3ull);   // the smallest subnormal, ubit set
+			Tracked<Areal64w, ErrorStrategy::Inherent> ts(s);
+			fails += expect_exact(ts.relative_error(), 1.0, "the smallest uncertain subnormal has relative error 1", reportTestCases);
+		}
+
 		// a value between two encodings sets the ubit, and the reported error is the
 		// width to the next encoding
 		{

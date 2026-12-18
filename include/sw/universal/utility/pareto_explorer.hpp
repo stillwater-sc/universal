@@ -809,9 +809,15 @@ inline MixedPrecisionRecommendation recommendMixedPrecision(
         rec.accumulator_precision = rec.output_precision;
     }
 
-    // Compute precision: same as output or lower if energy-constrained
+    // Compute precision: same as output or lower if energy-constrained. The budget's choice is
+    // held to the input's guard (100x the accuracy), as PrecisionConfigGenerator does (#2217): at a
+    // 0.05 budget it was posit<8,0>, whose 0.031 error is useless against 1e-7, and the input
+    // guard below copied it into the inputs (#2260).
     if (energy_budget < 0.5) {
         rec.compute_precision = byEnergy(energy_budget);
+        if (rec.compute_precision.relative_accuracy > required_output_accuracy * 100) {
+            rec.compute_precision = byAccuracy(required_output_accuracy * 100);
+        }
     } else {
         rec.compute_precision = rec.output_precision;
     }

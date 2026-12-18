@@ -892,6 +892,11 @@ public:
 	}
 
 	constexpr areal& operator+=(const areal& rhs) {
+#if AREAL_THROW_ARITHMETIC_EXCEPTION
+		// as cfloat does: a signalling NaN operand is an invalid operation and throws; a quiet NaN
+		// gives NaN. Only division threw, so snan + 1 was a quiet NaN (#2260)
+		if (isnan(NAN_TYPE_SIGNALLING) || rhs.isnan(NAN_TYPE_SIGNALLING)) throw areal_operand_is_nan();
+#endif
 		// special case handling of NaN: an arithmetic result is the quiet NaN, as cfloat and
 		// IEEE-754 6.2 have it; a signalling result would throw at the next division (#2234)
 		if (isnan() || rhs.isnan()) {
@@ -956,6 +961,10 @@ public:
 		return *this -= areal(rhs);  // injected class name preserves bt
 	}
 	constexpr areal& operator*=(const areal& rhs) {
+#if AREAL_THROW_ARITHMETIC_EXCEPTION
+		// a signalling NaN operand throws, as in += and /= (#2260)
+		if (isnan(NAN_TYPE_SIGNALLING) || rhs.isnan(NAN_TYPE_SIGNALLING)) throw areal_operand_is_nan();
+#endif
 		// special case handling of NaN
 		if (isnan() || rhs.isnan()) {
 			setnan(NAN_TYPE_QUIET);
