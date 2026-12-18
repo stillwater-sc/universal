@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Behaviour changes
+
+- **dd, qd, dd_cascade, td_cascade, qd_cascade**: `__int128` operands compute exactly (`dd(1) + 2^100` was 1); `std::internal` pads after a showpos `+`; conversion to float rounds once (`float(1 + 2^-24 + 2^-80)` was 1); `max_digits10` is 34 (dd, dd_cascade), 51 (td_cascade) and 67 (qd, qd_cascade), the round-trip bound, was 33/49/65 ([#2261](https://github.com/stillwater-sc/universal/pull/2261))
+- **fixpnt**: comparisons with float, double and long double are exact (`fixpnt<8,4>(1) == 1.03125` is false, NaN is unordered); `-maxneg` of a Modulo fixpnt is maxneg; `isnormal(0)` is false; exp and exp2 underflow to 0; `numeric_limits::min_exponent` is `1 - rbits` ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
+- **dfixpnt**: integer casts follow the #2104 rule (`int(dfixpnt<12,0>(5000000000))` is INT_MAX, was 705032704; a negative value to unsigned is 0); ++/-- without integer digits step the value; `numeric_limits` radix is 10, `min_exponent` is `1 - rdx` and `max_exponent` is idigits ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
+- **quire**: `accumulator_value` into a Modulo fixpnt saturates instead of wrapping, rounded once from the accumulator ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
+- **utility**: `TrackedExact<T>::error()` returns `std::common_type_t<T, double>`, and a product or square whose residual underflows, or that carries an error below the range, is not exact; TrackedAreal and TrackedShadow measure their error from the encoding below the normal range; TypeAdvisor, `recommendMixedPrecision`, the Autotuner and `PGOOptimizer::recommend` no longer accept types that miss the range or accuracy (`TypeCharacteristics` gains `min_subnormal`) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+- **areal**: `+`, `-` and `*` with a signalling NaN operand throw `areal_operand_is_nan` under `AREAL_THROW_ARITHMETIC_EXCEPTION` ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+- **internal**: mixed-type operators computed in double, and compound operators into a cfloat with one fraction bit, round once (`cfloat<8,6>(-24) -= cfloat<9,6>(56)` was -96, is -64) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+
+### Fixed
+
+- **dd**: `__int128` operands, internal fill after `+`, float rounded once, max_digits10 34/51/67 ([#2261](https://github.com/stillwater-sc/universal/pull/2261))
+- **fixpnt**: Exact float compares and remainders, -maxneg wraps, dfixpnt casts, BID multiply and long double ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
+- **utility**: Error trackers at underflow, analysis recommenders, dbns quire operands, areal throws, mixed compounds ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+
+### Documentation
+
+- Record the QA sweep #2257 fixes: multi-doubles (#2259), fixed-point (#2258) and follow-ups (#2260)
+
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 
 **QA sweeps of the logarithmic types and of area 14, native math libraries for dfloat and hfloat, and correctly rounded decimal output for the multi-doubles, posit, cfloat and `value<>`.** 88 commits since v5.18.0, with 63 behaviour changes:
