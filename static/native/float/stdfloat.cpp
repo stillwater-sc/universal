@@ -30,6 +30,7 @@
 #include <random>
 #include <string>
 #include <type_traits>
+#include <vector>
 #if (__cplusplus > 202002L) && defined(__has_include)
 #if __has_include(<stdfloat>)
 #include <stdfloat>
@@ -210,6 +211,32 @@ namespace sw { namespace universal {
 		return static_cast<StdReal>(s);
 	}
 
+	// nextafter by value, without std::nextafter: GCC 13.3 with Ubuntu 24.04's glibc cannot link
+	// libstdc++'s 16-bit overloads at -O0 (nextafterf16 and __builtin_nextafterf16b are undefined
+	// references; at -O2 GCC expands them inline). The reference is the sorted line of every
+	// 16-bit value: the next value toward t is the neighbour on that line, and the step onto zero
+	// keeps x's sign, as IEEE-754 nextUp/nextDown do. It shares no code with an encoding-level
+	// implementation.
+	template<typename StdReal>
+	StdReal nextafter_by_value(StdReal x, StdReal t) {
+		static const std::vector<float> line = [] {
+			std::vector<float> v;
+			for (unsigned u = 0; u < 0x10000u; ++u) {
+				float f = static_cast<float>(std::bit_cast<StdReal>(static_cast<std::uint16_t>(u)));
+				if (!std::isnan(f) && !(f == 0.0f && std::signbit(f))) v.push_back(f);   // one zero, both infinities
+			}
+			std::sort(v.begin(), v.end());
+			return v;
+		}();
+		float fx = static_cast<float>(x), ft = static_cast<float>(t);
+		if (std::isnan(fx) || std::isnan(ft)) return std::numeric_limits<StdReal>::quiet_NaN();
+		if (fx == ft) return t;
+		float r = (ft > fx) ? *std::upper_bound(line.begin(), line.end(), fx)
+		                    : *(std::lower_bound(line.begin(), line.end(), fx) - 1);
+		if (r == 0.0f) r = std::copysign(0.0f, fx);
+		return static_cast<StdReal>(r);
+	}
+
 	// + - * / fma on random encodings, and sqrt and nextafter on every encoding, agree bit for bit
 	template<typename StdReal, typename UniversalReal>
 	int VerifyArithmetic(bool reportTestCases, const std::string& name, unsigned nrOfRandoms) {
@@ -251,10 +278,10 @@ namespace sw { namespace universal {
 			StdReal a = std::bit_cast<StdReal>(e);
 			UniversalReal ua(static_cast<float>(a));
 			compare(std::sqrt(a), sqrt(ua), "sqrt", e, e);
-			compare(std::nextafter(a, inf), nextafter(ua, UniversalReal(static_cast<float>(inf))), "nextafter +inf", e, e);
-			compare(std::nextafter(a, -inf), nextafter(ua, UniversalReal(static_cast<float>(-inf))), "nextafter -inf", e, e);
-			compare(std::nextafter(a, StdReal(0)), nextafter(ua, UniversalReal(0.0f)), "nextafter 0", e, e);
-			compare(std::nextafter(a, limits::quiet_NaN()), nextafter(ua, UniversalReal(std::numeric_limits<float>::quiet_NaN())), "nextafter NaN", e, e);
+			compare(nextafter_by_value(a, inf), nextafter(ua, UniversalReal(static_cast<float>(inf))), "nextafter +inf", e, e);
+			compare(nextafter_by_value(a, -inf), nextafter(ua, UniversalReal(static_cast<float>(-inf))), "nextafter -inf", e, e);
+			compare(nextafter_by_value(a, StdReal(0)), nextafter(ua, UniversalReal(0.0f)), "nextafter 0", e, e);
+			compare(nextafter_by_value(a, limits::quiet_NaN()), nextafter(ua, UniversalReal(std::numeric_limits<float>::quiet_NaN())), "nextafter NaN", e, e);
 		}
 		return nrOfFailedTestCases;
 	}
