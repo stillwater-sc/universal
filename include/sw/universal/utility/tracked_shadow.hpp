@@ -318,20 +318,43 @@ public:
 		return shadow_ == detail::to_shadow<ShadowType>(value_);
 	}
 
-	/// Error in ULPs of the target type at the value's magnitude (|value| * epsilon of T; it
-	/// used double's epsilon whatever T was)
+	/// Error in ULPs of the target type at the value's magnitude. A native float measures the gap
+	/// above |value| (nextafter), with denorm_min at zero: |value| * epsilon was 2^-23 of a
+	/// subnormal, so 1.5 denorm_min rounded to 2 denorm_min was 2.1e6 ulps, not 0.5, and a zero
+	/// value returned 0 whatever its error, so 1e-30f * 1e-30f was exact (#2260). Other types keep
+	/// |value| * epsilon (it used double's epsilon whatever T was), floored at denorm_min.
 	double ulps_error() const noexcept {
-		const ShadowType v = detail::shadow_abs(detail::to_shadow<ShadowType>(value_));
-		if (v == ShadowType(0)) return 0.0;
+		const ShadowType err = error_in_shadow();
 		// an integer's ulp is 1 (its epsilon() is 0, which made an exact value 0/0)
 		if constexpr (std::numeric_limits<T>::is_specialized && std::numeric_limits<T>::is_integer) {
-			return static_cast<double>(error_in_shadow());
+			return static_cast<double>(err);
 		}
-		// epsilon in the shadow type: through double, a cfloat epsilon below 2^-1074 became 0
-		ShadowType eps;
-		if constexpr (std::numeric_limits<T>::is_specialized) eps = detail::to_shadow<ShadowType>(std::numeric_limits<T>::epsilon());
-		else eps = ShadowType(std::numeric_limits<double>::epsilon());
-		return static_cast<double>(ShadowType(error_in_shadow() / (v * eps)));
+		if (err == ShadowType(0)) return 0.0;
+		ShadowType ulp;
+		if constexpr (std::is_floating_point_v<T>) {
+			const T mag = std::abs(value_);
+			if (!std::isfinite(mag)) return std::numeric_limits<double>::infinity();
+			T gap = (mag == T(0)) ? std::numeric_limits<T>::denorm_min()
+			                      : std::nextafter(mag, std::numeric_limits<T>::infinity()) - mag;
+			if (!std::isfinite(gap)) gap = mag - std::nextafter(mag, T(0));   // max(): the gap below
+			ulp = detail::to_shadow<ShadowType>(gap);
+		}
+		else {
+			const ShadowType v = detail::shadow_abs(detail::to_shadow<ShadowType>(value_));
+			// epsilon in the shadow type: through double, a cfloat epsilon below 2^-1074 became 0
+			ShadowType eps;
+			if constexpr (std::numeric_limits<T>::is_specialized) eps = detail::to_shadow<ShadowType>(std::numeric_limits<T>::epsilon());
+			else eps = ShadowType(std::numeric_limits<double>::epsilon());
+			ulp = ShadowType(v * eps);
+			ShadowType floor = ShadowType(0);
+			if constexpr (std::numeric_limits<T>::is_specialized) {
+				floor = detail::to_shadow<ShadowType>(std::numeric_limits<T>::denorm_min());
+				if (!(floor > ShadowType(0))) floor = detail::to_shadow<ShadowType>(std::numeric_limits<T>::min());
+			}
+			if (!(floor > ShadowType(0))) floor = ShadowType(std::numeric_limits<double>::denorm_min());
+			if (ulp < floor) ulp = floor;
+		}
+		return static_cast<double>(ShadowType(err / ulp));
 	}
 
 	// ========================================================================

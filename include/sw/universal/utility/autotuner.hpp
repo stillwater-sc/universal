@@ -55,6 +55,14 @@ namespace detail {
     /// the ulp error divided by epsilon alone, so it scaled with |ref|.
     template<typename Real, typename RefType>
     void measure_error(double computed, const RefType& ref, double& rel_err, bool& has_rel, double& ulp_err) {
+        // a NaN result is as wrong as a result can be: its NaN error was folded with std::max,
+        // which drops a NaN, so x^5 / x^5 in FP16 (inf / inf) measured 0 and met any accuracy (#2260)
+        if (std::isnan(computed)) {
+            has_rel = true;
+            rel_err = std::numeric_limits<double>::infinity();
+            ulp_err = std::numeric_limits<double>::infinity();
+            return;
+        }
         RefType diff = RefType(computed) - ref;
         if (diff < RefType(0)) diff = -diff;
         if (ref == RefType(0)) {

@@ -200,10 +200,13 @@ class TrackedExact {
 
 public:
 	using value_type = T;
+	/// the error is held in at least double, and in T when T is wider: a long double error of
+	/// 2^2000 / 3 narrowed to inf in double, and one of 2^-2000 / 3 to denorm_min (#2260)
+	using error_type = std::common_type_t<T, double>;
 
 private:
-	T value_;                 ///< The computed value
-	double cumulative_error_; ///< Running sum of absolute errors
+	T value_;                     ///< The computed value
+	error_type cumulative_error_; ///< Running sum of absolute errors
 	uint64_t op_count_;       ///< Number of operations performed
 	uint64_t absorptions_;    ///< Count of absorption events (smaller operand lost)
 
@@ -233,6 +236,29 @@ private:
 		return 0.0;  // Not significant absorption
 	}
 
+	/// The rounding error of a product a * b whose exact residual may underflow: below
+	/// min() * 2^digits the fma (or Dekker) residual a * b - p is rounded, and 2^-600 * 2^-500
+	/// was reported exact with p = 0 (#2260). The operands are scaled, exactly, into [1, 2), where
+	/// the scaled product ps + rs is exact; p * 2^-(ea+eb) is exact and within a factor 2 of ps, or
+	/// 0, so their difference is exact too (as division does, #2219). A nonzero error below
+	/// error_type's range is stored as its denorm_min.
+	static error_type product_error(T a, T b, T p, T residual) {
+		if (!std::isfinite(a) || !std::isfinite(b) || a == T(0) || b == T(0)) return std::abs(static_cast<error_type>(residual));
+		const int ea = std::ilogb(a);
+		const int eb = std::ilogb(b);
+		if (ea + eb >= std::numeric_limits<T>::min_exponent + std::numeric_limits<T>::digits) {
+			return std::abs(static_cast<error_type>(residual));   // every bit of a * b at or above denorm_min
+		}
+		const T as = std::scalbn(a, -ea);
+		const T bs = std::scalbn(b, -eb);
+		T rs;
+		const T ps = detail::tracked_two_prod(as, bs, rs);
+		const T err_s = (ps - std::scalbn(p, -(ea + eb))) + rs;
+		if (err_s == T(0)) return error_type(0);
+		const error_type e = std::abs(std::ldexp(static_cast<error_type>(err_s), ea + eb));
+		return (e == error_type(0)) ? std::numeric_limits<error_type>::denorm_min() : e;
+	}
+
 public:
 	// ========================================================================
 	// Constructors
@@ -240,14 +266,14 @@ public:
 
 	/// Default constructor: zero value with no error
 	constexpr TrackedExact() noexcept
-		: value_(T(0)), cumulative_error_(0.0), op_count_(0), absorptions_(0) {}
+		: value_(T(0)), cumulative_error_(error_type(0)), op_count_(0), absorptions_(0) {}
 
 	/// Construct from a value (no error initially)
 	constexpr TrackedExact(T v) noexcept
-		: value_(v), cumulative_error_(0.0), op_count_(0), absorptions_(0) {}
+		: value_(v), cumulative_error_(error_type(0)), op_count_(0), absorptions_(0) {}
 
 	/// Construct with explicit error, op count, and absorptions (internal use)
-	constexpr TrackedExact(T v, double err, uint64_t ops, uint64_t absorb = 0) noexcept
+	constexpr TrackedExact(T v, error_type err, uint64_t ops, uint64_t absorb = 0) noexcept
 		: value_(v), cumulative_error_(err), op_count_(ops), absorptions_(absorb) {}
 
 	// Copy and move
@@ -259,7 +285,7 @@ public:
 	/// Assign from raw value (resets error and absorptions)
 	constexpr TrackedExact& operator=(T v) noexcept {
 		value_ = v;
-		cumulative_error_ = 0.0;
+		cumulative_error_ = error_type(0);
 		op_count_ = 0;
 		absorptions_ = 0;
 		return *this;
@@ -273,7 +299,7 @@ public:
 	constexpr T value() const noexcept { return value_; }
 
 	/// Get cumulative absolute error
-	constexpr double error() const noexcept { return cumulative_error_; }
+	constexpr error_type error() const noexcept { return cumulative_error_; }
 
 	/// Get operation count
 	constexpr uint64_t operations() const noexcept { return op_count_; }
@@ -338,7 +364,7 @@ public:
 	TrackedExact operator+(const TrackedExact& rhs) const {
 		T err;
 		T sum = detail::tracked_two_sum(value_, rhs.value_, err);
-		double total_error = cumulative_error_ + rhs.cumulative_error_ + std::abs(static_cast<double>(err));
+		error_type total_error = cumulative_error_ + rhs.cumulative_error_ + std::abs(static_cast<error_type>(err));
 
 		// Detect absorption: when a small operand is swallowed by a large one
 		uint64_t total_absorptions = absorptions_ + rhs.absorptions_;
@@ -359,7 +385,7 @@ public:
 	TrackedExact operator-(const TrackedExact& rhs) const {
 		T err;
 		T diff = detail::tracked_two_diff(value_, rhs.value_, err);
-		double total_error = cumulative_error_ + rhs.cumulative_error_ + std::abs(static_cast<double>(err));
+		error_type total_error = cumulative_error_ + rhs.cumulative_error_ + std::abs(static_cast<error_type>(err));
 
 		// Detect absorption: when a small operand is swallowed by a large one
 		// For subtraction a - b, absorption happens when |b| << |a| and result ~= a
@@ -397,7 +423,7 @@ public:
 		P prop = P(0);
 		if (rhs.cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(value_)) * static_cast<P>(rhs.cumulative_error_);
 		if (cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(rhs.value_)) * static_cast<P>(cumulative_error_);
-		double total_error = static_cast<double>(prop) + std::abs(static_cast<double>(err));
+		error_type total_error = prop + product_error(value_, rhs.value_, prod, err);
 
 		return TrackedExact(prod, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);
@@ -415,7 +441,7 @@ public:
 		if (rhs.value_ == T(0)) {
 			// Division by zero - return infinity with max error
 			return TrackedExact(value_ / rhs.value_,
-			                    std::numeric_limits<double>::infinity(),
+			                    std::numeric_limits<error_type>::infinity(),
 			                    op_count_ + rhs.op_count_ + 1,
 			                    absorptions_ + rhs.absorptions_);
 		}
@@ -426,7 +452,7 @@ public:
 		// two_prod: Dekker's split of a huge b (DBL_MAX) overflowed and gave a NaN error.
 		const T quot = value_ / rhs.value_;
 		const bool finiteOperands = std::isfinite(value_) && std::isfinite(rhs.value_);
-		double round_error = 0.0;
+		error_type round_error = error_type(0);
 		if (finiteOperands && value_ != T(0)) {   // 0 / b is exact
 			if (std::isfinite(quot)) {
 				// the residual is exact only if nothing underflows: 3*min / 5*min has a residual of
@@ -446,13 +472,13 @@ public:
 				const T phi = detail::tracked_two_prod(qs, bs, plo);
 				const T rs = (as - phi) - plo;
 				const T err_s = (qs - std::scalbn(quot, -d)) + rs / bs;   // quot's error * 2^-d
-				round_error = std::abs(std::ldexp(static_cast<double>(err_s), d));
+				round_error = std::abs(std::ldexp(static_cast<error_type>(err_s), d));
 				// a nonzero error below double's range is stored as denorm_min, not 0: denorm_min/2
 				// rounds to 0 with an error of 2^-1075, and the quotient claimed to be exact
-				if (err_s != T(0) && round_error == 0.0) round_error = std::numeric_limits<double>::denorm_min();
+				if (err_s != T(0) && round_error == error_type(0)) round_error = std::numeric_limits<error_type>::denorm_min();
 			}
 			else {
-				round_error = std::numeric_limits<double>::infinity();   // overflow
+				round_error = std::numeric_limits<error_type>::infinity();   // overflow
 			}
 		}
 		// an infinite operand: 1/inf = 0 and inf/2 = inf are exact; only propagation remains
@@ -474,13 +500,13 @@ public:
 		P prop = P(0);
 		if (cumulative_error_ != 0.0) prop += scaled(static_cast<P>(cumulative_error_), P(1), ab);
 		if (rhs.cumulative_error_ != 0.0) prop += scaled(std::abs(static_cast<P>(quot)), static_cast<P>(rhs.cumulative_error_), ab);
-		double total_error = static_cast<double>(prop) + round_error;
+		error_type total_error = prop + round_error;
 		// a nonzero propagated error below double's range is stored as denorm_min, not 0, as the
 		// rounding error is: an inexact operand never makes an exact quotient
 		// (x +/- e) / inf is exactly 0: only a finite divisor leaves a propagated error to keep
 		const bool propagates = std::isfinite(rhs.value_)
 		    && (cumulative_error_ != 0.0 || (rhs.cumulative_error_ != 0.0 && quot != T(0)));
-		if (propagates && total_error == 0.0) total_error = std::numeric_limits<double>::denorm_min();
+		if (propagates && total_error == error_type(0)) total_error = std::numeric_limits<error_type>::denorm_min();
 
 		return TrackedExact(quot, total_error, op_count_ + rhs.op_count_ + 1,
 		                    absorptions_ + rhs.absorptions_);
@@ -574,9 +600,9 @@ public:
 
 		// Error propagation: (a + ea)^2 = a^2 + 2*a*ea + ea^2; only with an error to propagate:
 		// 2 * |DBL_MAX| * 0 is inf * 0 = NaN, which hid sqr(DBL_MAX)'s infinite error
-		double prop_error = 0.0;
-		if (cumulative_error_ != 0.0) prop_error = 2.0 * std::abs(static_cast<double>(value_)) * cumulative_error_;
-		double total_error = prop_error + std::abs(static_cast<double>(err));
+		error_type prop_error = error_type(0);
+		if (cumulative_error_ != 0.0) prop_error = error_type(2) * std::abs(static_cast<error_type>(value_)) * cumulative_error_;
+		error_type total_error = prop_error + product_error(value_, value_, sq, err);
 
 		return TrackedExact(sq, total_error, op_count_ + 1, absorptions_);
 	}
@@ -629,11 +655,12 @@ TrackedExact<T> sqrt(const TrackedExact<T>& v) {
 		return TrackedExact<T>(result, std::sqrt(v.error()), v.operations() + 1, v.absorptions());
 	}
 	// Error propagation: d/da sqrt(a) = 1/(2*sqrt(a))
-	double derivative = 0.5 / static_cast<double>(result);
-	double prop_error = std::abs(derivative) * v.error();
+	using E = typename TrackedExact<T>::error_type;
+	E derivative = E(0.5) / static_cast<E>(result);
+	E prop_error = std::abs(derivative) * v.error();
 	// Add rounding error estimate (0.5 ULP for sqrt)
 	T ulp = std::abs(std::nextafter(result, std::numeric_limits<T>::infinity()) - result);
-	double rounding_error = 0.5 * static_cast<double>(ulp);
+	E rounding_error = E(0.5) * static_cast<E>(ulp);
 	return TrackedExact<T>(result, prop_error + rounding_error, v.operations() + 1, v.absorptions());
 }
 

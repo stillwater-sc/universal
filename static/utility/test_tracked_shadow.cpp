@@ -470,6 +470,38 @@ namespace {
 	}
 #endif  // MANUAL_TESTING
 
+	// ---- ulps of a native float at zero and in the subnormals (#2260) ----
+	// |value| * epsilon is 2^-23 of a subnormal, so 1.5 denorm_min, which rounds to 2 denorm_min,
+	// was 2.1e6 ulps; and a zero value returned 0 whatever its error.
+	int VerifyUlpsBelowNormal(bool reportTestCases) {
+		int fails = 0;
+		const float dmin = std::numeric_limits<float>::denorm_min();
+		{
+			TrackedShadow<float> a(3.0f * dmin);
+			auto h = a * TrackedShadow<float>(0.5f);   // 1.5 denorm_min: rounds to 2 denorm_min
+			fails += expect_exact(h.value(), 2.0f * dmin, "3 denorm_min * 0.5 rounds to 2 denorm_min", reportTestCases);
+			fails += expect_exact(h.ulps_error(), 0.5, "half an ulp of error", reportTestCases);
+		}
+		{
+			auto p = TrackedShadow<float>(1e-30f) * TrackedShadow<float>(1e-30f);
+			fails += expect_exact(p.value(), 0.0f, "1e-30f * 1e-30f underflows to 0", reportTestCases);
+			fails += expect_true(p.ulps_error() > 0.0, "and is not exact in ulps", reportTestCases);
+			fails += expect_exact(p.ulps_error(), p.error() / static_cast<double>(dmin), "its ulps are counted in denorm_min", reportTestCases);
+		}
+		{
+			// an exact value has no error, at zero too
+			auto z = TrackedShadow<float>(0.0f) * TrackedShadow<float>(3.0f);
+			fails += expect_exact(z.ulps_error(), 0.0, "0 * 3 is exact", reportTestCases);
+			// a normal value keeps the gap above it: 1 + 2^-24 is a tie, rounded to 1, half of the
+			// gap 2^-23 above 1; 1 + 1.5 2^-24 rounds up to 1 + 2^-23, a quarter of the gap above that
+			auto n = TrackedShadow<float>(1.0f) + TrackedShadow<float>(std::ldexp(1.0f, -24));
+			fails += expect_exact(n.ulps_error(), 0.5, "1 + 2^-24 rounds by half an ulp", reportTestCases);
+			auto m = TrackedShadow<float>(1.0f) + TrackedShadow<float>(std::ldexp(1.0f, -24) * 1.5f);
+			fails += expect_exact(m.ulps_error(), 0.25, "1 + 1.5 2^-24 rounds by a quarter of an ulp", reportTestCases);
+		}
+		return fails;
+	}
+
 }  // anonymous namespace
 
 #ifndef REGRESSION_LEVEL_OVERRIDE
@@ -516,6 +548,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAbsorptionThreshold(reportTestCases), test_tag, "absorption threshold");
 	nrOfFailedTestCases += ReportTestResult(VerifyResetOnAssignment(reportTestCases), test_tag, "reset on assignment");
 	nrOfFailedTestCases += ReportTestResult(VerifyTrackedPositAlias(reportTestCases), test_tag, "TrackedPosit alias");
+	nrOfFailedTestCases += ReportTestResult(VerifyUlpsBelowNormal(reportTestCases), test_tag, "ulps at zero and subnormal floats");
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -25,6 +25,8 @@
 #include <numeric>
 #include <functional>
 #include <chrono>
+#include <cctype>
+#include <cstdio>
 
 // Energy models and RAPL
 #include <universal/energy/energy.hpp>
@@ -325,8 +327,41 @@ public:
         double calibrated_energy_factor;  // Energy factor with calibration
         double raw_energy_factor;         // Energy factor without calibration
         bool meets_energy_budget;
-        bool meets_accuracy;              // the candidate has the bits the accuracy needs
+        bool meets_accuracy;              // the candidate's epsilon is within the accuracy
     };
+
+    /// The epsilon of a candidate, from its name where it names a format, else from an IEEE-like
+    /// significand for its width. The accuracy is met when epsilon <= the requirement. Total bits
+    /// were compared with significand bits: FP16 (16 >= 14 bits for 1e-4) met 1e-4 with an
+    /// epsilon of 9.8e-4 (#2260).
+    static double candidate_epsilon(const std::string& name, unsigned bits) {
+        std::string n;
+        for (char c : name) n += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        auto has = [&](const char* s) { return n.find(s) != std::string::npos; };
+        auto eps = [](int fraction_bits) { return std::ldexp(1.0, -fraction_bits); };
+        // a parameterized type: posit<nbits,es> has nbits - 3 - es fraction bits at 1, and
+        // cfloat<nbits,es> nbits - 1 - es
+        auto params = [&](const char* prefix, int& a, int& b) {
+            const auto at = n.find(prefix);
+            if (at == std::string::npos) return false;
+            return std::sscanf(n.c_str() + at + std::string(prefix).size(), "%d,%d", &a, &b) == 2;
+        };
+        int pn = 0, pe = 0;
+        if (params("POSIT<", pn, pe) && pn > pe + 3) return eps(pn - 3 - pe);
+        if (params("CFLOAT<", pn, pe) && pn > pe + 1) return eps(pn - 1 - pe);
+        if (has("FP64") || has("DOUBLE")) return eps(52);
+        if (has("TF32")) return eps(10);
+        if (has("FP32") || has("FLOAT") || has("SINGLE")) return eps(23);
+        if (has("BF16") || has("BFLOAT")) return eps(7);
+        if (has("FP16") || has("HALF")) return eps(10);
+        if (has("E5M2")) return eps(2);
+        if (has("FP8") || has("E4M3")) return eps(3);
+        if (bits >= 64) return eps(52);
+        if (bits >= 32) return eps(23);
+        if (bits >= 16) return eps(10);
+        if (bits >= 8) return eps(3);
+        return eps(static_cast<int>(bits / 2u));
+    }
 
     /// The cheapest candidate that meets both the accuracy and the budget. When none does, the
     /// cheapest candidate that meets the accuracy, over budget; when none meets the accuracy, the
@@ -338,9 +373,6 @@ public:
                               double energy_budget_factor,
                               const std::vector<std::pair<std::string, unsigned>>& candidates) {
 
-        // Simple heuristic based on accuracy requirement
-        double required_bits = std::ceil(-std::log10(accuracy_requirement) * 3.32);  // log2(10)
-
         auto rate = [&](const std::string& name, unsigned bits) {
             Recommendation r;
             r.precision = name;
@@ -350,7 +382,7 @@ public:
             if (calibrated_ && coefficients_.bitwidth_scales.count(bits) && coefficients_.compute_scale > 0.0) {
                 r.calibrated_energy_factor = r.raw_energy_factor * coefficients_.bitwidth_scales.at(bits) / coefficients_.compute_scale;
             }
-            r.meets_accuracy = static_cast<double>(bits) >= required_bits;
+            r.meets_accuracy = candidate_epsilon(name, bits) <= accuracy_requirement;
             r.meets_energy_budget = r.calibrated_energy_factor <= energy_budget_factor;
             return r;
         };

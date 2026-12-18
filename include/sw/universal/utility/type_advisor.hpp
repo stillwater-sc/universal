@@ -62,6 +62,7 @@ struct TypeCharacteristics {
     bool has_subnormals;        // Supports gradual underflow
     bool has_inf;               // Has infinity representation
     bool has_nan;               // Has NaN representation
+    double min_subnormal;       // Smallest positive value, denorm_min when the type has subnormals, else min_positive
 };
 
 /// A single type recommendation with rationale
@@ -109,7 +110,9 @@ public:
         const auto& stats = analyzer.statistics();
 
         // Extract requirements from analyzer
-        double required_max = std::abs(static_cast<double>(analyzer.maxValue()));
+        // the largest magnitude, not |maxValue()|: data in {-1e10, -1} has maxValue() -1, and half
+        // met its range (#2260)
+        double required_max = std::abs(static_cast<double>(analyzer.maxAbsValue()));
         double required_min_abs = static_cast<double>(analyzer.minAbsValue());
         int scale_span = analyzer.scaleRange();
         bool needs_subnormals = (stats.denormals > 0);
@@ -286,8 +289,10 @@ private:
         double minv = static_cast<double>(L::min());
         if (!(maxv <= std::numeric_limits<double>::max())) maxv = std::numeric_limits<double>::max();
         if (!(minv > 0.0)) minv = std::numeric_limits<double>::min();
+        double subv = has_subnormals ? static_cast<double>(L::denorm_min()) : minv;
+        if (!(subv > 0.0) || subv > minv) subv = minv;
         return { name, family, total_bits, exponent_bits, fraction_bits, maxv, minv, static_cast<double>(L::epsilon()),
-                 energy_per_fma, has_subnormals, has_inf, has_nan };
+                 energy_per_fma, has_subnormals, has_inf, has_nan, subv };
     }
 
     void initializeTypeDatabase() {
@@ -317,8 +322,10 @@ private:
                        int scale_span) const {
         if (required_max > type.max_value) return false;
         if (required_min_abs > 0 && required_min_abs < type.min_positive) {
-            // Need subnormals or the value will underflow
+            // Need subnormals or the value will underflow, and subnormals reach only denorm_min:
+            // 1e-50 passed for half and bfloat16 because they have subnormals (#2260)
             if (!type.has_subnormals) return false;
+            if (required_min_abs < type.min_subnormal) return false;
         }
         return true;
     }
@@ -338,7 +345,7 @@ private:
         double score = 50.0;  // Base score
 
         // Range coverage (0-25 points)
-        double max_val = std::abs(static_cast<double>(analyzer.maxValue()));
+        double max_val = std::abs(static_cast<double>(analyzer.maxAbsValue()));
         double min_abs = static_cast<double>(analyzer.minAbsValue());
         if (max_val <= type.max_value && min_abs >= type.min_positive) {
             score += 25.0;

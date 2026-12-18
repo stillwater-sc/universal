@@ -661,6 +661,24 @@ namespace {
 	// proof of exactness although the roundoff itself had underflowed; and pow(x, INT_MIN)
 	// recursed until the stack overflowed.
 
+	// ---- pow at INT_MIN (#2203, tested since #2260) ----
+	// -INT_MIN wraps back to INT_MIN: the negative branch recursed until the stack overflowed.
+	// The magnitude is taken in unsigned; TrackedStatistical and TrackedLNS test the same case.
+	int VerifyPowIntMin(bool reportTestCases) {
+		int fails = 0;
+		const auto p = pow(Bounded(1.0), std::numeric_limits<int>::min());
+		fails += expect_true(p.lo() <= 1.0 && p.hi() >= 1.0 && p.width() == 0.0, "pow(1, INT_MIN) = [1, 1]", reportTestCases);
+		// 2^-2147483648 is 1 / [max, inf], a finite enclosure of a positive value below denorm_min
+		const auto h = pow(Bounded(2.0), std::numeric_limits<int>::min());
+		fails += expect_true(h.lo() <= 0.0 && h.hi() > 0.0 && std::isfinite(h.hi()),
+			"pow(2, INT_MIN) encloses 2^-2^31", reportTestCases);
+		const auto q = pow(Bounded(2.0), -3);
+		fails += expect_true(q.lo() <= 0.125 && q.hi() >= 0.125, "pow(2, -3) encloses 1/8", reportTestCases);
+		const auto r = pow(Bounded(3.0), 5);
+		fails += expect_true(r.lo() <= 243.0 && r.hi() >= 243.0, "pow(3, 5) encloses 243", reportTestCases);
+		return fails;
+	}
+
 	int VerifyRangeEdges(bool reportTestCases) {
 		int fails = 0;
 		const double maxd = std::numeric_limits<double>::max();
@@ -751,6 +769,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyDivisionByZeroInterval(reportTestCases), test_tag, "division by a zero interval");
 	nrOfFailedTestCases += ReportTestResult(VerifyOperationCounts(reportTestCases), test_tag, "operation counts");
 	nrOfFailedTestCases += ReportTestResult(VerifyUnaryOperations(reportTestCases), test_tag, "unary operations");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowIntMin(reportTestCases), test_tag, "pow(x, INT_MIN)");
 	nrOfFailedTestCases += ReportTestResult(VerifyPredicatesAndSetOperations(reportTestCases), test_tag, "predicates and set operations");
 	nrOfFailedTestCases += ReportTestResult(VerifyRoundingModeIsRestored(reportTestCases), test_tag, "rounding mode untouched");
 	nrOfFailedTestCases += ReportTestResult(VerifyErrorMetrics(reportTestCases), test_tag, "error metrics");
