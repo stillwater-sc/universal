@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <cmath>
 #include <iostream>
 #include <iomanip>
 #include <sstream>
@@ -142,6 +143,92 @@ int VerifyZeroSign() {
 	return fails;
 }
 
+// numeric_limits names the radix 10, and the exponents follow the standard's convention: min() is
+// radix^(min_exponent - 1), and 10^(max_exponent - 1) is the largest power of ten held (#2258)
+int VerifyRadixAndExponents() {
+	int fails = 0;
+	using L = std::numeric_limits<dfixpnt<8, 3>>;
+	static_assert(L::radix == 10, "numeric_limits<dfixpnt>::radix");
+	fails += CheckTrue(L::radix_value == 10, "radix_value is kept");
+	fails += CheckTrue(L::min_exponent == -2 && L::max_exponent == 5, "dfixpnt<8,3> min_exponent -2, max_exponent 5");
+	fails += CheckTrue(L::min_exponent10 == -3 && L::max_exponent10 == 4, "dfixpnt<8,3> exponent10 pair -3, 4");
+	fails += CheckTrue(double(L::min()) == 0.001, "dfixpnt<8,3> min() == 10^(min_exponent - 1)");
+	using F = std::numeric_limits<dfixpnt<3, 3>>;
+	fails += CheckTrue(F::min_exponent == -2 && F::max_exponent == 0 && F::max_exponent10 == -1, "dfixpnt<3,3> exponents");
+	using I = std::numeric_limits<dfixpnt<5, 0>>;
+	fails += CheckTrue(I::min_exponent == 1 && I::max_exponent == 5 && I::is_integer, "dfixpnt<5,0> exponents");
+	return fails;
+}
+
+// long double in and out, and the integer types beyond int, long and long long (#2258: 1.5L was
+// ambiguous, and there were no unsigned, short or char casts)
+int VerifyMoreConversions() {
+	int fails = 0;
+	using D = dfixpnt<8, 3>;
+	fails += CheckTrue(static_cast<unsigned>(D(42.9)) == 42u && static_cast<short>(D(-42.9)) == -42, "unsigned and short casts");
+	fails += CheckTrue(static_cast<unsigned char>(D(7)) == 7u && static_cast<char>(D(7)) == 7, "char casts");
+	fails += CheckTrue(static_cast<unsigned long>(D(99999.999)) == 99999ul, "unsigned long cast");
+#if LONG_DOUBLE_SUPPORT
+	fails += CheckTrue(D(1.5L) == D(1.5) && D(-2.125L) == D(-2.125), "dfixpnt<8,3>(1.5L), (-2.125L)");
+	D a;
+	a = 0.0625L;                                           // 0.0625 rounds half away from zero to 0.063
+	fails += CheckTrue(a == D(0.063), "dfixpnt<8,3> = 0.0625L rounds to 0.063, got " + a.to_string());
+	fails += CheckTrue(static_cast<long double>(D(2.5)) == 2.5L, "(long double)dfixpnt<8,3>(2.5)");
+	fails += CheckTrue(D(std::numeric_limits<long double>::infinity()) == D(SpecificValue::maxpos), "dfixpnt<8,3>(inf L) saturates");
+	fails += CheckTrue(D(std::numeric_limits<long double>::quiet_NaN()).iszero(), "dfixpnt<8,3>(NaN L) is 0");
+	if constexpr (std::numeric_limits<long double>::digits >= 64) {
+		// 0.1L carries 64 or more bits: it is 0.1 to 19 digits, where 0.1 (double) is 0.1000000000000000055
+		using W = dfixpnt<20, 19>;
+		fails += CheckTrue(W(0.1L).to_string() == "0.1000000000000000000", "dfixpnt<20,19>(0.1L) = " + W(0.1L).to_string());
+		const long double big = std::ldexp(1.0L, 62) + 1.0L;   // 2^62 + 1, which no double holds
+		using B = dfixpnt<19, 0>;
+		fails += CheckTrue(B(big).to_string() == "4611686018427387905", "dfixpnt<19,0>(2^62 + 1 L) = " + B(big).to_string());
+		// 1 + 2^-63 = 1.000000000000000000108..., rounded at 20 fraction digits
+		using F20 = dfixpnt<21, 20>;
+		const long double one_ulp = std::ldexp(1.0L, -63);
+		fails += CheckTrue(F20(1.0L + one_ulp).to_string() == "1.00000000000000000011", "dfixpnt<21,20>(1 + 2^-63 L) = " + F20(1.0L + one_ulp).to_string());
+	}
+	if constexpr (std::numeric_limits<long double>::max_exponent > std::numeric_limits<double>::max_exponent) {
+		// past double's range, the long double keeps the value: 10^309 was an infinity (CodeRabbit on #2258)
+		using H = dfixpnt<310, 0>;
+		H h;
+		h.assign("1" + std::string(309, '0'));
+		// the bounds are formed at run time: a literal past double's range would not parse on a
+		// long double without the wider range, where this block is discarded
+		const long double e309 = 1e300L * 1e9L, em400 = 1e-300L * 1e-100L;
+		const long double lh = static_cast<long double>(h) / e309;
+		fails += CheckTrue(lh > 0.9999L && lh < 1.0001L, "(long double)dfixpnt<310,0>(10^309)");
+		const long double nh = static_cast<long double>(-h) / e309;
+		fails += CheckTrue(nh < -0.9999L && nh > -1.0001L, "(long double)dfixpnt<310,0>(-10^309)");
+		using T = dfixpnt<400, 400>;
+		const long double lt = static_cast<long double>(T(SpecificValue::minpos)) / em400;
+		fails += CheckTrue(lt > 0.9999L && lt < 1.0001L, "(long double)dfixpnt<400,400>(10^-400)");
+		fails += CheckTrue(static_cast<long double>(H(12345)) == 12345.0L, "(long double)dfixpnt<310,0>(12345) still through double");
+	}
+	if constexpr (std::numeric_limits<long double>::digits == 106) {
+		// an IBM double-double holds 1 + 2^-200: it is 1 to 45 digits, and 1 + 2^-130 is 1 + 7.3e-40
+		// (CodeRabbit on #2258: a sticky bit at bit 128 gave 1.0000000000000000000000000000000000000059)
+		using F45 = dfixpnt<46, 45>;
+		const long double v = 1.0L + std::ldexp(1.0L, -200);
+		fails += CheckTrue(F45(v).to_string() == "1." + std::string(45, '0'), "dfixpnt<46,45>(1 + 2^-200 L) = " + F45(v).to_string());
+		const long double u = 1.0L + std::ldexp(1.0L, -130);   // 7.346839692639297...e-40
+		fails += CheckTrue(F45(u).to_string() == "1.000000000000000000000000000000000000000734684", "dfixpnt<46,45>(1 + 2^-130 L) = " + F45(u).to_string());
+		fails += CheckTrue(F45(-u).to_string() == "-1.000000000000000000000000000000000000000734684", "dfixpnt<46,45>(-(1 + 2^-130) L)");
+	}
+	if constexpr (std::numeric_limits<long double>::digits >= 113) {
+		// binary128 holds 1 + 2^-65 = 1.0000000000000000000271...: every significand bit counts, not only
+		// the top 64 and a sticky bit, which gave 1.00000000000000000011 (CodeRabbit on #2258)
+		using F20 = dfixpnt<21, 20>;
+		const long double v = 1.0L + std::ldexp(1.0L, -65);
+		fails += CheckTrue(F20(v).to_string() == "1.00000000000000000003", "dfixpnt<21,20>(1 + 2^-65 L) = " + F20(v).to_string());
+		const long double w = -(std::ldexp(1.0L, 100) + std::ldexp(1.0L, -12));   // 113 bits apart
+		using G = dfixpnt<40, 8>;
+		fails += CheckTrue(G(w).to_string() == "-1267650600228229401496703205376.00024414", "dfixpnt<40,8>(-(2^100 + 2^-12) L) = " + G(w).to_string());
+	}
+#endif
+	return fails;
+}
+
 }} // namespace sw::universal
 
 // Regression testing guards
@@ -184,6 +271,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTextRounding<dfixpnt<4, 2, DecimalEncoding::DPD, true>>(), test_tag, "excess fraction digits round, Modulo");
 	nrOfFailedTestCases += ReportTestResult(VerifyText<dfixpnt<6, 2, DecimalEncoding::BCD, Saturate>>(), test_tag, "assign, parse, operator>>, BCD Saturate");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroSign<dfixpnt<4, 2, DecimalEncoding::BCD>>(), test_tag, "ceil and floor zero sign");
+	nrOfFailedTestCases += ReportTestResult(VerifyRadixAndExponents(), test_tag, "numeric_limits radix and exponents (#2258)");
+	nrOfFailedTestCases += ReportTestResult(VerifyMoreConversions(), test_tag, "long double and the other integer casts (#2258)");
 #endif
 
 #if REGRESSION_LEVEL_2

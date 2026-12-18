@@ -41,6 +41,10 @@ int VerifyDivideByZeroValue(bool reportTestCases) {
 		Fixpnt r(minusone); r /= zero;
 		check(r, zero, "-1 /= 0");
 	}
+	// the remainder of a division by zero is 0 in both modes (#2258: it reached the block, which threw)
+	check(one % zero, zero, "1 % 0");
+	check(minusone % zero, zero, "-1 % 0");
+	{ Fixpnt r(maxneg); r %= zero; check(r, zero, "maxneg %= 0"); }
 	check(one / Fixpnt(2), Fixpnt(0.5), "1 / 2");
 	return nrOfFailedTests;
 }

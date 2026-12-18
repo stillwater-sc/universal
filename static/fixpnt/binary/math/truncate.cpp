@@ -45,7 +45,9 @@ int VerifyCeil(bool reportTestCases) {
 		// generate the reference
 		float f = float(a);
 		auto l2 = std::ceil(f);
-		if (l1 != l2) {             // TODO: fix float to int64 comparison
+		// the reference in the type: a ceiling past maxpos saturates there (Saturate) or wraps (Modulo);
+		// compared with the float itself, 31.75 -> 32 differs from the saturated 31.75 (#2258)
+		if (l1 != TestType(l2)) {
 			++nrOfFailedTestCases;
 			if (reportTestCases) ReportOneInputFunctionError("ceil", "ceil", a, TestType(l1), TestType(l2));
 		}

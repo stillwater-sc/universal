@@ -104,13 +104,17 @@ quire_mul(const fixpnt<nbits, rbits, arithmetic, bt>& lhs,
 // approximation. Wrapping it mod 2^nbits would give an unrelated value, so a Modulo target
 // saturates as well (#2107, decided). Modulo governs the fixpnt's own arithmetic, not the quire's.
 // ============================================================================
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt,
-         unsigned capacity, typename LimbType>
-fixpnt<nbits, rbits, arithmetic, bt>
-quire_resolve(const quire<fixpnt<nbits, rbits, arithmetic, bt>, capacity, LimbType>& q) {
-	using Scalar = fixpnt<nbits, rbits, arithmetic, bt>;
+// The same for any fixpnt Target from a quire of any element type: fixpnt bit j has weight
+// 2^(j - rbits), and quire bit i has weight 2^(i - radix_point), so bit j is quire bit
+// j - rbits + radix_point, which may fall below or above the accumulator.
+template<typename Target, typename NumberType, unsigned capacity, typename LimbType>
+Target fixpnt_from_quire(const quire<NumberType, capacity, LimbType>& q) {
+	constexpr unsigned nbits = Target::nbits;
+	constexpr int rbits = static_cast<int>(Target::rbits);
+	constexpr unsigned qbits = quire<NumberType, capacity, LimbType>::qbits;
+	constexpr int offset = static_cast<int>(quire_traits<NumberType>::radix_point) - rbits;   // quire index of fixpnt bit 0
 
-	Scalar result;
+	Target result;
 	result.setzero();
 	const bool negative = q.sign();
 	auto saturate = [&]() { if (negative) result.maxneg(); else result.maxpos(); return result; };
@@ -120,20 +124,18 @@ quire_resolve(const quire<fixpnt<nbits, rbits, arithmetic, bt>, capacity, LimbTy
 	if (q.isoverflow() || q.isinf()) return saturate();
 	if (q.isnan() || q.iszero()) return result;
 
-	// The magnitude, rounded to nearest even at the fixpnt lsb from the exact accumulator bits and
-	// saturated past the range. Exact at every width: the path through double kept 53 bits. Quire
-	// bit i is 2^(i - 2 rbits) and fixpnt bit j is 2^(j - rbits), so fixpnt bit j is quire bit j + rbits.
-	constexpr unsigned qbits = quire<Scalar, capacity, LimbType>::qbits;
 	// a magnitude of 2^nbits or more saturates before rounding
-	const int msb_fixpnt = q.scale() + static_cast<int>(quire_traits<Scalar>::radix_point) - static_cast<int>(rbits);
+	const int msb_fixpnt = q.scale() + rbits;
 	if (msb_fixpnt >= static_cast<int>(nbits)) return saturate();
 	for (unsigned j = 0; j < nbits; ++j) {
-		const unsigned qi = j + rbits;
-		if (qi < qbits) result.setbit(j, q.testbit(qi));
+		const int qi = static_cast<int>(j) + offset;
+		if (qi >= 0 && qi < static_cast<int>(qbits)) result.setbit(j, q.testbit(static_cast<unsigned>(qi)));
 	}
-	if constexpr (rbits > 0) {
-		const bool roundBit = (rbits - 1 < qbits) && q.testbit(rbits - 1);
-		const bool sticky   = (rbits >= 2) && q.anyAfter(rbits - 2);
+	// rounded to nearest even at the fixpnt lsb, from the exact accumulator bits below it
+	const int roundIndex = offset - 1;
+	if (roundIndex >= 0) {
+		const bool roundBit = (roundIndex < static_cast<int>(qbits)) && q.testbit(static_cast<unsigned>(roundIndex));
+		const bool sticky   = (roundIndex >= 1) && q.anyAfter(static_cast<unsigned>(roundIndex - 1));
 		if (roundBit && (sticky || result.test(0))) {
 			bool carry = true;
 			for (unsigned j = 0; j < nbits && carry; ++j) {
@@ -154,6 +156,22 @@ quire_resolve(const quire<fixpnt<nbits, rbits, arithmetic, bt>, capacity, LimbTy
 	}
 	if (negative) result.twosComplement();
 	return result;
+}
+
+template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt,
+         unsigned capacity, typename LimbType>
+fixpnt<nbits, rbits, arithmetic, bt>
+quire_resolve(const quire<fixpnt<nbits, rbits, arithmetic, bt>, capacity, LimbType>& q) {
+	return fixpnt_from_quire<fixpnt<nbits, rbits, arithmetic, bt>>(q);
+}
+
+// accumulator_value's hook for a fixpnt Result that is not the element type: the same exact
+// rounding, so a Modulo fixpnt saturates past its range (#2116) where the round trip through double
+// wrapped (a sum of 20 read as fixpnt<8,4,Modulo> was 4), and a fixpnt wider than double keeps its bits (#2258)
+template<typename NumberType, unsigned capacity, typename LimbType, unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+fixpnt<nbits, rbits, arithmetic, bt>
+quire_to(const quire<NumberType, capacity, LimbType>& q, std::type_identity<fixpnt<nbits, rbits, arithmetic, bt>>) {
+	return fixpnt_from_quire<fixpnt<nbits, rbits, arithmetic, bt>>(q);
 }
 
 // ============================================================================

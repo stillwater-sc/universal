@@ -12,7 +12,9 @@ namespace sw { namespace universal {
 // subnormal, infinite, and NaN are not applicable to fixed-point numbers, so we map it to normal
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename BlockType>
 int fpclassify(const fixpnt<nbits, rbits, arithmetic, BlockType>& a) {
-	return std::fpclassify((double)(a));
+	// from the encoding: a fixpnt is zero or normal. Through double a nonzero value below double's
+	// range (fixpnt<1200,1100> minpos, 2^-1100) was FP_ZERO (#2258)
+	return a.iszero() ? FP_ZERO : FP_NORMAL;
 }
 	
 // Determines if the given fixed-point number arg has finite value i.e. it is normal, subnormal or zero, but not infinite or NaN.
@@ -41,8 +43,8 @@ inline constexpr bool iszero(const fixpnt<nbits, rbits, arithmetic, BlockType>& 
 
 // Determines if the given fixed-point number arg is normal, i.e. is neither zero, subnormal, infinite, nor NaN.
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename BlockType>
-inline constexpr bool isnormal(const fixpnt<nbits, rbits, arithmetic, BlockType>&) {
-	return true;
+inline constexpr bool isnormal(const fixpnt<nbits, rbits, arithmetic, BlockType>& a) {
+	return !a.iszero();   // zero is not normal, as fpclassify's FP_ZERO says (#2258)
 }
 
 // Determines if the given fixed-point number arg is subnormal

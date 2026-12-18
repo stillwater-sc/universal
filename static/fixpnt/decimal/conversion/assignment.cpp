@@ -8,6 +8,7 @@
 
 #define DFIXPNT_THROW_ARITHMETIC_EXCEPTION 1
 #include <universal/number/dfixpnt/dfixpnt.hpp>
+#include <limits>
 
 #include <universal/verification/test_suite.hpp>
 
@@ -124,6 +125,34 @@ try {
 				if (reportTestCases) ReportTestResult(1, "unsigned assign 255", test_tag);
 			}
 		}
+	}
+	{
+		// integer casts follow the library's integer-cast rule (#2104), as fixpnt's do: truncate
+		// toward zero, saturate past the range to +-max(), an unsigned type to max() - 1, a negative
+		// value into an unsigned type to 0 (#2258: they wrapped, int(5000000000) was 705032704)
+		auto check = [&](bool ok, const char* label) {
+			if (!ok) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) ReportTestResult(1, label, test_tag);
+			}
+		};
+		using D12 = dfixpnt<12, 0>;
+		using D20 = dfixpnt<20, 0>;
+		using D8 = dfixpnt<8, 2>;
+		using D80 = dfixpnt<8, 0>;
+		check(int(D12(5000000000LL)) == std::numeric_limits<int>::max(), "int(5000000000) saturates to INT_MAX");
+		check(int(D12(-5000000000LL)) == -std::numeric_limits<int>::max(), "int(-5000000000) saturates to -INT_MAX");
+		check(static_cast<unsigned long long>(D12(-3)) == 0ull, "(unsigned long long)(-3) is 0");
+		check(static_cast<unsigned long long>(D20(1e19)) == 10000000000000000000ull, "(unsigned long long)(1e19) is exact");
+		check(static_cast<unsigned long long>(D20(SpecificValue::maxpos)) == std::numeric_limits<unsigned long long>::max() - 1u, "(unsigned long long)(10^20 - 1) saturates to ULLONG_MAX - 1");
+		check(static_cast<long long>(D20(SpecificValue::maxneg)) == -std::numeric_limits<long long>::max(), "(long long)(-(10^20 - 1)) saturates to -LLONG_MAX");
+		check(static_cast<long long>(D20(1e19)) == std::numeric_limits<long long>::max(), "(long long)(1e19) saturates to LLONG_MAX");
+		check(int(D8(-1.99)) == -1 && int(D8(1.99)) == 1, "truncation toward zero");
+		check(static_cast<unsigned>(D8(-1.5)) == 0u && static_cast<unsigned>(D8(255.99)) == 255u, "unsigned casts");
+		check(short(D80(-40000)) == -std::numeric_limits<short>::max(), "short(-40000) saturates to -SHRT_MAX");
+		check(static_cast<unsigned short>(D80(70000)) == std::numeric_limits<unsigned short>::max() - 1u, "(unsigned short)70000 saturates to USHRT_MAX - 1");
+		check(static_cast<signed char>(D80(200)) == 127 && static_cast<unsigned char>(D80(300)) == 254, "char casts saturate");
+		check(static_cast<unsigned long>(D80(12345678)) == 12345678ul && long(D80(-12345678)) == -12345678l, "long casts");
 	}
 #endif
 
