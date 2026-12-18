@@ -20,6 +20,7 @@
 //
 // The tree builds at C++20; static/native/CMakeLists.txt raises only this target to C++23.
 #include <universal/utility/directives.hpp>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -183,7 +184,33 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
-	// + - * / on random encoding pairs, and sqrt on every encoding, agree bit for bit
+	// fma(a, b, c) of two 16-bit operands rounded once, as IEEE-754 requires. The product a * b
+	// is exact in double; TwoSum gives s + err == a * b + c exactly. Every rounding boundary of the
+	// 16-bit type (a value or a midpoint) is a double, so s rounds like the exact sum unless s is
+	// itself a midpoint; then err breaks the tie, and stepping s one double ulp toward err gives a
+	// value that rounds the same way as the exact sum.
+	// std::fma is not the reference: with GCC 15 / libstdc++ the 16-bit overloads round twice (a
+	// wider fma, then the conversion), and miss the correctly rounded result for about 1 in 380
+	// random bfloat16_t triples and 1 in 27000 float16_t triples.
+	template<typename StdReal>
+	StdReal fma_once(StdReal a, StdReal b, StdReal c) {
+		using limits = std::numeric_limits<StdReal>;
+		double p = static_cast<double>(a) * static_cast<double>(b);
+		double dc = static_cast<double>(c);
+		double s = p + dc;
+		if (std::isfinite(s)) {
+			double bb = s - p;
+			double err = (p - (s - bb)) + (dc - bb);
+			if (err != 0.0) {
+				int e = std::max(static_cast<int>(std::ilogb(s)), limits::min_exponent - 1);
+				double q = std::ldexp(s, (limits::digits - 1) - e);   // s in units of the 16-bit ulp
+				if (q - std::floor(q) == 0.5) s = std::nextafter(s, err > 0.0 ? INFINITY : -INFINITY);
+			}
+		}
+		return static_cast<StdReal>(s);
+	}
+
+	// + - * / fma on random encodings, and sqrt and nextafter on every encoding, agree bit for bit
 	template<typename StdReal, typename UniversalReal>
 	int VerifyArithmetic(bool reportTestCases, const std::string& name, unsigned nrOfRandoms) {
 		int nrOfFailedTestCases = 0;
@@ -207,12 +234,27 @@ namespace sw { namespace universal {
 			compare(static_cast<StdReal>(a - b), ua - ub, "-", ea, eb);
 			compare(static_cast<StdReal>(a * b), ua * ub, "*", ea, eb);
 			compare(static_cast<StdReal>(a / b), ua / ub, "/", ea, eb);
+			// fma with a random addend, and with the negated rounded product, where only the
+			// rounding error of a * b survives: a separately rounded multiply-add returns zero there
+			std::uint16_t ec = static_cast<std::uint16_t>(encodings(rng));
+			StdReal c = std::bit_cast<StdReal>(ec);
+			UniversalReal uc(static_cast<float>(c));
+			compare(fma_once(a, b, c), fma(ua, ub, uc), "fma", ea, eb);
+			StdReal p = static_cast<StdReal>(-(a * b));
+			UniversalReal up(static_cast<float>(p));
+			compare(fma_once(a, b, p), fma(ua, ub, up), "fma(-ab)", ea, eb);
 		}
+		using limits = std::numeric_limits<StdReal>;
+		const StdReal inf = limits::infinity();
 		for (unsigned u = 0; u < 0x10000u; ++u) {
 			std::uint16_t e = static_cast<std::uint16_t>(u);
 			StdReal a = std::bit_cast<StdReal>(e);
 			UniversalReal ua(static_cast<float>(a));
 			compare(std::sqrt(a), sqrt(ua), "sqrt", e, e);
+			compare(std::nextafter(a, inf), nextafter(ua, UniversalReal(static_cast<float>(inf))), "nextafter +inf", e, e);
+			compare(std::nextafter(a, -inf), nextafter(ua, UniversalReal(static_cast<float>(-inf))), "nextafter -inf", e, e);
+			compare(std::nextafter(a, StdReal(0)), nextafter(ua, UniversalReal(0.0f)), "nextafter 0", e, e);
+			compare(std::nextafter(a, limits::quiet_NaN()), nextafter(ua, UniversalReal(std::numeric_limits<float>::quiet_NaN())), "nextafter NaN", e, e);
 		}
 		return nrOfFailedTestCases;
 	}
@@ -345,13 +387,13 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLimits<std::float16_t, half>(reportTestCases, "float16_t"), "std::float16_t vs half", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<std::float16_t, half>(reportTestCases, "float16_t"), "std::float16_t vs half", "all encodings");
 	nrOfFailedTestCases += ReportTestResult(VerifyRounding<std::float16_t, half>(reportTestCases, "float16_t"), "std::float16_t vs half", "rounding ties");
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 10000), "std::float16_t vs half", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 10000), "std::float16_t vs half", "+ - * / fma sqrt nextafter");
 #endif
 #if STDFLOAT_HAS_BFLOAT16
 	nrOfFailedTestCases += ReportTestResult(VerifyLimits<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t"), "std::bfloat16_t vs bfloat16", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t"), "std::bfloat16_t vs bfloat16", "all encodings");
 	nrOfFailedTestCases += ReportTestResult(VerifyRounding<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t"), "std::bfloat16_t vs bfloat16", "rounding ties");
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 10000), "std::bfloat16_t vs bfloat16", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 10000), "std::bfloat16_t vs bfloat16", "+ - * / fma sqrt nextafter");
 #endif
 #if STDFLOAT_HAS_FLOAT32
 	nrOfFailedTestCases += ReportTestResult(VerifyLimits<std::float32_t, cfloat_binary32>(reportTestCases, "float32_t"), "std::float32_t vs cfloat<32,8>", "numeric_limits");
@@ -367,10 +409,10 @@ try {
 
 #if REGRESSION_LEVEL_2
 #if STDFLOAT_HAS_FLOAT16
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 100000), "std::float16_t vs half", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 100000), "std::float16_t vs half", "+ - * / fma sqrt nextafter");
 #endif
 #if STDFLOAT_HAS_BFLOAT16
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 100000), "std::bfloat16_t vs bfloat16", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 100000), "std::bfloat16_t vs bfloat16", "+ - * / fma sqrt nextafter");
 #endif
 #endif
 
@@ -379,10 +421,10 @@ try {
 
 #if REGRESSION_LEVEL_4
 #if STDFLOAT_HAS_FLOAT16
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 10000000), "std::float16_t vs half", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::float16_t, half>(reportTestCases, "float16_t", 10000000), "std::float16_t vs half", "+ - * / fma sqrt nextafter");
 #endif
 #if STDFLOAT_HAS_BFLOAT16
-	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 10000000), "std::bfloat16_t vs bfloat16", "+ - * / sqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyArithmetic<std::bfloat16_t, bfloat16>(reportTestCases, "bfloat16_t", 10000000), "std::bfloat16_t vs bfloat16", "+ - * / fma sqrt nextafter");
 #endif
 #endif
 

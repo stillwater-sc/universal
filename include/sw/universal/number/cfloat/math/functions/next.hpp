@@ -39,6 +39,9 @@ cfloat<nbits,es, bt, hasSubnormals, hasMaxExpValues, isSaturating> nextafter(cfl
 	if (x == target) return target;
 	Cfloat next(x);
 	if (x > target) --next; else ++next;
+	// stepping from the smallest subnormal to zero keeps x's sign, as IEEE-754 nextUp/nextDown
+	// do: nextafter(-denorm_min, +inf) is -0, not +0 (#2265)
+	if (next.iszero()) next.setsign(x.sign());
 	if (next.isinf() && !x.isinf()) errno = ERANGE;  // overflow range error
 	return next;
 }
@@ -63,6 +66,7 @@ cfloat<nbits,es, bt, hasSubnormals, hasMaxExpValues, isSaturating> nexttoward(cf
 	if (cx == ct) return Cfloat(target);
 	Cfloat next(x);
 	if (cx > ct) --next; else ++next;
+	if (next.iszero()) next.setsign(x.sign());  // keep x's sign on the step to zero, as nextafter does
 	if (next.isinf() && !x.isinf()) errno = ERANGE;  // overflow range error
 	return next;
 }

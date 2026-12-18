@@ -57,6 +57,10 @@ int VerifyNextafterSpecialCases(bool reportTestCases) {
 	r = nzero; --r; check(r == mn, "--(-0)", r);
 	r = pzero; --r; check(r == mn, "--(+0)", r);
 	r = nextafter(pzero, nzero); check(r.iszero() && r.sign(), "nextafter(+0, -0) is -0", r);
+	// the step onto zero keeps x's sign, as IEEE-754 nextUp/nextDown do (#2265)
+	r = nextafter(mn, one);  check(r.iszero() && r.sign(), "nextafter(minneg, 1) is -0", r);
+	r = nextafter(mp, -one); check(r.iszero() && !r.sign(), "nextafter(minpos, -1) is +0", r);
+	r = nexttoward(mn, Wide(1)); check(r.iszero() && r.sign(), "nexttoward(minneg, 1) is -0", r);
 
 	// overflow, and back from infinity
 	if (pinf.isinf()) {
