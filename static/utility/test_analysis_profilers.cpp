@@ -70,6 +70,15 @@ namespace sw { namespace universal {
 			nrOfFailedTests += check(PGOOptimizer::candidate_epsilon("cfloat<16,5>", 16) == std::ldexp(1.0, -10)
 				&& PGOOptimizer::candidate_epsilon("posit<32,2>", 32) == std::ldexp(1.0, -27)
 				&& PGOOptimizer::candidate_epsilon("FP64", 64) == std::ldexp(1.0, -52), "candidate epsilons", reportTestCases);
+			// names that contain FLOAT take their own epsilon, not binary32's (CodeRabbit on #2260)
+			nrOfFailedTests += check(PGOOptimizer::candidate_epsilon("bfloat16", 16) == std::ldexp(1.0, -7)
+				&& PGOOptimizer::candidate_epsilon("float16", 16) == std::ldexp(1.0, -10)
+				&& PGOOptimizer::candidate_epsilon("float64", 64) == std::ldexp(1.0, -52)
+				&& PGOOptimizer::candidate_epsilon("float8_e5m2", 8) == std::ldexp(1.0, -2)
+				&& PGOOptimizer::candidate_epsilon("float8_e4m3", 8) == std::ldexp(1.0, -3)
+				&& PGOOptimizer::candidate_epsilon("float", 32) == std::ldexp(1.0, -23)
+				&& PGOOptimizer::candidate_epsilon("TF32", 19) == std::ldexp(1.0, -10), "candidate epsilons of FLOAT names", reportTestCases);
+			nrOfFailedTests += check(!opt.recommend(1e-4, 10.0, {{"bfloat16", 16}}).meets_accuracy, "bfloat16 misses 1e-4", reportTestCases);
 		}
 		{
 			auto r = opt.recommend(1e-3, 1.0, {});

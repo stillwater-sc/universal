@@ -349,13 +349,14 @@ public:
         int pn = 0, pe = 0;
         if (params("POSIT<", pn, pe) && pn > pe + 3) return eps(pn - 3 - pe);
         if (params("CFLOAT<", pn, pe) && pn > pe + 1) return eps(pn - 1 - pe);
-        if (has("FP64") || has("DOUBLE")) return eps(52);
+        // the specific names first: BFLOAT16, FLOAT16 and FLOAT8_E5M2 all contain FLOAT
+        if (has("FP64") || has("FLOAT64") || has("DOUBLE")) return eps(52);
         if (has("TF32")) return eps(10);
-        if (has("FP32") || has("FLOAT") || has("SINGLE")) return eps(23);
         if (has("BF16") || has("BFLOAT")) return eps(7);
-        if (has("FP16") || has("HALF")) return eps(10);
+        if (has("FP16") || has("FLOAT16") || has("HALF")) return eps(10);
         if (has("E5M2")) return eps(2);
-        if (has("FP8") || has("E4M3")) return eps(3);
+        if (has("FP8") || has("FLOAT8") || has("E4M3")) return eps(3);
+        if (has("FP32") || has("FLOAT") || has("SINGLE")) return eps(23);
         if (bits >= 64) return eps(52);
         if (bits >= 32) return eps(23);
         if (bits >= 16) return eps(10);
