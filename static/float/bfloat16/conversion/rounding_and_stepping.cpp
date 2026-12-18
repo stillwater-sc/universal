@@ -20,6 +20,7 @@
 #include <universal/number/bfloat16/bfloat16.hpp>
 #include <universal/verification/test_suite.hpp>
 
+#include <cerrno>
 #include <climits>
 #include <cmath>
 #include <cstdint>
@@ -162,6 +163,44 @@ namespace {
 		return fails;
 	}
 
+	// nextafter is IEEE-754 nextUp/nextDown, unlike ++ and --: it steps maxpos to inf and inf back
+	// to maxpos, keeps x's sign on the step onto zero (nextafter(-minpos, 1) is -0), and gives a
+	// quiet NaN for a NaN operand (#2265)
+	int VerifyNextafter(bool reportTestCases) {
+		int fails = 0;
+		const bfloat16 pinf = from_bits(0x7F80u), ninf = from_bits(0xFF80u), zero = from_bits(0x0000u), qnan = from_bits(0x7FC0u);
+		for (unsigned b = 0; b < 0x10000u; ++b) {
+			const bfloat16 x = from_bits(b);
+			const unsigned mag = b & 0x7FFFu;
+			const bool neg = (b & 0x8000u) != 0u;
+			// the next encoding toward +inf and toward -inf, on sign-magnitude encodings
+			const unsigned eu = (mag == 0u) ? 0x0001u : (neg ? b - 1u : b + 1u);
+			const unsigned ed = (mag == 0u) ? 0x8001u : (neg ? b + 1u : b - 1u);
+			const bfloat16 targets[] = { pinf, ninf, zero };
+			for (const bfloat16& t : targets) {
+				errno = 0;
+				const bfloat16 r = nextafter(x, t);
+				bool ok = true;
+				if (x.isnan()) ok = r.isnan(sw::universal::NAN_TYPE_QUIET);
+				else if (x == t) ok = (r.bits() == t.bits());
+				else {
+					const unsigned expected = (t > x) ? eu : ed;
+					ok = (r.bits() == expected) && ((errno == ERANGE) == (r.isinf() && !x.isinf()));
+				}
+				if (!ok) {
+					++fails;
+					if (reportTestCases && fails < 10) std::cerr << "FAIL nextafter(0x" << std::hex << b << ", 0x" << t.bits() << ") = 0x" << r.bits() << std::dec << '\n';
+				}
+			}
+			const bfloat16 r = nextafter(x, qnan);
+			if (!r.isnan(sw::universal::NAN_TYPE_QUIET)) {
+				++fails;
+				if (reportTestCases && fails < 10) std::cerr << "FAIL nextafter(0x" << std::hex << b << ", qNaN) = 0x" << r.bits() << std::dec << '\n';
+			}
+		}
+		return fails;
+	}
+
 	// the integer-cast rule (#2104): truncate, saturate to +/-max (unsigned: [0, max - 1]), NaN -> NaR
 	template<typename Integer>
 	Integer reference_cast(float f) {
@@ -265,6 +304,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyFromDouble(rng, 3000, reportTestCases), "bfloat16", "double rounds once");
 	nrOfFailedTestCases += ReportTestResult(VerifyFromIntegers(rng, 3000, reportTestCases), "bfloat16", "integers round once");
 	nrOfFailedTestCases += ReportTestResult(VerifyStepping(reportTestCases), "bfloat16", "++ and -- over every encoding");
+	nrOfFailedTestCases += ReportTestResult(VerifyNextafter(reportTestCases), "bfloat16", "nextafter over every encoding");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCasts(reportTestCases), "bfloat16", "integer casts over every encoding");
 	nrOfFailedTestCases += ReportTestResult(VerifyNaNAndLimits(reportTestCases), "bfloat16", "NaN types and numeric_limits");
 #endif
