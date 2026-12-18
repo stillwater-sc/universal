@@ -318,7 +318,8 @@ required list for `main`, which is only `check-ascii`, `build`, `lint-pr-title`:
 | `coverage/coveralls` | Fails on any decrease, including `-0.01%`. Re-apportioning lines between files (a header split, a function moved) shifts the number without changing what is tested. The threshold lives in coveralls.io's repo settings, not in `.github/workflows/coverage.yml`. Distinct from the `Coverage` job, which IS required. |
 
 Read the delta before treating it as a finding. It does not block a merge.
-Codacy was retired from the workflow (#2268).
+Codacy was retired from the workflow (#2268). Until its GitHub App is removed, a
+`Codacy Static Code Analysis` status can still appear: it is advisory and does not block a merge.
 
 Workflow:
 1. Create draft PR — iterate on CodeRabbit feedback and fast CI only
