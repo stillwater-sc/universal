@@ -259,6 +259,100 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
+#if STDFLOAT_HEADER_AVAILABLE
+	// which <stdfloat> types this toolchain provides: declarations, literal suffixes, and the
+	// numeric_limits of each type next to its Universal equivalent
+	void ReportShowcase() {
+		std::cout << "std::float16_t  : " << (STDFLOAT_HAS_FLOAT16  ? "available" : "SKIP, not provided") << '\n';
+		std::cout << "std::bfloat16_t : " << (STDFLOAT_HAS_BFLOAT16 ? "available" : "SKIP, not provided") << '\n';
+		std::cout << "std::float32_t  : " << (STDFLOAT_HAS_FLOAT32  ? "available" : "SKIP, not provided") << '\n';
+		std::cout << "std::float64_t  : " << (STDFLOAT_HAS_FLOAT64  ? "available" : "SKIP, not provided") << '\n';
+		std::cout << "std::float128_t : " << (STDFLOAT_HAS_FLOAT128 ? "available" : "SKIP, not provided") << "\n\n";
+
+#if STDFLOAT_HAS_FLOAT16 || STDFLOAT_HAS_BFLOAT16 || STDFLOAT_HAS_FLOAT32 || STDFLOAT_HAS_FLOAT64 || STDFLOAT_HAS_FLOAT128
+		std::cout << std::left << std::setw(16) << "type" << std::right << std::setw(8) << "digits" << std::setw(9) << "minexp"
+		          << std::setw(9) << "maxexp" << std::setw(15) << "epsilon" << std::setw(15) << "min" << std::setw(15) << "max" << '\n';
+#endif
+		std::cout << std::setprecision(6);
+#if STDFLOAT_HAS_FLOAT16
+		{
+			[[maybe_unused]] std::float16_t h = 1.0f16;
+			ReportLimits<std::float16_t, half>("std::float16_t", "half");
+		}
+#endif
+#if STDFLOAT_HAS_BFLOAT16
+		{
+			[[maybe_unused]] std::bfloat16_t b = 1.0bf16;
+			ReportLimits<std::bfloat16_t, bfloat16>("std::bfloat16_t", "bfloat16");
+		}
+#endif
+#if STDFLOAT_HAS_FLOAT32
+		{
+			[[maybe_unused]] std::float32_t s = 1.0f32;
+			ReportLimits<std::float32_t, cfloat_binary32>("std::float32_t", "cfloat<32,8>");
+		}
+#endif
+#if STDFLOAT_HAS_FLOAT64
+		{
+			[[maybe_unused]] std::float64_t d = 1.0f64;
+			ReportLimits<std::float64_t, cfloat_binary64>("std::float64_t", "cfloat<64,11>");
+		}
+#endif
+#if STDFLOAT_HAS_FLOAT128
+		{
+			// the columns print through double: binary128 min() underflows to 0 and max() overflows to inf
+			[[maybe_unused]] std::float128_t q = 1.0f128;
+			ReportLimits<std::float128_t, cfloat_binary128>("std::float128_t", "cfloat<128,15>");
+		}
+#endif
+		std::cout << '\n';
+	}
+
+	// conversion rank rules (P1467): compile-time checks, plus the run-time check of the
+	// float-widening workaround for constructing a Universal type until #2266 lands
+	int VerifyConversionRules() {
+		int nrOfFailedTestCases = 0;
+#if STDFLOAT_HAS_FLOAT32 && STDFLOAT_HAS_FLOAT64
+		// std::float32_t and float share a layout and a conversion rank but are distinct types
+		static_assert(!std::is_same_v<std::float32_t, float>);
+		static_assert(!std::is_same_v<std::float64_t, double>);
+		static_assert(std::is_convertible_v<std::float32_t, float> && std::is_convertible_v<float, std::float32_t>);
+#endif
+#if STDFLOAT_HAS_FLOAT16
+		// widening is implicit. Narrowing needs a static_cast: even direct-initialization,
+		// std::float16_t h(1.0f), is not allowed (GCC accepts it with a -Wnarrowing pedantic
+		// warning, which this tree's -Wno-narrowing silences).
+		static_assert(std::is_convertible_v<std::float16_t, float>);
+		static_assert(!std::is_convertible_v<float, std::float16_t>);
+		static_assert(!std::is_constructible_v<std::float16_t, float>);
+		static_assert(std::is_same_v<decltype(static_cast<std::float16_t>(1.0f)), std::float16_t>);
+		// Universal types are not yet constructible from the extended types: the float16_t argument is as
+		// close to the int/long/unsigned constructors as to the float one, so the call is ambiguous.
+		// #2266 adds the constructors; flip these asserts when it lands.
+		static_assert(!std::is_convertible_v<std::float16_t, half>);
+		static_assert(!std::is_constructible_v<half, std::float16_t>);
+		// the workaround until then: widen to float first, which is exact
+		{
+			std::float16_t x = 0.1f16;
+			half h(static_cast<float>(x));
+			if (std::bit_cast<std::uint16_t>(x) != encoding(h)) {
+				++nrOfFailedTestCases;
+				std::cout << "FAIL: half(float(std::float16_t)) does not keep the encoding\n";
+			}
+		}
+#endif
+#if STDFLOAT_HAS_FLOAT16 && STDFLOAT_HAS_BFLOAT16
+		// float16_t and bfloat16_t have unordered conversion ranks: neither converts implicitly to the
+		// other, and mixed arithmetic has no common type
+		static_assert(!std::is_convertible_v<std::float16_t, std::bfloat16_t>);
+		static_assert(!std::is_convertible_v<std::bfloat16_t, std::float16_t>);
+		static_assert(!Addable<std::float16_t, std::bfloat16_t>);
+		static_assert(Addable<std::float16_t, float> && Addable<std::bfloat16_t, float>);
+#endif
+		return nrOfFailedTestCases;
+	}
+#endif  // STDFLOAT_HEADER_AVAILABLE
+
 }}  // namespace sw::universal
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -282,7 +376,6 @@ try {
 	using namespace sw::universal;
 
 	std::string test_suite  = "C++23 <stdfloat> extended floating-point types";
-	std::string test_tag    = "stdfloat";
 	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
@@ -293,89 +386,8 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
-	std::cout << "std::float16_t  : " << (STDFLOAT_HAS_FLOAT16  ? "available" : "SKIP, not provided") << '\n';
-	std::cout << "std::bfloat16_t : " << (STDFLOAT_HAS_BFLOAT16 ? "available" : "SKIP, not provided") << '\n';
-	std::cout << "std::float32_t  : " << (STDFLOAT_HAS_FLOAT32  ? "available" : "SKIP, not provided") << '\n';
-	std::cout << "std::float64_t  : " << (STDFLOAT_HAS_FLOAT64  ? "available" : "SKIP, not provided") << '\n';
-	std::cout << "std::float128_t : " << (STDFLOAT_HAS_FLOAT128 ? "available" : "SKIP, not provided") << "\n\n";
-
-	// declarations, literal suffixes, and the numeric_limits of each type next to its Universal equivalent
-#if STDFLOAT_HAS_FLOAT16 || STDFLOAT_HAS_BFLOAT16 || STDFLOAT_HAS_FLOAT32 || STDFLOAT_HAS_FLOAT64 || STDFLOAT_HAS_FLOAT128
-	std::cout << std::left << std::setw(16) << "type" << std::right << std::setw(8) << "digits" << std::setw(9) << "minexp"
-	          << std::setw(9) << "maxexp" << std::setw(15) << "epsilon" << std::setw(15) << "min" << std::setw(15) << "max" << '\n';
-#endif
-	std::cout << std::setprecision(6);
-#if STDFLOAT_HAS_FLOAT16
-	{
-		[[maybe_unused]] std::float16_t h = 1.0f16;
-		ReportLimits<std::float16_t, half>("std::float16_t", "half");
-	}
-#endif
-#if STDFLOAT_HAS_BFLOAT16
-	{
-		[[maybe_unused]] std::bfloat16_t b = 1.0bf16;
-		ReportLimits<std::bfloat16_t, bfloat16>("std::bfloat16_t", "bfloat16");
-	}
-#endif
-#if STDFLOAT_HAS_FLOAT32
-	{
-		[[maybe_unused]] std::float32_t s = 1.0f32;
-		ReportLimits<std::float32_t, cfloat_binary32>("std::float32_t", "cfloat<32,8>");
-	}
-#endif
-#if STDFLOAT_HAS_FLOAT64
-	{
-		[[maybe_unused]] std::float64_t d = 1.0f64;
-		ReportLimits<std::float64_t, cfloat_binary64>("std::float64_t", "cfloat<64,11>");
-	}
-#endif
-#if STDFLOAT_HAS_FLOAT128
-	{
-		// the columns print through double: binary128 min() underflows to 0 and max() overflows to inf
-		[[maybe_unused]] std::float128_t q = 1.0f128;
-		ReportLimits<std::float128_t, cfloat_binary128>("std::float128_t", "cfloat<128,15>");
-	}
-#endif
-	std::cout << '\n';
-
-	// conversion rank rules (P1467), checked at compile time
-#if STDFLOAT_HAS_FLOAT32 && STDFLOAT_HAS_FLOAT64
-	// std::float32_t and float share a layout and a conversion rank but are distinct types
-	static_assert(!std::is_same_v<std::float32_t, float>);
-	static_assert(!std::is_same_v<std::float64_t, double>);
-	static_assert(std::is_convertible_v<std::float32_t, float> && std::is_convertible_v<float, std::float32_t>);
-#endif
-#if STDFLOAT_HAS_FLOAT16
-	// widening is implicit. Narrowing needs a static_cast: even direct-initialization,
-	// std::float16_t h(1.0f), is not allowed (GCC accepts it with a -Wnarrowing pedantic
-	// warning, which this tree's -Wno-narrowing silences).
-	static_assert(std::is_convertible_v<std::float16_t, float>);
-	static_assert(!std::is_convertible_v<float, std::float16_t>);
-	static_assert(!std::is_constructible_v<std::float16_t, float>);
-	static_assert(std::is_same_v<decltype(static_cast<std::float16_t>(1.0f)), std::float16_t>);
-	// Universal types are not yet constructible from the extended types: the float16_t argument is as
-	// close to the int/long/unsigned constructors as to the float one, so the call is ambiguous.
-	// #2266 adds the constructors; flip these asserts when it lands.
-	static_assert(!std::is_convertible_v<std::float16_t, half>);
-	static_assert(!std::is_constructible_v<half, std::float16_t>);
-	// the workaround until then: widen to float first, which is exact
-	{
-		std::float16_t x = 0.1f16;
-		half h(static_cast<float>(x));
-		if (std::bit_cast<std::uint16_t>(x) != encoding(h)) {
-			++nrOfFailedTestCases;
-			std::cout << "FAIL: half(float(std::float16_t)) does not keep the encoding\n";
-		}
-	}
-#endif
-#if STDFLOAT_HAS_FLOAT16 && STDFLOAT_HAS_BFLOAT16
-	// float16_t and bfloat16_t have unordered conversion ranks: neither converts implicitly to the
-	// other, and mixed arithmetic has no common type
-	static_assert(!std::is_convertible_v<std::float16_t, std::bfloat16_t>);
-	static_assert(!std::is_convertible_v<std::bfloat16_t, std::float16_t>);
-	static_assert(!Addable<std::float16_t, std::bfloat16_t>);
-	static_assert(Addable<std::float16_t, float> && Addable<std::bfloat16_t, float>);
-#endif
+	ReportShowcase();
+	nrOfFailedTestCases += ReportTestResult(VerifyConversionRules(), "<stdfloat>", "conversion rank rules");
 
 #if MANUAL_TESTING
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
