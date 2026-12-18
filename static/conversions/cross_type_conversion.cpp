@@ -1252,6 +1252,17 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		if (!(m == C1(512.0))) fail("cfloat<8,6>(-1.5 2^26) *= cfloat<9,6>(-1.25 2^-18) is not 512");
 		if (!(C1(-24.0) - C2(56.0) == C2(-80.0))) fail("cfloat<8,6>(-24) - cfloat<9,6>(56) is not -80");
 	}
+	{
+		// a modular fixpnt keeps no odd bit: the product wraps past the range, and the bits below the
+		// double's last place round in the fixpnt (CodeRabbit on #2263). Exact: 2^51 + 6291456 + 1/256
+		using F32 = fixpnt<32, 4, Modulo, uint32_t>;
+		using F31 = fixpnt<31, 4, Modulo, uint32_t>;
+		const F32 a(67108864.0625);
+		const F31 b(33554432.0625);
+		F32 c = a; c *= b;
+		if (!(c == F32(6291456.0))) fail("fixpnt<32,4,Modulo> *= fixpnt<31,4,Modulo> past the range is not 6291456");
+		if (!(F32(a * b) == F32(6291456.0))) fail("fixpnt<32,4,Modulo> * fixpnt<31,4,Modulo> past the range is not 6291456");
+	}
 	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
 	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
 

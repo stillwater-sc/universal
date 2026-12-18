@@ -118,6 +118,17 @@ namespace detail {
 	inline constexpr bool narrow_values_v =
 		significand_bits_v<T1> <= 52u && significand_bits_v<T2> <= 52u && significand_bits_v<R> <= 50u;
 
+	// a modular type wraps a result past its range and keeps the bits below the double's last place,
+	// where round-to-odd puts its sticky bit, so an odd-rounded double does not round into it once:
+	// fixpnt<32,4,Modulo> * fixpnt<31,4,Modulo>, 2^26 + 1/16 times 2^25 + 1/16, gave 6291456.5, not
+	// 6291456 (CodeRabbit on #2263). Inside its range a fixed-point type of at most 50 significand bits
+	// rounds two bits above the double's last place, and a saturating one clamps.
+	template<typename T>
+	inline constexpr bool wraps_v = [] {
+		if constexpr (has_limits_v<T>) return std::numeric_limits<T>::is_modulo;
+		else return false;
+	}();
+
 	// whether v is exactly the double d; an infinity only from an infinite v: a saturating cfloat's maxpos
 	// converts to inf and saturates back to maxpos (CodeRabbit on #2208)
 	template<typename T>
@@ -407,8 +418,9 @@ namespace detail {
 		}
 		else if constexpr (computes_in_double_v<T1, T2>) {
 			// exact_in_double_v included: the values are doubles, and the double result rounds into Result,
-			// rounded to odd first where the result type is narrow enough, so it rounds once (#2260)
-			if constexpr (narrow_values_v<T1, T2, Result>) {
+			// rounded to odd first where the result type is narrow enough, so it rounds once (#2260). Not
+			// for a modular result type (wraps_v)
+			if constexpr (narrow_values_v<T1, T2, Result> && !wraps_v<Result>) {
 				double r{};
 				if (op_in_double<op>(lhs, rhs, r)) return Result(r);
 			}
@@ -448,8 +460,8 @@ namespace detail {
 			// first rounded it twice. cfloat<8,6> has one fraction bit, which the intermediate does not
 			// round into (triple_target), and cfloat<8,6>(-24) -= cfloat<9,6>(56) rounded 56 to 64 and
 			// -88 to -96, not -80 to -64 (#2260). Zeros, infinities, NaN and a zero divisor, which
-			// op_in_double declines, keep the left type's own operator.
-			if constexpr (narrow_values_v<T1, T2, T1>) {
+			// op_in_double declines, keep the left type's own operator. Not for a modular left type (wraps_v).
+			if constexpr (narrow_values_v<T1, T2, T1> && !wraps_v<T1>) {
 				double r{};
 				if (op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
 			}

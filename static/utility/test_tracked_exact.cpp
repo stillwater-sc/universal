@@ -730,6 +730,12 @@ namespace {
 			fails += expect_true(f.value() == 0.0f && !f.is_exact() && f.error() > 0.0, "float (1 + 2^-10) 2^-80 * 2^-80 is not exact", reportTestCases);
 			// in float the error is held in double, so it is the exact residual
 			fails += expect_true(f.error() == std::ldexp(1.0 + std::ldexp(1.0, -10), -160), "and its error is the exact product", reportTestCases);
+			// two full significands: the scaled product's low half (rs) lies below float's precision and
+			// is kept in double (CodeRabbit on #2263)
+			const float g = std::ldexp(1.0f + std::ldexp(1.0f, -23), -80);
+			const TrackedExact<float> gg = TrackedExact<float>(g) * TrackedExact<float>(g);
+			fails += expect_true(gg.value() == 0.0f && gg.error() == double(g) * double(g), "float ((1 + 2^-23) 2^-80)^2 error is the exact product", reportTestCases);
+			fails += expect_true(TrackedExact<float>(g).sqr().error() == double(g) * double(g), "and so is its sqr()", reportTestCases);
 		}
 		using L = long double;
 		static_assert(std::is_same_v<TrackedExact<L>::error_type, L>, "TrackedExact<long double> holds its error in long double");

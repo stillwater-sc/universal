@@ -253,9 +253,11 @@ private:
 		const T bs = std::scalbn(b, -eb);
 		T rs;
 		const T ps = detail::tracked_two_prod(as, bs, rs);
-		const T err_s = (ps - std::scalbn(p, -(ea + eb))) + rs;
-		if (err_s == T(0)) return error_type(0);
-		const error_type e = std::abs(std::ldexp(static_cast<error_type>(err_s), ea + eb));
+		// ps - p is exact (p is ps rounded to fewer bits); the sum with rs is formed in error_type, where
+		// T would drop rs: TrackedExact<float> of ((1 + 2^-23) 2^-80)^2 lost 2^-206 (CodeRabbit on #2263)
+		const error_type err_s = static_cast<error_type>(ps - std::scalbn(p, -(ea + eb))) + static_cast<error_type>(rs);
+		if (err_s == error_type(0)) return error_type(0);
+		const error_type e = std::abs(std::ldexp(err_s, ea + eb));
 		return (e == error_type(0)) ? std::numeric_limits<error_type>::denorm_min() : e;
 	}
 
