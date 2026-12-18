@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-17**: [QA Sweep #2257 -- Fixed-Point, Multi-Doubles and Follow-ups (issues #2258, #2259, #2260)](./2026-12-17_qa_sweep_2257_fixedpoint_multidouble_followups.md)
+  - Status: Complete -- PRs #2261, #2262, #2263 merged
 - **2026-12-16**: [Multi-Double defaultfloat and max_digits10 (issues #2252, #2253)](./2026-12-16_multidouble_defaultfloat_max_digits10.md)
   - Status: Complete -- PR #2254 merged
 - **2026-12-15**: [The value<> Decimal Converter (issue #2230)](./2026-12-15_value_decimal_converter.md)
@@ -360,4 +362,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-16
+**Last Updated:** 2026-12-17
