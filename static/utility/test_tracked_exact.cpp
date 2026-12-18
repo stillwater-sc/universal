@@ -736,6 +736,15 @@ namespace {
 			const TrackedExact<float> gg = TrackedExact<float>(g) * TrackedExact<float>(g);
 			fails += expect_true(gg.value() == 0.0f && gg.error() == double(g) * double(g), "float ((1 + 2^-23) 2^-80)^2 error is the exact product", reportTestCases);
 			fails += expect_true(TrackedExact<float>(g).sqr().error() == double(g) * double(g), "and so is its sqr()", reportTestCases);
+			// an error carried into a product stays nonzero when it underflows (CodeRabbit on #2263)
+			const TrackedExact<double> u = TrackedExact<double>(std::ldexp(1.0, -600)) * TrackedExact<double>(std::ldexp(1.0, -500));
+			const TrackedExact<double> h = u * 0.5;
+			fails += expect_true(h.value() == 0.0 && !h.is_exact() && h.error() > 0.0, "(2^-600 * 2^-500) * 0.5 keeps its error", reportTestCases);
+			const TrackedExact<double> v = (u + std::ldexp(1.0, -500)).sqr();
+			fails += expect_true(!v.is_exact() && v.error() > 0.0, "sqr(2^-600 * 2^-500 + 2^-500) keeps its error", reportTestCases);
+			const TrackedExact<double> z = u * 0.0;
+			fails += expect_true(z.value() == 0.0 && z.is_exact(), "a carried error times an exact zero is exact", reportTestCases);
+			fails += expect_true((TrackedExact<double>(0.0) * TrackedExact<double>(3.0)).is_exact(), "an exact zero times 3 is exact", reportTestCases);
 		}
 		using L = long double;
 		static_assert(std::is_same_v<TrackedExact<L>::error_type, L>, "TrackedExact<long double> holds its error in long double");

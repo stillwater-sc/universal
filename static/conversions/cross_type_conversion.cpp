@@ -1263,6 +1263,19 @@ int VerifyExactIntermediate(bool reportTestCases) {
 		if (!(c == F32(6291456.0))) fail("fixpnt<32,4,Modulo> *= fixpnt<31,4,Modulo> past the range is not 6291456");
 		if (!(F32(a * b) == F32(6291456.0))) fail("fixpnt<32,4,Modulo> * fixpnt<31,4,Modulo> past the range is not 6291456");
 	}
+	{
+		// an infinite operand keeps the left type's own compound operator, as before #2260: a saturating
+		// fixpnt converts inf to maxpos first (CodeRabbit on #2263)
+		using F = fixpnt<8, 4, Saturate, uint8_t>;
+		using H = cfloat<16, 5, uint16_t, true, false, false>;
+		H inf; inf.setinf(false);
+		F c(-1.0); c += inf;
+		if (!(c == F(6.9375))) fail("fixpnt<8,4,Saturate>(-1) += binary16(inf) is not -1 + maxpos");
+		F d(-1.0); d -= -inf;   // -inf converts to maxneg = -8
+		if (!(d == F(7.0))) fail("fixpnt<8,4,Saturate>(-1) -= binary16(-inf) is not -1 - maxneg");
+		F m(-1.0); m -= inf;
+		if (!(m == F(-8.0))) fail("fixpnt<8,4,Saturate>(-1) -= binary16(inf) is not maxneg");
+	}
 	// 1.5 / 1.0625 = 1.4118 rounds to 1.375; rounding 1.0625 to 1 first gave 1.5
 	if (!(A(std::ldexp(1.5, -1000)) / B(1.0625) == A(std::ldexp(1.375, -1000)))) fail("cfloat<16,12>(1.5 * 2^-1000) / cfloat<32,8>(1.0625) is not 1.375 * 2^-1000");
 

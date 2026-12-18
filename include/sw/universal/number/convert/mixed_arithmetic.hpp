@@ -459,11 +459,13 @@ namespace detail {
 			// the operation in double, rounded once into the left type: converting the right operand
 			// first rounded it twice. cfloat<8,6> has one fraction bit, which the intermediate does not
 			// round into (triple_target), and cfloat<8,6>(-24) -= cfloat<9,6>(56) rounded 56 to 64 and
-			// -88 to -96, not -80 to -64 (#2260). Zeros, infinities, NaN and a zero divisor, which
-			// op_in_double declines, keep the left type's own operator. Not for a modular left type (wraps_v).
+			// -88 to -96, not -80 to -64 (#2260). NaN, a zero divisor and a result outside double's normal
+			// range, which op_in_double declines, and infinite operands keep the left type's own operator,
+			// as before: fixpnt<8,4,Saturate>(-1) += binary16(inf) is -1 + maxpos = 6.9375, and the double
+			// route gave maxpos 7.9375 (CodeRabbit on #2263). Not for a modular left type (wraps_v).
 			if constexpr (narrow_values_v<T1, T2, T1> && !wraps_v<T1>) {
 				double r{};
-				if (op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
+				if (!is_infinite(lhs) && !is_infinite(rhs) && op_in_double<op>(lhs, rhs, r)) { lhs = T1(r); return; }
 			}
 			apply_compound<op>(lhs, T1(static_cast<double>(rhs)));
 		}

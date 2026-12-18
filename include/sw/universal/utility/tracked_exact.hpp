@@ -242,6 +242,16 @@ private:
 	/// the scaled product ps + rs is exact; p * 2^-(ea+eb) is exact and within a factor 2 of ps, or
 	/// 0, so their difference is exact too (as division does, #2219). A nonzero error below
 	/// error_type's range is stored as its denorm_min.
+	// |v| e, for an error e carried into a product: a nonzero term below error_type's range is
+	// denorm_min, not 0, as division keeps its residual. TrackedExact(2^-600) * 2^-500 is 0 with
+	// error denorm_min, and times 0.5 its error rounded to 0 and read as exact (CodeRabbit on #2263).
+	// An exact zero value, or no error, contributes nothing.
+	static error_type propagated(T v, error_type e) {
+		if (e == error_type(0) || v == T(0)) return error_type(0);
+		const error_type term = std::abs(static_cast<error_type>(v)) * e;
+		return (term == error_type(0)) ? std::numeric_limits<error_type>::denorm_min() : term;
+	}
+
 	static error_type product_error(T a, T b, T p, T residual) {
 		if (!std::isfinite(a) || !std::isfinite(b) || a == T(0) || b == T(0)) return std::abs(static_cast<error_type>(residual));
 		const int ea = std::ilogb(a);
@@ -421,10 +431,9 @@ public:
 		// Error propagation: |a| eb + |b| ea, in common_type<T, double> and only for a nonzero
 		// error: a long double of 2^2000 narrowed to inf in double, and inf * 0 made an exact
 		// product's error NaN
-		using P = std::common_type_t<T, double>;
-		P prop = P(0);
-		if (rhs.cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(value_)) * static_cast<P>(rhs.cumulative_error_);
-		if (cumulative_error_ != 0.0) prop += std::abs(static_cast<P>(rhs.value_)) * static_cast<P>(cumulative_error_);
+		error_type prop = error_type(0);
+		prop += propagated(value_, rhs.cumulative_error_);
+		prop += propagated(rhs.value_, cumulative_error_);
 		error_type total_error = prop + product_error(value_, rhs.value_, prod, err);
 
 		return TrackedExact(prod, total_error, op_count_ + rhs.op_count_ + 1,
@@ -602,8 +611,7 @@ public:
 
 		// Error propagation: (a + ea)^2 = a^2 + 2*a*ea + ea^2; only with an error to propagate:
 		// 2 * |DBL_MAX| * 0 is inf * 0 = NaN, which hid sqr(DBL_MAX)'s infinite error
-		error_type prop_error = error_type(0);
-		if (cumulative_error_ != 0.0) prop_error = error_type(2) * std::abs(static_cast<error_type>(value_)) * cumulative_error_;
+		error_type prop_error = error_type(2) * propagated(value_, cumulative_error_);
 		error_type total_error = prop_error + product_error(value_, value_, sq, err);
 
 		return TrackedExact(sq, total_error, op_count_ + 1, absorptions_);
