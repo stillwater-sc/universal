@@ -20,7 +20,7 @@ namespace {
 using namespace sw::universal;
 using Real = elreal<double>;
 
-// opaque(x): pass x through a volatile so static analysis (cppcheck/Codacy) cannot
+// opaque(x): pass x through a volatile so static analysis (cppcheck) cannot
 // constant-fold the operands. Without this the comparison operators get folded to
 // known truth values and adjacent checks read as duplicateCondition -- and, worse,
 // the operators would not actually be exercised at analysis time.
