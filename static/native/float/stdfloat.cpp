@@ -165,9 +165,10 @@ namespace sw { namespace universal {
 		const unsigned maxpos = std::bit_cast<std::uint16_t>(std::numeric_limits<StdReal>::max());
 		for (unsigned u = 0; u <= maxpos; ++u) {
 			float lo = value(u);
-			// above maxpos, continue the spacing of the top binade
-			float hi = (u < maxpos) ? value(u + 1) : lo + (lo - value(u - 1));
-			float mid = (lo + hi) / 2.0f;   // exact: both ends carry at most 11 significant bits
+			// the gap to the next value; above maxpos, continue the spacing of the top binade.
+			// lo + gap/2 is exact and finite: lo + hi would overflow float in bfloat16's top binade.
+			float gap = (u < maxpos) ? value(u + 1) - lo : lo - value(u - 1);
+			float mid = lo + gap / 2.0f;
 			for (float sign : { 1.0f, -1.0f }) {
 				float x = sign * mid;
 				compare(x);
