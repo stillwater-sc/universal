@@ -16,12 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **utility**: `TrackedExact<T>::error()` returns `std::common_type_t<T, double>`, and a product or square whose residual underflows, or that carries an error below the range, is not exact; TrackedAreal and TrackedShadow measure their error from the encoding below the normal range; TypeAdvisor, `recommendMixedPrecision`, the Autotuner and `PGOOptimizer::recommend` no longer accept types that miss the range or accuracy (`TypeCharacteristics` gains `min_subnormal`) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **areal**: `+`, `-` and `*` with a signalling NaN operand throw `areal_operand_is_nan` under `AREAL_THROW_ARITHMETIC_EXCEPTION` ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **internal**: mixed-type operators computed in double, and compound operators into a cfloat with one fraction bit, round once (`cfloat<8,6>(-24) -= cfloat<9,6>(56)` was -96, is -64) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+- **cfloat, bfloat16**: `nextafter` (and cfloat `nexttoward`) from `-minpos` toward +inf returns -0, was +0; bfloat16 `nextafter` steps maxpos to inf and inf to maxpos (it stopped at both, through the saturating ++/--), and returns a quiet NaN for a NaN target, instead of stepping x ([#2267](https://github.com/stillwater-sc/universal/pull/2267))
 
 ### Fixed
 
 - **dd**: `__int128` operands, internal fill after `+`, float rounded once, max_digits10 34/51/67 ([#2261](https://github.com/stillwater-sc/universal/pull/2261))
 - **fixpnt**: Exact float compares and remainders, -maxneg wraps, dfixpnt casts, BID multiply and long double ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
 - **utility**: Error trackers at underflow, analysis recommenders, dbns quire operands, areal throws, mixed compounds ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
+- **native**: C++23 `<stdfloat>` cross-check, and the nextafter edges it found in cfloat and bfloat16 ([#2267](https://github.com/stillwater-sc/universal/pull/2267))
+
+### CI/CD
+
+- Retire Codacy from the workflow: the README badge, `.codacy.yaml` and the advisory-checks entry are gone, the repository is removed from Codacy and its webhook deleted ([#2269](https://github.com/stillwater-sc/universal/pull/2269))
 
 ### Documentation
 
