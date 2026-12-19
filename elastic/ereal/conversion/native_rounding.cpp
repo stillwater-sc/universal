@@ -15,6 +15,7 @@
 #include <iostream>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 #include <universal/number/ereal/ereal.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -66,6 +67,12 @@ int VerifySpecialCases(bool reportTestCases) {
 	check(tiny == 0.0f && std::signbit(tiny), "float(ereal -1e-60 - 1e-80) is -0");
 	return nrOfFailedTestCases;
 }
+
+// the conversions allocate an expansion for a multi-limb value, so they must let std::bad_alloc
+// through: noexcept would turn it into std::terminate
+static_assert(!noexcept(static_cast<float>(std::declval<const ereal<>&>())), "ereal -> float must not be noexcept");
+static_assert(!noexcept(static_cast<double>(std::declval<const ereal<>&>())), "ereal -> double must not be noexcept");
+static_assert(!noexcept(static_cast<double>(std::declval<const ereal<5, float>&>())), "ereal<5,float> -> double must not be noexcept");
 
 // float limbs whose sum passes float's max, converted to double: the exact sum of the limbs
 // overflowed a float partial sum (max + 2^103 is float's overflow midpoint, which rounds to inf),

@@ -300,14 +300,15 @@ public:
 	ereal& operator=(float rhs)                noexcept { return convert_ieee754(rhs); }
 	ereal& operator=(double rhs)               noexcept { return convert_ieee754(rhs); }
 
-	// conversion operators
-	explicit operator float()            const noexcept { return convert_to_ieee754<float>(); }
-	explicit operator double()           const noexcept { return convert_to_ieee754<double>(); }
+	// conversion operators. Not noexcept: a multi-limb value is rounded through an exact
+	// expansion, which allocates and can throw std::bad_alloc (#2273)
+	explicit operator float()            const { return convert_to_ieee754<float>(); }
+	explicit operator double()           const { return convert_to_ieee754<double>(); }
 
 #if LONG_DOUBLE_SUPPORT
 	ereal(long double iv)                      noexcept { *this = iv; }
 	ereal& operator=(long double rhs)          noexcept { return convert_ieee754(rhs); }
-	explicit operator long double()      const noexcept { return convert_to_ieee754<long double>(); }
+	explicit operator long double()      const { return convert_to_ieee754<long double>(); }
 #endif 
 
 	// An ereal always converts from and to its own limb type. For float and double the
@@ -321,7 +322,7 @@ public:
 	template<typename Limb, std::enable_if_t<std::is_same_v<Limb, FpType> && !std::is_same_v<Limb, float> && !std::is_same_v<Limb, double>, int> = 0>
 	ereal& operator=(Limb rhs) noexcept { return convert_ieee754(rhs); }
 	template<typename Limb, std::enable_if_t<std::is_same_v<Limb, FpType> && !std::is_same_v<Limb, float> && !std::is_same_v<Limb, double>, int> = 0>
-	explicit operator Limb() const noexcept { return convert_to_ieee754<Limb>(); }
+	explicit operator Limb() const { return convert_to_ieee754<Limb>(); }
 
 	// Component access
 	constexpr FpType  operator[](size_t i) const noexcept { return _limb[i]; }
@@ -1257,7 +1258,7 @@ protected:
 	// is the nearest value of Real.
 	template<typename Real,
 		typename = typename std::enable_if< std::is_floating_point<Real>::value, Real >::type>
-	Real convert_to_ieee754() const noexcept {
+	Real convert_to_ieee754() const {
 		if (_limb.empty()) return Real(0);
 		// Seed the accumulator with the leading (largest-magnitude) component
 		// rather than +0. Starting from +0 would discard the sign of a signed
@@ -1340,7 +1341,7 @@ protected:
 
 	// x as limbs that sum to it exactly: one limb when FpType holds x, more for a wider Real
 	template<typename Real>
-	static std::vector<FpType> split_into_limbs(Real x) noexcept {
+	static std::vector<FpType> split_into_limbs(Real x) {
 		std::vector<FpType> pieces;
 		if constexpr (std::numeric_limits<Real>::digits <= std::numeric_limits<FpType>::digits
 		           && std::numeric_limits<Real>::max_exponent <= std::numeric_limits<FpType>::max_exponent
