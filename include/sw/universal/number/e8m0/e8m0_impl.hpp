@@ -34,6 +34,8 @@
 #include <universal/number/e8m0/e8m0_fwd.hpp>
 #include <universal/number/e8m0/exceptions.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 class e8m0 {
@@ -85,6 +87,14 @@ public:
 	// every source goes through a double, which holds float, int and unsigned exactly, so the
 	// rounding to a power of two happens once (#2106: a double or int was first rounded to float)
 	constexpr explicit e8m0(float iv) noexcept : _bits{} { from_double(static_cast<double>(iv)); }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	explicit constexpr e8m0(Real v) noexcept : e8m0(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr e8m0& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<e8m0, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr explicit e8m0(double iv) noexcept : _bits{} { from_double(iv); }
 	constexpr e8m0(int iv) noexcept : _bits{} { from_double(static_cast<double>(iv)); }
 	constexpr e8m0(unsigned iv) noexcept : _bits{} { from_double(static_cast<double>(iv)); }

@@ -25,6 +25,8 @@
 #include <universal/internal/floatcascade/floatcascade.hpp>   // the arithmetic substrate; its text and
                                                               // stream layers are separate headers now (#1334)
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw::universal {
 
     // Forward declarations
@@ -131,6 +133,14 @@ public:
 
     // raw limb constructor: no argument checking, arguments need to be properly aligned
     constexpr dd_cascade(float h)                noexcept : cascade{} { cascade[0] = h; }
+    // C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+    // carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+    template<stdfloat_type Real>
+    constexpr dd_cascade(Real v) noexcept : dd_cascade(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+    template<stdfloat_type Real>
+    constexpr dd_cascade& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+    template<stdfloat_type Real> requires stdfloat_convertible<dd_cascade, Real, true>
+    explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
     constexpr dd_cascade(double h)               noexcept : cascade{} { cascade[0] = h; }
     constexpr dd_cascade(double h, double l)     noexcept : cascade{} { cascade[0] = h; cascade[1] = l; }
 

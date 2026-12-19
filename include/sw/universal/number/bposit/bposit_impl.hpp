@@ -52,6 +52,8 @@
 #include <universal/number/shared/integer_cast.hpp>
 #include <universal/number/bposit/exceptions.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 template<unsigned _nbits, unsigned _rs, unsigned _es, typename bt = std::uint8_t>
@@ -116,6 +118,14 @@ public:
 	constexpr bposit(unsigned long v)      noexcept : _block{} { *this = v; }
 	constexpr bposit(unsigned long long v) noexcept : _block{} { *this = v; }
 	CONSTEXPRESSION bposit(float v)        noexcept : _block{} { *this = v; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr bposit(Real v) noexcept : bposit(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr bposit& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<bposit, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	CONSTEXPRESSION bposit(double v)       noexcept : _block{} { *this = v; }
 	bposit(long double v)                  noexcept : _block{} { *this = v; }
 

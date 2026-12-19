@@ -48,6 +48,8 @@
 // the building block
 #include <universal/internal/blockdecimal/blockdecimal.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 // arithmetic policy constants (same as fixpnt, constexpr bool with internal linkage)
@@ -131,6 +133,14 @@ public:
 
 	// constructors from floating-point types
 	constexpr dfixpnt(float iv)  : _sign{false}, _block{} { *this = static_cast<double>(iv); }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr dfixpnt(Real v) : dfixpnt(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr dfixpnt& operator=(Real v) { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<dfixpnt, Real, false>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr dfixpnt(double iv) : _sign{false}, _block{} { *this = iv; }
 #if LONG_DOUBLE_SUPPORT
 	constexpr dfixpnt(long double iv) : _sign{false}, _block{} { *this = iv; }

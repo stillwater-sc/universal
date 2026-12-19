@@ -92,6 +92,8 @@
 #include <universal/number/posit/posit_fields_io.hpp>
 #endif
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 // inject internal namespace
@@ -571,6 +573,14 @@ public:
 	constexpr posit(unsigned long initial_value)      noexcept : _block{ 0 } { *this = initial_value; }
 	constexpr posit(unsigned long long initial_value) noexcept : _block{ 0 } { *this = initial_value; }
 	CONSTEXPRESSION posit(float initial_value)        noexcept : _block{ 0 } { *this = initial_value; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr posit(Real v) noexcept : posit(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr posit& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<posit, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	CONSTEXPRESSION posit(double initial_value)       noexcept : _block{ 0 } { *this = initial_value; }
 
 	// assignment operators for native types
