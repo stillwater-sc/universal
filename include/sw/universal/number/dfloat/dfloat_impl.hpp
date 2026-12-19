@@ -56,6 +56,8 @@
 #include <universal/native/constexpr_ldexp.hpp>    // the exact power-of-two scaling of the rounded double
 #include <string_view>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -262,6 +264,14 @@ public:
 	constexpr explicit dfloat(unsigned long iv)      noexcept { clear(); *this = iv; }
 	constexpr explicit dfloat(unsigned long long iv) noexcept { clear(); *this = iv; }
 	constexpr explicit dfloat(float iv)              noexcept { clear(); *this = iv; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	explicit constexpr dfloat(Real v) noexcept : dfloat(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr dfloat& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<dfloat, Real, false>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr explicit dfloat(double iv)             noexcept { clear(); *this = iv; }
 
 	// assignment operators for native types

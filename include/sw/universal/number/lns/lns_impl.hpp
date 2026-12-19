@@ -39,6 +39,8 @@
 #include <universal/internal/bit_manipulation.hpp>
 #include <universal/number/shared/integer_cast.hpp>   // the integer-cast rule (#2104, #2150)
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 		
 	// arithmetic event statistics
@@ -182,6 +184,14 @@ public:
 	constexpr lns(unsigned long initial_value)      noexcept { *this = initial_value; }
 	constexpr lns(unsigned long long initial_value) noexcept { *this = initial_value; }
 	constexpr lns(float initial_value)              noexcept : _block{} { *this = initial_value; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr lns(Real v) noexcept : lns(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr lns& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<lns, Real, false>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr lns(double initial_value)             noexcept : _block{} { *this = initial_value; }
 
 	// assignment operators

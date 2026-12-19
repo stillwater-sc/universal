@@ -60,6 +60,8 @@
 #include <universal/number/qd/exceptions.hpp>
 #include <universal/number/qd/qd_fwd.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 // fwd references to free functions
@@ -148,6 +150,14 @@ public:
 	constexpr qd(unsigned long iv)                  noexcept { *this = iv; }
 	constexpr qd(unsigned long long iv)             noexcept { *this = iv; }
 	constexpr qd(float iv)                          noexcept : x{0} { x[0] = iv; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr qd(Real v) noexcept : qd(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr qd& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<qd, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 
 	// assignment operators for native types
 	constexpr qd& operator=(signed char rhs)        noexcept { return convert_signed(rhs); }

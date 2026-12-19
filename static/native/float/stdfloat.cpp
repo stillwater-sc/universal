@@ -335,8 +335,8 @@ namespace sw { namespace universal {
 		std::cout << '\n';
 	}
 
-	// conversion rank rules (P1467): compile-time checks, plus the run-time check of the
-	// float-widening workaround for constructing a Universal type until #2266 lands
+	// conversion rank rules (P1467) as compile-time checks, and construction of a Universal type
+	// from, and conversion back to, a std type (#2266; every type in stdfloat_conversion.cpp)
 	int VerifyConversionRules() {
 		int nrOfFailedTestCases = 0;
 #if STDFLOAT_HAS_FLOAT32 && STDFLOAT_HAS_FLOAT64
@@ -353,18 +353,20 @@ namespace sw { namespace universal {
 		static_assert(!std::is_convertible_v<float, std::float16_t>);
 		static_assert(!std::is_constructible_v<std::float16_t, float>);
 		static_assert(std::is_same_v<decltype(static_cast<std::float16_t>(1.0f)), std::float16_t>);
-		// Universal types are not yet constructible from the extended types: the float16_t argument is as
-		// close to the int/long/unsigned constructors as to the float one, so the call is ambiguous.
-		// #2266 adds the constructors; flip these asserts when it lands.
-		static_assert(!std::is_convertible_v<std::float16_t, half>);
-		static_assert(!std::is_constructible_v<half, std::float16_t>);
-		// the workaround until then: widen to float first, which is exact
+		// Universal types construct from the extended types (#2266). With only the native
+		// constructors the call was ambiguous: the float16_t argument is as close to the
+		// int/long/unsigned constructors as to the float one. A constrained template constructor
+		// takes it through float, which holds every float16_t exactly.
+		static_assert(std::is_convertible_v<std::float16_t, half>);
+		static_assert(std::is_constructible_v<half, std::float16_t>);
+		// and convert back explicitly, as to float
+		static_assert(std::is_constructible_v<std::float16_t, half> && !std::is_convertible_v<half, std::float16_t>);
 		{
 			std::float16_t x = 0.1f16;
-			half h(static_cast<float>(x));
-			if (std::bit_cast<std::uint16_t>(x) != encoding(h)) {
+			half h = x;
+			if (std::bit_cast<std::uint16_t>(x) != encoding(h) || std::bit_cast<std::uint16_t>(static_cast<std::float16_t>(h)) != encoding(h)) {
 				++nrOfFailedTestCases;
-				std::cout << "FAIL: half(float(std::float16_t)) does not keep the encoding\n";
+				std::cout << "FAIL: half(std::float16_t) and back do not keep the encoding\n";
 			}
 		}
 #endif

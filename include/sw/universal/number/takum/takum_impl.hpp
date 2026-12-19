@@ -66,6 +66,8 @@
 #include <universal/number/shared/integer_cast.hpp>
 #include <universal/number/takum/takum_wide_arithmetic.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw {	namespace universal {
 
 // Forward definitions
@@ -219,6 +221,14 @@ public:
 	constexpr takum(unsigned long initial_value)       noexcept : _block{} { *this = initial_value; }
 	constexpr takum(unsigned long long initial_value)  noexcept : _block{} { *this = initial_value; }
 	constexpr takum(float initial_value)               noexcept : _block{} { *this = initial_value; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr takum(Real v) noexcept : takum(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr takum& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<takum, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr takum(double initial_value)              noexcept : _block{} { *this = initial_value; }
 
 	// assignment operators

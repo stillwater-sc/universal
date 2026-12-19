@@ -44,6 +44,8 @@
 #include <universal/number/dd/exceptions.hpp>
 #include <universal/number/dd/dd_fwd.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 // fwd references to free functions
@@ -135,6 +137,14 @@ public:
 	constexpr dd(unsigned long iv)                  noexcept { *this = iv; }
 	constexpr dd(unsigned long long iv)             noexcept { *this = iv; }
 	constexpr dd(float iv)                          noexcept : hi{ iv }, lo{ 0.0 } {}
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr dd(Real v) noexcept : dd(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr dd& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<dd, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr dd(double iv)                         noexcept : hi{ iv }, lo{ 0.0 } {}
 
 	// assignment operators for native types

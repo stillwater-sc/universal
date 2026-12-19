@@ -33,6 +33,8 @@
 // Forward definitions
 #include <universal/number/rational/rational_fwd.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw {	namespace universal {
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -132,6 +134,14 @@ public:
 	constexpr rational(unsigned long initial_value)      { *this = initial_value; }
 	constexpr rational(unsigned long long initial_value) { *this = initial_value; }
 	constexpr rational(float initial_value)              { *this = initial_value; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr rational(Real v) : rational(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr rational& operator=(Real v) { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<rational, Real, false>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr rational(double initial_value)             { *this = initial_value; }
 
 	// assignment operators

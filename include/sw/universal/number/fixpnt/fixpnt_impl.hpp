@@ -78,6 +78,8 @@ You need the exception types defined, but you have the option to throw them
 #include <universal/utility/scale_tracker.hpp>
 #endif
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 #ifndef SW_UNIVERSAL_MODULO_SATURATE_DEFINED
@@ -250,6 +252,14 @@ public:
 	constexpr fixpnt(unsigned long initial_value)       noexcept : fixpnt{convert(initial_value)} {}
 	constexpr fixpnt(unsigned long long initial_value)  noexcept : fixpnt{convert(initial_value)} {}
 	BIT_CAST_CONSTEXPR fixpnt(float initial_value)      noexcept : fixpnt{convert(initial_value)} {}
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr fixpnt(Real v) noexcept : fixpnt(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr fixpnt& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<fixpnt, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	BIT_CAST_CONSTEXPR fixpnt(double initial_value)     noexcept : fixpnt{convert(initial_value)} {}
 
 	// access operator for bits

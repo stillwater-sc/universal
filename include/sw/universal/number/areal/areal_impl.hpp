@@ -82,6 +82,8 @@
 
 #include <universal/internal/bit_manipulation.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 		
 	constexpr bool AREAL_NIBBLE_MARKER = true;
@@ -262,6 +264,14 @@ public:
 	constexpr areal(unsigned long iv)      noexcept : _block{ 0 } { *this = iv; }
 	constexpr areal(unsigned long long iv) noexcept : _block{ 0 } { *this = iv; }
 	constexpr areal(float iv)              noexcept : _block{ 0 } { *this = iv; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr areal(Real v) noexcept : areal(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr areal& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<areal, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr areal(double iv)             noexcept : _block{ 0 } { *this = iv; }
 	constexpr areal(long double iv)        noexcept : _block{ 0 } { *this = iv; }
 

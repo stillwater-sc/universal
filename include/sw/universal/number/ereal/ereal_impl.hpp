@@ -52,6 +52,8 @@ The exception types are defined, but you have the option to throw them
 #include <universal/number/ereal/exceptions.hpp>
 #include <universal/number/ereal/ereal_fwd.hpp>   // abs(ereal), called before its definition
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 /*
@@ -231,6 +233,14 @@ public:
 	ereal(unsigned long iv)                    noexcept { *this = iv; }
 	ereal(unsigned long long iv)               noexcept { *this = iv; }
 	ereal(float iv)                            noexcept { *this = iv; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr ereal(Real v) noexcept : ereal(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr ereal& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<ereal, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	ereal(double iv)                           noexcept { *this = iv; }
 
 	// string constructor

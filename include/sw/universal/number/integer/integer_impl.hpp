@@ -69,6 +69,8 @@ you need the exception types defined, but you have the option to throw them
 
 #include <universal/internal/bit_manipulation.hpp>
 
+#include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
+
 namespace sw { namespace universal {
 
 enum class IntegerNumberType {
@@ -191,6 +193,14 @@ public:
 	constexpr integer(unsigned long initial_value)      noexcept { *this = initial_value; }
 	constexpr integer(unsigned long long initial_value) noexcept { *this = initial_value; }
 	constexpr integer(float initial_value)              noexcept { *this = initial_value; }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	constexpr integer(Real v) noexcept : integer(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	constexpr integer& operator=(Real v) noexcept { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<integer, Real, true>
+	explicit constexpr operator Real() const { return to_stdfloat<Real>(*this); }
 	constexpr integer(double initial_value)             noexcept { *this = initial_value; }
 	constexpr integer(long double initial_value)        noexcept { *this = initial_value; }
 
