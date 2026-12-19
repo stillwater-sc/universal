@@ -117,8 +117,52 @@ found three defects.
   signals, which stays correct for repositories still on Codacy. `.clang-tidy` already enables
   `clang-analyzer-*` (dead stores) and `performance-*` (`unnecessary-value-param`).
 
+## #2266: construction from and conversion to the `<stdfloat>` types (PR #2271)
+
+**Problem:** `std::float16_t` and `std::bfloat16_t` could not construct any Universal type. P1467
+ranks the conversion to float above the one to double, but not above the int, long and unsigned
+constructors, so the call was ambiguous. No type converted back to a std type.
+
+**Design:** `include/sw/universal/native/stdfloat.hpp` holds the shared concepts. Each of the 25
+scalar types gains three constrained members next to its float constructor:
+
+- **Into a Universal type:** a constructor and an assignment through the exact native carrier
+  (float, or double for `float64_t`), so the value rounds once. The constructor is `explicit`
+  where the type's float constructor is.
+- **To `float32_t` and `float64_t`:** an explicit conversion through the type's own float and
+  double conversions.
+- **To the 16-bit types:** an explicit conversion through double, offered only where every value
+  of the type is a double. A per-type `dyadic` argument rules out lns, dbns, lindex, rational,
+  dfloat and dfixpnt, because `numeric_limits` cannot tell that 2^(1/256) or 1/3 is not a double.
+  `numeric_limits` then rules out the rest: more than 53 digits, or a range wider than double's.
+
+This differs from the issue's bit_cast plan. That plan needs a correct conversion from every type
+to `half`, which nothing verifies. Going through double, gated on exactness, rounds once by
+construction. `std::float128_t` has no exact carrier on every platform, so it is left out.
+
+**Review fixes:**
+
+- **Header availability:** GCC defines the `__STDCPP_*` macros in the compiler, so a standard
+  library without `<stdfloat>` failed to compile every type. `UNIVERSAL_HAS_STDFLOAT` is now set
+  only after the header has been included. Reproduced against a copy of libstdc++ with the header
+  removed.
+- **rational:** the base 8, 10 and 16 specializations were missing the members.
+- **Multi-component values:** added dd and td_cascade values whose lower components break a float
+  tie, which a route through double would get wrong.
+
+**Tests:** `static/native/float/stdfloat_conversion.cpp` covers 32 instantiations:
+
+- construction over all 65536 encodings of both 16-bit types;
+- the out-conversions against Universal's `half` and `bfloat16` rounding, around every rounding
+  midpoint;
+- `static_assert`s on which conversions each type offers.
+
+Mutations caught: cfloat construction through int (72798 failures), the 16-bit route through float
+(71166), lns marked dyadic (a `static_assert`) and `float32_t` through double (3).
+
 ## Still open
 
-- **#2266:** the `<stdfloat>` constructors and conversions. When it lands, flip the tripwire
-  `static_assert`s in `stdfloat.cpp`.
+- **Found in review, not filed (user's call):** the wide bposit and areal configurations' `operator
+  float` goes through double, so it rounds twice: `bposit<64,2,0>` with value 1 + 2^-24 + 2^-61 gives
+  1.0f, not 1 + 2^-23. The `float32_t` conversion inherits this, as `stdfloat.hpp` states.
 - **Optional:** a GCC bug report for the double-rounded 16-bit `std::fma`.
