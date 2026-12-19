@@ -23,7 +23,9 @@
 // the type's own float or double constructor: X(v) is X(float(v)), or X(double(v)) for float64_t.
 //
 // Out of a Universal type: float32_t and float64_t come from the type's own float and double
-// conversions, and the cast to the std type is exact. float16_t and bfloat16_t go through double,
+// conversions, and the cast to the std type is exact. They round as those conversions do: where a
+// type's operator float goes through double (wide bposit and areal configurations), a value
+// within half a double ulp of a float midpoint rounds twice, as float(x) does. float16_t and bfloat16_t go through double,
 // which rounds only once when every value of the type is a double: every value is a dyadic
 // rational (the dyadic argument, which each type states: false for lns, dbns, lindex, rational and
 // the decimal types), the radix is 2, there are at most 53 digits, and the exponent range is

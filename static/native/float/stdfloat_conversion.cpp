@@ -190,6 +190,25 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
+	// multi-component values whose lower components break a float tie: 1 + 2^-24 is the midpoint
+	// between 1 and 1 + 2^-23, and 2^-54 lifts it above, so float32_t must be 1 + 2^-23. A route
+	// through double rounds the lower component away and the tie to even, giving 1. Samples built
+	// from a double, as in VerifyConversion32_64, leave the lower components zero and miss this.
+	int VerifyTieBreakingLowerComponents(bool reportTestCases) {
+		int nrOfFailedTestCases = 0;
+		const float expected = 1.0f + 0x1p-23f;
+		auto check = [&](const char* name, std::float32_t r, float want) {
+			if (static_cast<float>(r) != want) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cout << "FAIL: " << name << " -> float32_t of +/-(1 + 2^-24 + 2^-54) is " << static_cast<float>(r) << '\n';
+			}
+		};
+		check("dd", static_cast<std::float32_t>(dd(1.0 + 0x1p-24, 0x1p-54)), expected);
+		check("-dd", static_cast<std::float32_t>(-dd(1.0 + 0x1p-24, 0x1p-54)), -expected);
+		check("td_cascade", static_cast<std::float32_t>(td_cascade(1.0 + 0x1p-24, 0x1p-54, 0.0)), expected);
+		return nrOfFailedTestCases;
+	}
+
 	// which conversions the type offers, and the explicitness of the constructor matches float's
 	template<typename X, bool offers16>
 	constexpr bool conversions_offered() {
@@ -290,6 +309,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dd_cascade, false>(reportTestCases, "dd_cascade"), "dd_cascade", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<td_cascade, false>(reportTestCases, "td_cascade"), "td_cascade", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<qd_cascade, false>(reportTestCases, "qd_cascade"), "qd_cascade", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyTieBreakingLowerComponents(reportTestCases), "dd/td_cascade", "float32_t tie");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dfloat<7, 6>, false>(reportTestCases, "dfloat<7,6>"), "dfloat<7,6>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<hfloat<6, 7>, false>(reportTestCases, "hfloat<6,7>"), "hfloat<6,7>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dfixpnt<8, 4>, false>(reportTestCases, "dfixpnt<8,4>"), "dfixpnt<8,4>", "stdfloat");
