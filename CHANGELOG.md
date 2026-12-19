@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **internal**: mixed-type operators computed in double, and compound operators into a cfloat with one fraction bit, round once (`cfloat<8,6>(-24) -= cfloat<9,6>(56)` was -96, is -64) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **cfloat, bfloat16**: `nextafter` (and cfloat `nexttoward`) from `-minpos` toward +inf returns -0, was +0; bfloat16 `nextafter` steps maxpos to inf and inf to maxpos (it stopped at both, through the saturating ++/--), and returns a quiet NaN for a NaN target, instead of stepping x ([#2267](https://github.com/stillwater-sc/universal/pull/2267))
 
+### Added
+
+- **native**: every scalar number system constructs from and converts to the C++23 `<stdfloat>` types (`std::float16_t`, `bfloat16_t`, `float32_t`, `float64_t`). Construction goes through the exact native carrier, so it rounds once and equals `X(float(v))`; the conversions are explicit. The 16-bit out-conversion goes through double and is offered only where every value of the type is a double (cfloat, bfloat16, posit, bposit, fixpnt, areal, takum, microfloat, e8m0, integer), so it never rounds twice. `std::float128_t` is not supported, and without C++23 `<stdfloat>` nothing changes ([#2271](https://github.com/stillwater-sc/universal/pull/2271))
+
 ### Fixed
 
 - **dd**: `__int128` operands, internal fill after `+`, float rounded once, max_digits10 34/51/67 ([#2261](https://github.com/stillwater-sc/universal/pull/2261))
