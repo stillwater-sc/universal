@@ -588,6 +588,14 @@ public:
 	rational(unsigned long v)      { *this = static_cast<unsigned long long>(v); }
 	rational(unsigned long long v) { n = v; d = 1; }
 	rational(float v)              { *this = static_cast<double>(v); }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	rational(Real v) : rational(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	rational& operator=(Real v) { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<rational, Real, false>
+	explicit operator Real() const { return to_stdfloat<Real>(*this); }
 	rational(double v)             { *this = v; }
 
 	rational& operator=(signed char rhs)        { n = static_cast<long long>(rhs); d = 1; return *this; }
@@ -775,6 +783,14 @@ public:
 	rational(unsigned long v)      { *this = static_cast<unsigned long long>(v); }
 	rational(unsigned long long v) { n = v; d = 1; }
 	rational(float v)              { *this = static_cast<double>(v); }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	rational(Real v) : rational(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	rational& operator=(Real v) { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<rational, Real, false>
+	explicit operator Real() const { return to_stdfloat<Real>(*this); }
 	rational(double v)             { *this = v; }
 
 	rational& operator=(signed char rhs)        { n = static_cast<long long>(rhs); d = 1; return *this; }
@@ -960,6 +976,14 @@ public:
 	rational(unsigned long v)      { *this = static_cast<unsigned long long>(v); }
 	rational(unsigned long long v) { n = v; d = 1; }
 	rational(float v)              { *this = static_cast<double>(v); }
+	// C++23 <stdfloat>: std::float16_t, bfloat16_t, float32_t and float64_t through their exact native
+	// carrier, so the value rounds once, as from float or double (#2266, universal/native/stdfloat.hpp)
+	template<stdfloat_type Real>
+	rational(Real v) : rational(static_cast<stdfloat_carrier_t<Real>>(v)) {}
+	template<stdfloat_type Real>
+	rational& operator=(Real v) { return *this = static_cast<stdfloat_carrier_t<Real>>(v); }
+	template<stdfloat_type Real> requires stdfloat_convertible<rational, Real, false>
+	explicit operator Real() const { return to_stdfloat<Real>(*this); }
 	rational(double v)             { *this = v; }
 
 	rational& operator=(signed char rhs)        { n = static_cast<long long>(rhs); d = 1; return *this; }

@@ -40,7 +40,13 @@
 #if (__cplusplus > 202002L) && defined(__has_include)
 #if __has_include(<stdfloat>)
 #include <stdfloat>
+// GCC defines the __STDCPP_*_T__ macros in the compiler, whatever the standard library: the
+// types they name exist only when the library's <stdfloat> has been included as well
+#define UNIVERSAL_HAS_STDFLOAT 1
 #endif
+#endif
+#ifndef UNIVERSAL_HAS_STDFLOAT
+#define UNIVERSAL_HAS_STDFLOAT 0
 #endif
 
 namespace sw { namespace universal {
@@ -49,16 +55,16 @@ namespace sw { namespace universal {
 	template<typename T>
 	struct stdfloat_carrier {};
 
-#if defined(__STDCPP_FLOAT16_T__)
+#if UNIVERSAL_HAS_STDFLOAT && defined(__STDCPP_FLOAT16_T__)
 	template<> struct stdfloat_carrier<std::float16_t>  { using type = float; };
 #endif
-#if defined(__STDCPP_BFLOAT16_T__)
+#if UNIVERSAL_HAS_STDFLOAT && defined(__STDCPP_BFLOAT16_T__)
 	template<> struct stdfloat_carrier<std::bfloat16_t> { using type = float; };
 #endif
-#if defined(__STDCPP_FLOAT32_T__)
+#if UNIVERSAL_HAS_STDFLOAT && defined(__STDCPP_FLOAT32_T__)
 	template<> struct stdfloat_carrier<std::float32_t>  { using type = float; };
 #endif
-#if defined(__STDCPP_FLOAT64_T__)
+#if UNIVERSAL_HAS_STDFLOAT && defined(__STDCPP_FLOAT64_T__)
 	template<> struct stdfloat_carrier<std::float64_t>  { using type = double; };
 #endif
 

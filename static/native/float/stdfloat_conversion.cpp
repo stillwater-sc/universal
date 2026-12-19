@@ -54,7 +54,9 @@
 #include <universal/number/einteger/einteger.hpp>
 #include <universal/verification/test_suite.hpp>
 
-#if defined(__STDCPP_FLOAT16_T__) && defined(__STDCPP_BFLOAT16_T__) && defined(__STDCPP_FLOAT32_T__) && defined(__STDCPP_FLOAT64_T__)
+// universal/native/stdfloat.hpp sets UNIVERSAL_HAS_STDFLOAT only when <stdfloat> was included:
+// GCC defines the __STDCPP_* macros even for a standard library that lacks the header
+#if UNIVERSAL_HAS_STDFLOAT && defined(__STDCPP_FLOAT16_T__) && defined(__STDCPP_BFLOAT16_T__) && defined(__STDCPP_FLOAT32_T__) && defined(__STDCPP_FLOAT64_T__)
 #define STDFLOAT_CONVERSION_AVAILABLE 1
 #else
 #define STDFLOAT_CONVERSION_AVAILABLE 0
@@ -280,6 +282,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dbns<8, 3>, false>(reportTestCases, "dbns<8,3>"), "dbns<8,3>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<lindex<16>, false>(reportTestCases, "lindex<16>"), "lindex<16>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<rational<16>, false>(reportTestCases, "rational<16>"), "rational<16>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<rational<8, base8>, false>(reportTestCases, "rational<8,base8>"), "rational<8,base8>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<rational<8, base10>, false>(reportTestCases, "rational<8,base10>"), "rational<8,base10>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<rational<8, base16>, false>(reportTestCases, "rational<8,base16>"), "rational<8,base16>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dd, false>(reportTestCases, "dd"), "dd", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<qd, false>(reportTestCases, "qd"), "qd", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dd_cascade, false>(reportTestCases, "dd_cascade"), "dd_cascade", "stdfloat");
