@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-18**: [C++23 `<stdfloat>` Cross-Check and Codacy Retirement (issues #2265, #2266, #2268)](./2026-12-18_stdfloat_crosscheck_codacy_retirement.md)
+  - Status: Complete -- PRs #2267, #2269 merged
 - **2026-12-17**: [QA Sweep #2257 -- Fixed-Point, Multi-Doubles and Follow-ups (issues #2258, #2259, #2260)](./2026-12-17_qa_sweep_2257_fixedpoint_multidouble_followups.md)
   - Status: Complete -- PRs #2261, #2262, #2263 merged
 - **2026-12-16**: [Multi-Double defaultfloat and max_digits10 (issues #2252, #2253)](./2026-12-16_multidouble_defaultfloat_max_digits10.md)
@@ -362,4 +364,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-17
+**Last Updated:** 2026-12-18
