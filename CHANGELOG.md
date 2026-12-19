@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **native**: every scalar number system constructs from and converts to the C++23 `<stdfloat>` types (`std::float16_t`, `bfloat16_t`, `float32_t`, `float64_t`). Construction goes through the exact native carrier, so it rounds once and equals `X(float(v))`; the conversions are explicit. The 16-bit out-conversion goes through double and is offered only where every value of the type is a double (cfloat, bfloat16, posit, bposit, fixpnt, areal, takum, microfloat, e8m0, integer), so it never rounds twice. `std::float128_t` is not supported, and without C++23 `<stdfloat>` nothing changes ([#2271](https://github.com/stillwater-sc/universal/pull/2271))
+- **native**: the bposit, areal and ereal native-rounding tests check conversions to long double at its midpoints, x87 extended and binary128, including the subnormals and the overflow threshold; they skip, with the reason printed, where long double is double or IBM double-double ([#2278](https://github.com/stillwater-sc/universal/pull/2278))
 
 ### Fixed
 
