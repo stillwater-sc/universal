@@ -67,6 +67,36 @@ int VerifySpecialCases(bool reportTestCases) {
 	return nrOfFailedTestCases;
 }
 
+// float limbs whose sum passes float's max, converted to double: the exact sum of the limbs
+// overflowed a float partial sum (max + 2^103 is float's overflow midpoint, which rounds to inf),
+// and a candidate at that midpoint could not be split back into float limbs
+int VerifyBeyondLimbMax(bool reportTestCases) {
+	int nrOfFailedTestCases = 0;
+	auto check = [&](bool ok, const char* what) {
+		if (ok) return;
+		++nrOfFailedTestCases;
+		if (reportTestCases) std::cout << "FAIL: " << what << '\n';
+	};
+	using E = ereal<5, float>;
+	const double x = 0x1p128 - 0x1p103 - 0x1p75;            // limbs float max, 2^103, -2^75
+	const E e(x);
+	check(double(e) == x, "double(ereal<5,float> 2^128 - 2^103 - 2^75) is exact");
+	check(double(-e) == -x, "double(-(2^128 - 2^103 - 2^75)) is exact");
+	check(float(e) == std::numeric_limits<float>::max(), "float(ereal<5,float> 2^128 - 2^103 - 2^75) is float max");
+#if LONG_DOUBLE_SUPPORT
+	// float's overflow midpoint (ereal<5,float>(m) itself is inf, as the constructor narrows)
+	const double m = 0x1p128 - 0x1p103;
+	if constexpr (std::numeric_limits<long double>::digits >= 58) {
+		// 2^128 - 2^103 - 2^70: 58 bits; the double nearest is the midpoint 2^128 - 2^103
+		const long double y = 0x1p128L - 0x1p103L - 0x1p70L;
+		check(double(E(y)) == m, "double(ereal<5,float> 2^128 - 2^103 - 2^70) is 2^128 - 2^103");
+		check(float(E(y)) == std::numeric_limits<float>::max(), "float(ereal<5,float> 2^128 - 2^103 - 2^70) is float max");
+		check(static_cast<long double>(E(y)) == y, "long double(ereal<5,float> 2^128 - 2^103 - 2^70) is exact");
+	}
+#endif
+	return nrOfFailedTestCases;
+}
+
 }  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -102,6 +132,7 @@ try {
 #if REGRESSION_LEVEL_1
 	unsigned checked = 0;
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases(reportTestCases), "ereal", "special cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyBeyondLimbMax(reportTestCases), "ereal<5,float>", "beyond the limb's max");
 
 	const std::vector<float> floatAnchors = float_midpoint_anchors(true, true);   // 13, zero among them
 	const std::vector<int> ks = { 1, 2, 5, 10, 30, 60, 200, 800 };

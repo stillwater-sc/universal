@@ -1271,22 +1271,40 @@ protected:
 			return sum;
 		}
 
-		// the exact value, as a non-overlapping expansion in decreasing magnitude
+		// The exact value, as a non-overlapping expansion in decreasing magnitude. Limbs that sum
+		// past the limb type's max (float limbs of a value near 2^128, converted to double) overflow
+		// a partial sum, and the expansion fills with NaN: then the whole comparison is done on the
+		// value scaled by 2^-2, which no sum of finite limbs overflows. A limb that the scaling would
+		// round (below 4 * denorm_min) is far below every other bit by then, and stands in as the
+		// smallest limb of its sign: it can only break a tie.
+		int shift = 0;
 		std::vector<FpType> v;
 		for (const FpType& l : _limb) v = expansion_ops::grow_expansion<FpType>(v, l);
+		bool overflowed = false;
+		for (const FpType& component : v) if (!std::isfinite(component)) { overflowed = true; break; }
+		if (overflowed) {
+			shift = -2;
+			v.clear();
+			for (const FpType& l : _limb) {
+				FpType scaled = std::ldexp(l, shift);
+				if (std::ldexp(scaled, -shift) != l) scaled = std::copysign(std::numeric_limits<FpType>::denorm_min(), l);
+				v = expansion_ops::grow_expansion<FpType>(v, scaled);
+			}
+		}
 		if (expansion_ops::sign_adaptive<FpType>(v) == 0) return Real(0);   // cancelling limbs: +0, as the sum gave
 
 		// a candidate within a few ulps of the answer, accumulated in the wider of the two types
 		using Wide = std::conditional_t<(std::numeric_limits<Real>::digits >= std::numeric_limits<FpType>::digits), Real, FpType>;
 		Wide approx = Wide(0);
 		for (std::size_t i = v.size(); i-- > 0; ) approx += static_cast<Wide>(v[i]);
-		Real c = narrow_to<Real>(approx);
+		Real c = narrow_to<Real>(std::ldexp(approx, -shift));
 		if (std::isinf(c)) c = std::copysign(std::numeric_limits<Real>::max(), c);
 
+		// v is in units of 2^-shift; so are c and h, scaled exactly (they are far from Real's subnormals)
 		const Real inf = std::numeric_limits<Real>::infinity();
 		for (;;) {
 			std::vector<FpType> d = v;                           // d = v - c, exactly
-			for (FpType piece : split_into_limbs(-c)) d = expansion_ops::grow_expansion<FpType>(d, piece);
+			for (FpType piece : split_into_limbs(std::ldexp(-c, shift))) d = expansion_ops::grow_expansion<FpType>(d, piece);
 			const int dir = expansion_ops::sign_adaptive<FpType>(d);
 			if (dir == 0) return c;
 			const Real n = std::nextafter(c, dir > 0 ? inf : -inf);   // the neighbour toward v
@@ -1295,7 +1313,7 @@ protected:
 			// t = 2|d| - h: below zero c is nearest, zero a tie, above zero n is at least as near
 			std::vector<FpType> t;
 			for (FpType component : d) t.push_back(component * FpType(dir > 0 ? 2 : -2));
-			for (FpType piece : split_into_limbs(-h)) t = expansion_ops::grow_expansion<FpType>(t, piece);
+			for (FpType piece : split_into_limbs(std::ldexp(-h, shift))) t = expansion_ops::grow_expansion<FpType>(t, piece);
 			const int cmp = expansion_ops::sign_adaptive<FpType>(t);
 			if (cmp < 0) return c;
 			if (std::isinf(n)) return n;                         // at or past max + ulp(max)/2
@@ -1333,8 +1351,11 @@ protected:
 		else {
 			Real rest = x;
 			while (rest != Real(0)) {
-				const FpType piece = narrow_to<FpType>(rest);
-				if (piece == FpType(0) || !std::isfinite(piece)) break;   // outside the limb range
+				FpType piece = narrow_to<FpType>(rest);
+				// at or past the limb type's overflow threshold the rounded piece is infinite: max is a
+				// piece too, and the remainder after it is exact (rest is within a factor 2 of max)
+				if (!std::isfinite(piece)) piece = std::copysign(std::numeric_limits<FpType>::max(), piece);
+				if (piece == FpType(0)) break;                           // below the limb range
 				pieces.push_back(piece);
 				rest -= static_cast<Real>(piece);
 			}
