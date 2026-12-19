@@ -1,4 +1,4 @@
-// native_rounding.cpp: bposit to float, double and long double rounds once (#2273)
+// native_rounding.cpp: bposit to float, double and long double rounds once (#2273, #2276)
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -100,6 +100,43 @@ int VerifyEncodedMidpoints(bool reportTestCases, unsigned& checked) {
 	return nrOfFailedTestCases;
 }
 
+// into long double (#2276). A bposit has at most 62 significand bits, so every normal value is
+// a long double exactly, x87 extended or binary128: the conversion rounds only into the long
+// double subnormals and past max. bposit<64,4,13> reaches both, with scales to +/-24575 and 47
+// significand bits or more. The anchors are multiples of the smallest subnormal, so the values
+// beside them need at most 11 + 1 + k bits; for a long double below the bposit's significand,
+// that leaves room for deltas to 2^-30 of the spacing. A template, so that the sections a
+// platform cannot run are not instantiated there.
+template<typename LongDouble = long double>
+int VerifyLongDoubleMidpoints(bool reportTestCases) {
+	if constexpr (long_double_midpoints_supported()) {
+		using B = bposit<64, 4, 13>;
+		unsigned checked = 0;
+		const LongDouble dmin = std::numeric_limits<LongDouble>::denorm_min();
+		const std::vector<LongDouble> anchors = { LongDouble(0), dmin, LongDouble(3) * dmin, LongDouble(0x155) * dmin, LongDouble(0x2aa) * dmin };
+		int f = VerifyNativeRoundingMidpoints<B, LongDouble>(anchors, { 1, 2, 5, 10, 20, 30 }, "bposit<64,4,13> -> long double", reportTestCases, checked);
+		f += expect_checked(checked, 5u * 2u * (2u + 2u * 6u) - 2u, "bposit<64,4,13> -> long double", reportTestCases);
+		// the normal range is exact, and past max is infinity
+		auto check = [&](bool ok, const char* what) {
+			if (ok) return;
+			++f;
+			if (reportTestCases) std::cout << "FAIL: " << what << '\n';
+		};
+		constexpr int maxExp = std::numeric_limits<LongDouble>::max_exponent;   // 2^maxExp is the first power past max
+		const LongDouble top = std::ldexp(LongDouble(1), maxExp - 1);
+		const B btop(top);
+		check(static_cast<LongDouble>(btop) == top, "long double(bposit<64,4,13> 2^(max_exponent - 1)) is exact");
+		check(static_cast<LongDouble>(btop * B(2)) == std::numeric_limits<LongDouble>::infinity(), "long double(bposit<64,4,13> 2^max_exponent) is inf");
+		check(static_cast<LongDouble>(-(btop * B(2))) == -std::numeric_limits<LongDouble>::infinity(), "long double(bposit<64,4,13> -2^max_exponent) is -inf");
+		const LongDouble wide = std::ldexp(LongDouble(0x1.23456789abp0), -16000);       // 41 bits, a normal long double
+		check(static_cast<LongDouble>(B(wide)) == wide, "long double(bposit<64,4,13> 0x1.23456789abp-16000) is exact");
+		return f;
+	}
+	else {
+		return ReportLongDoubleMidpointsSkipped("bposit<64,4,13>", reportTestCases);
+	}
+}
+
 }  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -166,6 +203,7 @@ try {
 		}
 		nrOfFailedTestCases += ReportTestResult(f, "bposit<16,5,2>", "exact values");
 	}
+	nrOfFailedTestCases += ReportTestResult(VerifyLongDoubleMidpoints(reportTestCases), "bposit<64,4,13>", "long double midpoints");
 #endif
 #if REGRESSION_LEVEL_2
 #endif

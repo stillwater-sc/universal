@@ -1,4 +1,4 @@
-// native_rounding.cpp: ereal to float, double and long double rounds once (#2273)
+// native_rounding.cpp: ereal to float, double and long double rounds once (#2273, #2276)
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -104,6 +104,24 @@ int VerifyBeyondLimbMax(bool reportTestCases) {
 	return nrOfFailedTestCases;
 }
 
+// into long double (#2276): double limbs hold the midpoints of an x87 extended or binary128
+// long double, and deltas far below them, within double's exponent range. A template, so that
+// the sections a platform cannot run are not instantiated there.
+template<typename LongDouble = long double>
+int VerifyLongDoubleMidpoints(bool reportTestCases) {
+	if constexpr (long_double_midpoints_supported()) {
+		using E = ereal<>;
+		unsigned checked = 0;
+		const std::vector<LongDouble> anchors = long_double_midpoint_anchors(false, false, 500);   // 7
+		int f = VerifyNativeRoundingMidpoints<E, LongDouble>(anchors, { 1, 2, 5, 10, 30, 60, 200, 400 }, "ereal<> -> long double", reportTestCases, checked);
+		f += expect_checked(checked, cases(7, false, 8), "ereal<> -> long double", reportTestCases);
+		return f;
+	}
+	else {
+		return ReportLongDoubleMidpointsSkipped("ereal<>", reportTestCases);
+	}
+}
+
 }  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -169,6 +187,7 @@ try {
 		f += expect_checked(checked, cases(5, false, 6), "ereal<5,float> -> double", reportTestCases);
 		nrOfFailedTestCases += ReportTestResult(f, "ereal<5,float>", "double midpoints");
 	}
+	nrOfFailedTestCases += ReportTestResult(VerifyLongDoubleMidpoints(reportTestCases), "ereal<>", "long double midpoints");
 #endif
 #if REGRESSION_LEVEL_2
 #endif

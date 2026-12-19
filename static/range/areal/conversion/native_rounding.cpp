@@ -1,4 +1,4 @@
-// native_rounding.cpp: areal to float, double and long double rounds once (#2273)
+// native_rounding.cpp: areal to float, double and long double rounds once (#2273, #2276)
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -52,6 +52,25 @@ int VerifyIssueValues(bool reportTestCases) {
 // the number of cases VerifyNativeRoundingMidpoints builds for nAnchors anchors (zero among them
 // or not) and nk deltas, when the type holds them all
 unsigned cases(unsigned nAnchors, bool zero, unsigned nk) { return nAnchors * 2u * (2u + 2u * nk) - (zero ? 2u : 0u); }
+
+// into long double (#2276): areal<160,15> has long double's exponent range, one binade more, and
+// 144 significand bits, past both the x87 extended (64) and the binary128 (113) precisions, so
+// it holds the midpoints of either beside the subnormals, at 2^+/-16000 and at max. A template,
+// so that the sections a platform cannot run are not instantiated there.
+template<typename LongDouble = long double>
+int VerifyLongDoubleMidpoints(bool reportTestCases) {
+	if constexpr (long_double_midpoints_supported()) {
+		using A = areal<160, 15>;
+		unsigned checked = 0;
+		const std::vector<LongDouble> anchors = long_double_midpoint_anchors(true, true, 16000);   // 17, zero among them
+		int f = VerifyNativeRoundingMidpoints<A, LongDouble>(anchors, { 1, 2, 5, 10, 20, 30 }, "areal<160,15> -> long double", reportTestCases, checked);
+		f += expect_checked(checked, cases(17, true, 6), "areal<160,15> -> long double", reportTestCases);
+		return f;
+	}
+	else {
+		return ReportLongDoubleMidpointsSkipped("areal<160,15>", reportTestCases);
+	}
+}
 
 }  // namespace
 
@@ -107,6 +126,7 @@ try {
 		f += expect_checked(checked, cases(13, true, 6), "areal<64,11> -> float", reportTestCases);
 		nrOfFailedTestCases += ReportTestResult(f, "areal<64,11>", "float midpoints");
 	}
+	nrOfFailedTestCases += ReportTestResult(VerifyLongDoubleMidpoints(reportTestCases), "areal<160,15>", "long double midpoints");
 #endif
 #if REGRESSION_LEVEL_2
 	{
