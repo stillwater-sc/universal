@@ -162,7 +162,47 @@ Mutations caught: cfloat construction through int (72798 failures), the 16-bit r
 
 ## Still open
 
-- **Found in review, not filed (user's call):** the wide bposit and areal configurations' `operator
-  float` goes through double, so it rounds twice: `bposit<64,2,0>` with value 1 + 2^-24 + 2^-61 gives
-  1.0f, not 1 + 2^-23. The `float32_t` conversion inherits this, as `stdfloat.hpp` states.
+- **Found in review:** the wide bposit and areal configurations' `operator float` rounded twice.
+  Filed as #2273 and fixed on 2026-12-19 by #2274 (below), together with ereal.
 - **Optional:** a GCC bug report for the double-rounded 16-bit `std::fma`.
+
+## 2026-12-19: native conversions round once (#2273, PR #2274)
+
+**Problem:** bposit, areal and ereal rounded more than once on the way to float, double and long
+double, so a value just above a midpoint of the target rounded onto the midpoint and then to
+even. bposit's `operator float` went through double, and its `to_native` applied the scale after a
+rounding (a second rounding into the float subnormals). areal summed its fraction bit by bit in
+the target type. ereal added its limbs in the target type. The probe also showed areal<64,11> wrong
+for a value double holds exactly.
+
+**Fix:**
+
+- **`native/round_bits_to_native.hpp`** (new): rounds a significand, given bit by bit, in one
+  step: nearest even, with the target's subnormal precision and overflow to infinity. bposit and
+  areal use it.
+- **ereal:** the limbs are summed exactly into a non-overlapping expansion. A candidate moves to a
+  neighbour while the exact signs of v - c and 2|v - c| - ulp say the neighbour is nearer. One limb,
+  zeros and non-finite values keep the plain sum.
+
+**Tests:** `verification/native_rounding_midpoints.hpp` builds values at, just above and just
+below midpoints: ties to even and to odd, binade carries, wide exponents, the float subnormals and
+float max. Each value is used only if the type holds it exactly, and each test requires the exact
+number of cases to be built. bposit<64,2,0> holds nothing below 2^-2, so its values are built from
+encodings. There are new `native_rounding.cpp` tests for each of the three types, and the
+`float32_t` tie test covers them. Against main's headers every new section fails except
+bposit<64,6,5>'s float section, where the old route was exact; a mutation calling the old
+`to_native` directly for float fails it 16 times.
+
+**Review fixes:**
+
+- **Local CodeRabbit:** ereal<5,float> converted to double near 2^128. The exact sum overflowed a
+  float partial sum (now done on the value scaled by 2^-2), and a candidate at float's overflow
+  threshold could not be split into float limbs (float max is now the piece).
+- **GitHub CodeRabbit:** the conversions allocate, so ereal's conversion operators are no longer
+  `noexcept`, as with its other allocating members. `static_assert`s guard this.
+
+**Decision:** the merge commit carries a `BEHAVIOUR-CHANGE` footer, which git-cliff reads, because
+results near a midpoint move by one ulp.
+
+**Still open:** long double targets are covered only through the shared helper's design. The test
+driver builds values from doubles, so it does not check a 64-bit or 113-bit long double target.

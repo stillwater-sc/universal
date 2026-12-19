@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **areal**: `+`, `-` and `*` with a signalling NaN operand throw `areal_operand_is_nan` under `AREAL_THROW_ARITHMETIC_EXCEPTION` ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **internal**: mixed-type operators computed in double, and compound operators into a cfloat with one fraction bit, round once (`cfloat<8,6>(-24) -= cfloat<9,6>(56)` was -96, is -64) ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **cfloat, bfloat16**: `nextafter` (and cfloat `nexttoward`) from `-minpos` toward +inf returns -0, was +0; bfloat16 `nextafter` steps maxpos to inf and inf to maxpos (it stopped at both, through the saturating ++/--), and returns a quiet NaN for a NaN target, instead of stepping x ([#2267](https://github.com/stillwater-sc/universal/pull/2267))
+- **bposit, areal, ereal**: conversion to float, double and long double rounds once, to nearest even. A value just above a midpoint of the target rounded onto the midpoint and then to even: `float(bposit<64,2,0>(1 + 2^-24 + 2^-61))`, `float(areal<80,15>(1 + 2^-24 + 2^-56))`, `float(areal<64,11>(1 + 2^-24 + 2^-51))` and the ereal limbs 1 + 2^-24, 2^-56 gave 1, are 1 + 2^-23; bposit into the float subnormals rounded twice as well. ereal's conversions are no longer `noexcept`: a multi-limb value is rounded through an exact expansion, which allocates ([#2274](https://github.com/stillwater-sc/universal/pull/2274))
 
 ### Added
 
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **fixpnt**: Exact float compares and remainders, -maxneg wraps, dfixpnt casts, BID multiply and long double ([#2262](https://github.com/stillwater-sc/universal/pull/2262))
 - **utility**: Error trackers at underflow, analysis recommenders, dbns quire operands, areal throws, mixed compounds ([#2263](https://github.com/stillwater-sc/universal/pull/2263))
 - **native**: C++23 `<stdfloat>` cross-check, and the nextafter edges it found in cfloat and bfloat16 ([#2267](https://github.com/stillwater-sc/universal/pull/2267))
+- **native**: Round bposit, areal and ereal to float, double and long double once ([#2274](https://github.com/stillwater-sc/universal/pull/2274))
 
 ### CI/CD
 
