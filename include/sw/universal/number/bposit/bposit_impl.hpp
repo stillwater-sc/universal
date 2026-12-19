@@ -52,6 +52,7 @@
 #include <universal/number/shared/integer_cast.hpp>
 #include <universal/number/bposit/exceptions.hpp>
 
+#include <universal/native/round_bits_to_native.hpp>  // one-step rounding to float/double/long double (#2273)
 #include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
 
 namespace sw { namespace universal {
@@ -148,7 +149,7 @@ public:
 	bposit& operator=(long double rhs)                  noexcept { return convert_long_double(rhs); }
 
 	// conversion out
-	explicit operator float()       const noexcept { return static_cast<float>(to_native<double>()); }
+	explicit operator float()       const noexcept { return to_native<float>(); }
 	explicit operator double()      const noexcept { return to_native<double>(); }
 	explicit operator long double() const noexcept { return to_native<long double>(); }
 	// Integer conversions follow the rule in shared/integer_cast.hpp (#2073, #2104), adopted for
@@ -493,9 +494,11 @@ private:
 		if (iszero()) return Real(0);
 		if (isnar())  return std::numeric_limits<Real>::quiet_NaN();
 		const fields d = decode_fields();
-		const std::uint64_t sig = (1ull << d.nf) | d.frac;          // < 2^62: one rounding at most
-		const Real v = std::ldexp(static_cast<Real>(sig), d.scale - static_cast<int>(d.nf));
-		return d.negative ? -v : v;
+		const std::uint64_t sig = (1ull << d.nf) | d.frac;          // 1.frac, nf + 1 bits
+		// one rounding, from the full significand: through double, or with the scale applied after a
+		// rounding to Real's precision, a value near a midpoint rounded twice (#2273)
+		return round_bits_to_native<Real>(d.negative, d.scale, d.nf + 1u,
+			[&](unsigned i) { return ((sig >> (d.nf - i)) & 1ull) != 0; });
 	}
 };
 

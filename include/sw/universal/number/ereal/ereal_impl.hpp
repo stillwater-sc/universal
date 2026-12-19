@@ -1248,20 +1248,98 @@ protected:
 
 
 	// convert elastic floating-point to native ieee-754
+	//
+	// Rounded once, to nearest with ties to even (#2273). Adding the limbs in Real rounded at
+	// every addition, so a value just above a midpoint of Real (1 + 2^-24 + 2^-56 into float) was
+	// first rounded onto the midpoint, and the tie then went to even, the wrong way. Here the
+	// limbs are summed exactly into a non-overlapping expansion, a candidate c is taken from it,
+	// and the exact differences v - c and 2|v - c| - ulp decide whether c, or a neighbour of it,
+	// is the nearest value of Real.
 	template<typename Real,
 		typename = typename std::enable_if< std::is_floating_point<Real>::value, Real >::type>
 	Real convert_to_ieee754() const noexcept {
 		if (_limb.empty()) return Real(0);
 		// Seed the accumulator with the leading (largest-magnitude) component
 		// rather than +0. Starting from +0 would discard the sign of a signed
-		// zero (IEEE 754: +0 + -0 == +0), turning a stored -0 into +0. Seeding
-		// from _limb[0] is numerically identical for non-zero expansions since
-		// _limb[0] is the dominant term.
-		Real sum = static_cast<Real>(_limb[0]);
-		for (std::size_t i = 1; i < _limb.size(); ++i) {
-			sum += static_cast<Real>(_limb[i]);
+		// zero (IEEE 754: +0 + -0 == +0), turning a stored -0 into +0.
+		bool finite = true;
+		for (const FpType& l : _limb) if (!std::isfinite(l)) { finite = false; break; }
+		if (!finite || _limb.size() == 1 || iszero()) {
+			// one limb, a zero or a non-finite value: the sum has a single rounding, or none
+			Real sum = narrow_to<Real>(_limb[0]);
+			for (std::size_t i = 1; i < _limb.size(); ++i) sum += narrow_to<Real>(_limb[i]);
+			return sum;
 		}
-		return sum;
+
+		// the exact value, as a non-overlapping expansion in decreasing magnitude
+		std::vector<FpType> v;
+		for (const FpType& l : _limb) v = expansion_ops::grow_expansion<FpType>(v, l);
+		if (expansion_ops::sign_adaptive<FpType>(v) == 0) return Real(0);   // cancelling limbs: +0, as the sum gave
+
+		// a candidate within a few ulps of the answer, accumulated in the wider of the two types
+		using Wide = std::conditional_t<(std::numeric_limits<Real>::digits >= std::numeric_limits<FpType>::digits), Real, FpType>;
+		Wide approx = Wide(0);
+		for (std::size_t i = v.size(); i-- > 0; ) approx += static_cast<Wide>(v[i]);
+		Real c = narrow_to<Real>(approx);
+		if (std::isinf(c)) c = std::copysign(std::numeric_limits<Real>::max(), c);
+
+		const Real inf = std::numeric_limits<Real>::infinity();
+		for (;;) {
+			std::vector<FpType> d = v;                           // d = v - c, exactly
+			for (FpType piece : split_into_limbs(-c)) d = expansion_ops::grow_expansion<FpType>(d, piece);
+			const int dir = expansion_ops::sign_adaptive<FpType>(d);
+			if (dir == 0) return c;
+			const Real n = std::nextafter(c, dir > 0 ? inf : -inf);   // the neighbour toward v
+			// the spacing between c and n; past max it is the spacing below max
+			const Real h = std::isinf(n) ? std::fabs(c - std::nextafter(c, dir > 0 ? -inf : inf)) : std::fabs(n - c);
+			// t = 2|d| - h: below zero c is nearest, zero a tie, above zero n is at least as near
+			std::vector<FpType> t;
+			for (FpType component : d) t.push_back(component * FpType(dir > 0 ? 2 : -2));
+			for (FpType piece : split_into_limbs(-h)) t = expansion_ops::grow_expansion<FpType>(t, piece);
+			const int cmp = expansion_ops::sign_adaptive<FpType>(t);
+			if (cmp < 0) return c;
+			if (std::isinf(n)) return n;                         // at or past max + ulp(max)/2
+			if (cmp == 0) return (std::fmod(std::fabs(c / h), Real(2)) == Real(0)) ? c : n;   // the even one
+			c = n;
+		}
+	}
+
+	// static_cast between floating-point types, with a finite value beyond the target's range
+	// sent to infinity: converting one directly is undefined behaviour ([conv.double], #1570)
+	template<typename To, typename From>
+	static To narrow_to(From x) noexcept {
+		if constexpr (std::numeric_limits<From>::max_exponent > std::numeric_limits<To>::max_exponent) {
+			if (std::isfinite(x) && std::fabs(x) > static_cast<From>(std::numeric_limits<To>::max())) {
+				// above max but below max + ulp(max)/2 rounds to max
+				const From limit = static_cast<From>(std::numeric_limits<To>::max())
+				                 + std::ldexp(From(1), std::numeric_limits<To>::max_exponent - std::numeric_limits<To>::digits - 1);
+				if (std::fabs(x) < limit) return std::copysign(std::numeric_limits<To>::max(), static_cast<To>(x < From(0) ? -1 : 1));
+				return (x < From(0)) ? -std::numeric_limits<To>::infinity() : std::numeric_limits<To>::infinity();
+			}
+		}
+		return static_cast<To>(x);
+	}
+
+	// x as limbs that sum to it exactly: one limb when FpType holds x, more for a wider Real
+	template<typename Real>
+	static std::vector<FpType> split_into_limbs(Real x) noexcept {
+		std::vector<FpType> pieces;
+		if constexpr (std::numeric_limits<Real>::digits <= std::numeric_limits<FpType>::digits
+		           && std::numeric_limits<Real>::max_exponent <= std::numeric_limits<FpType>::max_exponent
+		           && std::numeric_limits<Real>::min_exponent - std::numeric_limits<Real>::digits
+		           >= std::numeric_limits<FpType>::min_exponent - std::numeric_limits<FpType>::digits) {
+			pieces.push_back(static_cast<FpType>(x));
+		}
+		else {
+			Real rest = x;
+			while (rest != Real(0)) {
+				const FpType piece = narrow_to<FpType>(rest);
+				if (piece == FpType(0) || !std::isfinite(piece)) break;   // outside the limb range
+				pieces.push_back(piece);
+				rest -= static_cast<Real>(piece);
+			}
+		}
+		return pieces;
 	}
 
 	// to_digits generates the decimal digits representing this ereal value
