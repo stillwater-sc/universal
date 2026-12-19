@@ -43,6 +43,7 @@
 
 #include <universal/native/ieee754_core.hpp>   // the stream-free half of <universal/native/ieee754.hpp>
 #include <universal/native/subnormal.hpp>
+#include <universal/native/round_bits_to_native.hpp>  // one-step rounding in to_native() (#2273)
 #include <universal/utility/find_msb.hpp>
 // The text headers the trace blocks need, and ONLY they need: every to_binary() call in
 // this header sits inside `#if TRACE_CONVERSION`. native/integers.hpp supplies
@@ -1693,11 +1694,8 @@ public:
 	// casts to native types
 	long to_long() const { return long(to_native<double>()); }
 	long long to_long_long() const { return (long long)(to_native<double>()); }
-	// transform an areal to a native C++ floating-point. We are using the native
-	// precision to compute, which means that all sub-values need to be representable 
-	// by the native precision.
-	// A more accurate appromation would require an adaptive precision algorithm
-	// with a final rounding step.
+	// transform an areal to a native C++ floating-point: the value the encoding names, rounded
+	// once to nearest-even at TargetFloat's precision (the ubit is not consulted)
 	template<typename TargetFloat>
 	TargetFloat to_native() const { 
 		TargetFloat v = TargetFloat(0);
@@ -1713,30 +1711,20 @@ public:
 		else if (isinf()) {
 			v = sign() ? -INFINITY : INFINITY;
 		}
-		else { // TODO: this approach has catastrophic cancellation when nbits is large and native target float is small
-			TargetFloat f{ 0 };
-			TargetFloat fbit{ 0.5 };
-			for (unsigned i = nbits - 2ull - es; i > 0; --i) {
-				f += at(i) ? fbit : TargetFloat(0);
-				fbit *= TargetFloat(0.5);
-			}
+		else {
+			// One rounding, from the full significand (#2273). Summing the fraction bit by bit in
+			// TargetFloat and then adding the hidden bit rounded at every step, so a wide areal near a
+			// midpoint of a narrower target rounded twice. The power of two is applied inside the
+			// rounding (it used to be std::ldexp, #1509, and before that 1ull << e: clang 18
+			// miscompiled 1 / (long double)(1ull << n) for a runtime n, #937).
+			constexpr unsigned fb = nbits - 2u - es;                // fraction bits, at(fb) .. at(1); at(0) is the ubit
 			blockbinary<es, bt> ebits;
 			exponent(ebits);
-			// The power of two is applied with std::ldexp in TargetFloat itself (#1509). It used to be
-			// built from 1ull << e, and as a double outside (-64, 64): clang 18 miscompiles
-			// 1 / (long double)(1ull << n) for a runtime n (0.75 read back as -nan, the #937 cfloat
-			// fault), a double cannot hold a long double's exponent range, and the subnormal scale
-			// table in native/subnormal.hpp is 0 for es >= 12.
-			if (ebits.iszero()) {
-				// subnormals: (-1)^s * 2^(2-2^(es-1)) * (f/2^fbits))
-				v = std::ldexp(f, MIN_EXP_NORMAL);
-			}
-			else {
-				// regular: (-1)^s * 2^(e+1-2^(es-1)) * (1 + f/2^fbits))
-				int exponent = unsigned(ebits) + 1ll - (1ll << (es - 1ull));
-				v = std::ldexp(TargetFloat(1) + f, exponent);
-			}
-			v = sign() ? -v : v;
+			// subnormals: (-1)^s * 2^MIN_EXP_NORMAL * (0.f); regular: (-1)^s * 2^(e+1-2^(es-1)) * (1.f)
+			const bool subnormal = ebits.iszero();
+			const int scale = subnormal ? MIN_EXP_NORMAL : static_cast<int>(unsigned(ebits) + 1ll - (1ll << (es - 1ull)));
+			v = round_bits_to_native<TargetFloat>(sign(), scale, fb + 1u,
+				[&](unsigned i) { return i == 0 ? !subnormal : at(fb + 1u - i); });
 		}
 		return v;
 	}
