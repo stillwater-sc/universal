@@ -205,6 +205,10 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyNearOne<T56>("takum<56,3>", reportTestCases), "takum<56,3> near 1", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyNearOne<takum<48, 3, std::uint64_t>>("takum<48,3>", reportTestCases), "takum<48,3> near 1", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySaturationKept<T64>("takum<64,3>", reportTestCases), "takum<64,3> saturation", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySaturationKept<T56>("takum<56,3>", reportTestCases), "takum<56,3> saturation", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySaturationKept<takum<48, 3, std::uint64_t>>("takum<48,3>", reportTestCases), "takum<48,3> saturation", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySaturationKept<takum<32, 3, std::uint32_t>>("takum<32,3>", reportTestCases), "takum<32,3> saturation", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifySaturationKept<takum<16, 3, std::uint16_t>>("takum<16,3>", reportTestCases), "takum<16,3> saturation", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<T64>("takum<64,3>", 40, reportTestCases), "takum<64,3> sampled", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<T56>("takum<56,3>", 20, reportTestCases), "takum<56,3> sampled", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<takum<48, 3, std::uint64_t>>("takum<48,3>", 400, reportTestCases), "takum<48,3> sampled", test_tag);

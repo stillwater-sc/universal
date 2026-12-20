@@ -46,7 +46,9 @@ namespace sw { namespace universal { namespace takum_math {
 	// the error bound assumed of libm's result, in double ulps: twice glibc's documented bound
 	inline constexpr int kLibmUlps = 4;
 
-	// an efloat that holds any takum of at most 64 bits exactly: 4 32-bit limbs
+	// an efloat that holds any takum of at most 64 bits exactly. efloat's parameter counts 32-bit
+	// words (128 bits here, the posit engine's choice for 64 bits); it stores 64-bit limbs, and
+	// set_precision(W) grows the significand past the parameter, as the Ziv loop needs
 	using efloat_t = efloat<4>;
 
 	// rounds efloat to nearest while it lives, and puts back efloat's rounding mode and status
