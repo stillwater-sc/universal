@@ -262,8 +262,9 @@ in `baseline.txt`), on one core of the i7-12700K:
 
 ### The 4-bit class
 
-Four types have 16 encodings each: `fp4` (the library's 4-bit IEEE-style format, which uses
-the all-ones exponent for values as OCP's e2m1 does), `posit<4,2>`, `lns<4,3>` and
+Four types have 16 encodings each: `fp4` (the library's 4-bit IEEE-style format with
+subnormals; unlike OCP's e2m1, whose largest value is 6, its all-ones exponent holds only inf
+and NaN, so its largest value is 3), `posit<4,2>`, `lns<4,3>` and
 `fixpnt<4,2>`. Each cell is the result, starred when another encoding is closer, and the exact
 value in parentheses. Every result of every type is correctly rounded. What the tables show is
 range and coverage:

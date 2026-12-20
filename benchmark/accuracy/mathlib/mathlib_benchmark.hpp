@@ -822,6 +822,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				}
 				O Y;
 				if (!to_oracle<O, kind>(y, Y)) continue;
+				// an exact zero (sqrt(0), log(1)) has one correct result: no distance in log2
+				// exists to it, and the underflow rule below must not accept minpos for it
+				if (ref.iszero()) { c.correctly_rounded = Y.iszero(); continue; }
 				if constexpr (kind == Kind::Logarithmic) {
 					// an underflow: flushing to 0 and holding minpos are both the type's rounding
 					if (abs(ref) < MINPOS) { c.correctly_rounded = Y.iszero() || abs(Y) == MINPOS; continue; }
@@ -871,8 +874,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 	// a type narrow enough to tabulate every encoding
 	template<typename T, Kind kind = Kind::Binary, Step step = Step::Encoding>
-	void add_exhaustive(unsigned width, const std::string& family, const std::string& name) {
-		add_width<T, kind, step>(width, family, name);
+	void add_exhaustive(unsigned width, const std::string& family, const std::string& name, bool sets_domain = true) {
+		add_width<T, kind, step>(width, family, name, sets_domain);
 		registry().back().table = []() { return exhaustive<T, kind, step>(); };
 	}
 
