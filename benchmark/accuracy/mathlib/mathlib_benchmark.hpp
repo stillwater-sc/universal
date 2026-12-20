@@ -71,6 +71,19 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		unsigned reps        = 5;        // timing repeats; the median is reported
 		double   rep_seconds = 0.02;     // each timed repeat runs the input set until it takes this long
 		std::uint64_t seed   = 2164;
+		// the width-class benchmark (#2277) samples every type of a class on one domain: when
+		// set, the inputs are drawn from [2^domain_lo, 2^domain_hi] intersected with T's own range
+		bool     has_domain  = false;
+		double   domain_lo   = 0.0, domain_hi = 0.0;   // log2 of the magnitudes
+		bool     keep_points = false;   // keep every scored result in Row::points
+	};
+
+	// one scored result: the input, its decimal digits of accuracy and its error in ULPs of T
+	struct Point {
+		double x{ 0 };        // the input's value, as a double
+		double log2x{ 0 };    // log2 |input|, also where the input is past double's range
+		double digits{ 0 };
+		double ulps{ 0 };     // |y - ref| over the gap from y to its neighbour toward ref; inf for a NaN or inf result
 	};
 
 	struct Row {
@@ -86,6 +99,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		unsigned    nonfinite{ 0 };        // finite reference, NaN or inf result
 		unsigned    inexact_inputs{ 0 };   // values that did not convert exactly (should be 0)
 		std::string kind_note;
+		double      worst_ulps{ 0 }, median_ulps{ 0 }, mean_ulps{ 0 };   // over the finite results
+		double      range_lo{ 0 }, range_hi{ 0 };   // log2 of T's min() and max(), clipped to kExponentCap
+		std::vector<Point> points;         // only when Config::keep_points is set
 	};
 
 	struct SpecialRow {
@@ -93,15 +109,43 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		std::vector<std::pair<std::string, std::string>> cases;   // (expression, result)
 	};
 
-	using Runner        = std::function<Row(Fn, const Config&)>;
-	using SpecialRunner = std::function<SpecialRow()>;
+	// a point of the precision curve: log2 of a value v of T, and the decimal digits of
+	// v / (0.5 ulp(v)), where ulp(v) is the gap from v to the next encoding above it
+	struct PrecisionPoint {
+		double log2v{ 0 };
+		double digits{ 0 };
+	};
+
+	// one row of the exhaustive table of a narrow type: an encoding, its value, and per function
+	// the result, the exact value, and whether no other encoding is closer
+	struct ExhaustiveCell {
+		bool        defined{ false };   // the input is in the function's domain
+		std::string result, exact;
+		bool        correctly_rounded{ false };
+	};
+	struct ExhaustiveRow {
+		std::string bits, value;
+		ExhaustiveCell cell[3];   // sqrt, exp, log
+	};
+
+	using Runner          = std::function<Row(Fn, const Config&)>;
+	using SpecialRunner   = std::function<SpecialRow()>;
+	using RangeRunner     = std::function<std::pair<double, double>()>;
+	using PrecisionRunner = std::function<std::vector<PrecisionPoint>(unsigned)>;
+	using TableRunner     = std::function<std::vector<ExhaustiveRow>()>;
 	struct Entry {
-		std::string   family, name;
-		Runner        run;
-		SpecialRunner specials;
+		std::string     family, name;
+		Runner          run;
+		SpecialRunner   specials;
+		unsigned        width{ 0 };   // the encoding's width in bits, for the width classes (#2277)
+		bool            sets_domain{ true };   // its range bounds its class's domain
+		RangeRunner     range;        // log2 of min() and max()
+		PrecisionRunner precision;
+		TableRunner     table;        // only for the 4-bit class
 	};
 	struct Skipped {
 		std::string family, name, reason;
+		unsigned    width{ 0 };   // for a type of a width class (#2277)
 	};
 
 	inline std::vector<Entry>& registry() { static std::vector<Entry> r; return r; }
@@ -303,9 +347,14 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		std::mt19937_64 rng(cfg.seed ^ (static_cast<std::uint64_t>(fn) * 0x9E3779B97F4A7C15ull));
 		std::uniform_real_distribution<double> mant(1.0, 2.0);
 		std::bernoulli_distribution coin(0.5);
-		const auto [lo2, hi2] = log2_range<T, kind>();
+		auto [lo2, hi2] = log2_range<T, kind>();
+		if (cfg.has_domain) {
+			lo2 = std::max(lo2, cfg.domain_lo);
+			hi2 = std::min(hi2, cfg.domain_hi);
+		}
 		const int  p = precision_bits<T>();
 		std::vector<T> xs;
+		if (!(lo2 < hi2)) return xs;
 		xs.reserve(cfg.uniform + cfg.hard);
 
 		// is x inside the function's domain, by its exact value?
@@ -336,17 +385,23 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		auto uniform_int = [&](int a, int b) { return std::uniform_int_distribution<int>(a, std::max(a, b))(rng); };
 		const int elo = static_cast<int>(std::ceil(lo2)), ehi = static_cast<int>(std::floor(hi2));   // inside() drops what lies past max()
 
+		// Every draw below takes the exponent before the significand, in its own statement: the
+		// order in which a call's arguments are evaluated is unspecified (gcc right to left, clang
+		// left to right), and a seeded input set must not depend on the compiler.
+
 		// uniform in exponent over the domain
 		for (unsigned i = 0, tries = 0; i < cfg.uniform && tries < 64 * cfg.uniform; ++tries) {
 			T x = T(0);
 			if (fn == Fn::Exp) {
 				const double xmax = std::max(-lo2, hi2) * ln2;
 				const int top = static_cast<int>(std::floor(std::log2(xmax)));
-				x = make_value<T>(mant(rng), uniform_int(std::min(-8, top), top));
+				const int e = uniform_int(std::min(-8, top), top);
+				x = make_value<T>(mant(rng), e);
 				if (coin(rng)) x = -x;
 			}
 			else {
-				x = make_value<T>(mant(rng), uniform_int(elo, ehi));
+				const int e = uniform_int(elo, ehi);
+				x = make_value<T>(mant(rng), e);
 			}
 			if (add(x)) ++i;
 		}
@@ -354,14 +409,17 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		for (unsigned i = 0, tries = 0; i < cfg.hard && tries < 64 * cfg.hard; ++tries) {
 			T x = T(0);
 			switch (fn) {
-			case Fn::Exp:   // near 0, where exp(x) = 1 + x + ...
+			case Fn::Exp: { // near 0, where exp(x) = 1 + x + ...
 				// below 2^-8 down to the precision, or, for a type whose resolution stops above
 				// that (fixpnt<8,4> resolves 2^-4), its smallest exponents
-				x = make_value<T>(mant(rng), -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo))));
+				const int e = -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo)));
+				x = make_value<T>(mant(rng), e);
 				if (coin(rng)) x = -x;
 				break;
+			}
 			case Fn::Log: { // near 1, where log(x) = (x - 1) - ...
-				const T d = make_value<T>(mant(rng), -uniform_int(1, p + 2));
+				const int e = -uniform_int(1, p + 2);
+				const T d = make_value<T>(mant(rng), e);
 				x = coin(rng) ? T(1) + d : T(1) - d;
 				break;
 			}
@@ -449,6 +507,32 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		else { T v = y; --v; return v; }
 	}
 
+	// the error of a result in units in the last place of T: |Y - ref| over the gap from y to its
+	// neighbour on the side of ref (the other neighbour where that one is not finite or is 0). A
+	// type with no encoding step (Step::None) has a gap of epsilon() relative to |ref|.
+	template<typename T, Kind kind, Step step, typename O>
+	double ulps_of(const T& y, const O& Y, const O& ref) {
+		const O err = abs(Y - ref);
+		if (err.iszero()) return 0.0;
+		if (ref.iszero()) return std::numeric_limits<double>::infinity();
+		if constexpr (step == Step::None) {
+			const double eps = double(std::numeric_limits<T>::epsilon());
+			return std::exp2(log2_of(err) - log2_of(ref) - std::log2(eps));
+		}
+		else {
+			const bool up = Y < ref;
+			for (const T& n : { up ? step_up(y) : step_down(y), up ? step_down(y) : step_up(y) }) {
+				if (!is_finite_value(n) || n == y || is_zero_value(n)) continue;
+				O N;
+				if (!to_oracle<O, kind>(n, N)) continue;
+				const O gap = abs(N - Y);
+				if (gap.iszero()) continue;
+				return std::exp2(log2_of(err) - log2_of(gap));
+			}
+			return std::numeric_limits<double>::infinity();
+		}
+	}
+
 	template<typename T, Kind kind, Step step>
 	Row measure(const std::string& family, const std::string& name, Fn fn, const Config& cfg) {
 		using O = oracle_t<T>;
@@ -459,13 +543,24 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		row.precision_bits = precision_bits<T>();
 		row.cap = (row.precision_bits + 1) * 0.30102999566398120;
 		if constexpr (kind == Kind::Logarithmic) row.kind_note = "values reach the reference through double";
+		{
+			const auto [lo2, hi2] = log2_range<T, kind>();
+			row.range_lo = lo2;
+			row.range_hi = hi2;
+		}
 
 		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg);
 		row.samples = static_cast<unsigned>(xs.size());
 		row.requested = cfg.uniform + cfg.hard;
 
-		std::vector<double> digits;
+		std::vector<double> digits, ulps;
 		digits.reserve(xs.size());
+		ulps.reserve(xs.size());
+		if (cfg.keep_points) row.points.reserve(xs.size());
+		auto keep_point = [&](const O& X, double d, double u) {
+			if (!cfg.keep_points) return;
+			row.points.push_back(Point{ double(X), log2_of(X), d, u });
+		};
 		unsigned cr = 0, cr_checked = 0;
 		for (const T& x : xs) {
 			O X;
@@ -476,12 +571,15 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				// a NaN or infinity for a finite reference is a result, and not a correctly rounded one
 				++row.nonfinite;
 				digits.push_back(0.0);
+				keep_point(X, 0.0, std::numeric_limits<double>::infinity());
 				if constexpr (step != Step::None) ++cr_checked;
 				continue;
 			}
 			O Y;
 			if (!to_oracle<O, kind>(y, Y)) ++row.inexact_inputs;
 			digits.push_back(digits_of(Y, ref, row.cap));
+			ulps.push_back(ulps_of<T, kind, step>(y, Y, ref));
+			keep_point(X, digits.back(), ulps.back());
 			if constexpr (step != Step::None) {
 				// correctly rounded: no neighbour of y is closer to the reference, with "closer"
 				// as the Step says. Zero is not a candidate: the domains keep every reference
@@ -531,6 +629,13 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			double s = 0.0;
 			for (double d : digits) s += d;
 			row.mean = s / static_cast<double>(digits.size());
+		}
+		if (!ulps.empty()) {
+			row.worst_ulps  = *std::max_element(ulps.begin(), ulps.end());
+			row.median_ulps = median_of(ulps);
+			double s = 0.0;
+			for (double u : ulps) s += u;
+			row.mean_ulps = s / static_cast<double>(ulps.size());
 		}
 		if constexpr (step != Step::None) {
 			row.correctly_rounded = cr_checked ? static_cast<double>(cr) / static_cast<double>(cr_checked) : 0.0;
@@ -594,6 +699,157 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////
+	// precision across the range (#2277)
+
+	// The decimal digits of v / (0.5 ulp(v)) at up to n powers of 2 spread evenly over T's
+	// positive normal range: how finely T resolves the values around v. At a power of 2 the gap
+	// above v is widest relative to v within its binade, so the curve is the binade's worst case,
+	// without the sawtooth within it. A fixed-precision format draws a flat line, a tapered one a
+	// ridge, a fixed-point one a ramp. A type with no encoding step reports epsilon(): its
+	// precision is that of its leading limbs, the same at every magnitude.
+	template<typename T, Kind kind, Step step>
+	std::vector<PrecisionPoint> precision_curve(unsigned n) {
+		using O = oracle_t<T>;
+		std::vector<PrecisionPoint> curve;
+		const auto [lo2, hi2] = log2_range<T, kind>();
+		if (n < 2 || !(lo2 < hi2)) return curve;
+		const double log10_2 = 0.30102999566398120;
+		for (unsigned i = 0; i < n; ++i) {
+			const double e = std::round(lo2 + (hi2 - lo2) * static_cast<double>(i) / static_cast<double>(n - 1));
+			if (e < lo2 || e > hi2) continue;
+			const T v = make_value<T>(1.0, static_cast<int>(e));
+			if (!is_finite_value(v) || is_zero_value(v) || v < T(0)) continue;
+			O V;
+			if (!to_oracle<O, kind>(v, V)) continue;
+			PrecisionPoint pt;
+			pt.log2v = log2_of(V);
+			if (!curve.empty() && pt.log2v <= curve.back().log2v) continue;   // a narrow type repeats values
+			if constexpr (step == Step::None) {
+				pt.digits = -std::log10(0.5 * double(std::numeric_limits<T>::epsilon()));
+			}
+			else {
+				T nb = step_up(v);
+				if (!is_finite_value(nb) || nb == v) nb = step_down(v);
+				if (!is_finite_value(nb) || nb == v || is_zero_value(nb)) continue;
+				O N;
+				if (!to_oracle<O, kind>(nb, N)) continue;
+				const O gap = abs(N - V);
+				if (gap.iszero()) continue;
+				pt.digits = -(log2_of(gap) - 1.0 - pt.log2v) * log10_2;
+			}
+			curve.push_back(pt);
+		}
+		return curve;
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////
+	// the exhaustive table of a narrow type (#2277, the 4-bit class)
+
+	template<typename T>
+	std::string show_value(const T& v) {
+		if constexpr (requires { v.isnar(); }) { if (v.isnar()) return "NaR"; }
+		if (!is_finite_value(v)) {
+			const double d = double(v);
+			if (std::isnan(d)) return "nan";
+			return d < 0 ? "-inf" : "inf";
+		}
+		char buf[48];
+		std::snprintf(buf, sizeof(buf), "%.6g", double(v));
+		return buf;
+	}
+
+	// Every encoding of T, and for each of sqrt, exp and log the result, the exact value, and
+	// whether no other finite encoding is closer, with "closer" as the Step says. For a type with
+	// an infinity, an infinite result is correctly rounded when the exact value is at least
+	// maxpos + ulp(maxpos) / 2, where round to nearest leaves the finite range, and a finite one
+	// is not; a type without one saturates at maxpos. Zero is a candidate except for a tapered
+	// type, which never rounds a nonzero value to 0. Below minpos a logarithmic type has no
+	// midpoint to 0 in log2, so 0 and minpos both count there.
+	template<typename T, Kind kind, Step step>
+	std::vector<ExhaustiveRow> exhaustive() {
+		using O = oracle_t<T>;
+		constexpr unsigned nbits = T::nbits;
+		static_assert(nbits <= 8, "an exhaustive table is for narrow types");
+		std::vector<T> values;
+		for (unsigned i = 0; i < (1u << nbits); ++i) { T v; v.setbits(i); values.push_back(v); }
+		std::vector<std::pair<T, O>> candidates;
+		for (const T& v : values) {
+			if (!is_finite_value(v)) continue;
+			if (step == Step::Tapered && is_zero_value(v)) continue;
+			O V;
+			if (to_oracle<O, kind>(v, V)) candidates.emplace_back(v, V);
+		}
+		const T maxv = std::numeric_limits<T>::max();
+		O MAXV, PREV;
+		to_oracle<O, kind>(maxv, MAXV);
+		to_oracle<O, kind>(step_down(maxv), PREV);
+		const O overflow_at = MAXV + (MAXV - PREV) * O(0.5);
+		constexpr bool has_inf = std::numeric_limits<T>::has_infinity;
+		// the smallest positive value: below it a logarithmic type has no midpoint to 0 in log2
+		O MINPOS = MAXV;
+		for (const auto& cand : candidates) if (cand.second.sign() > 0 && !cand.second.iszero() && cand.second < MINPOS) MINPOS = cand.second;
+		// a logarithmic value reaches the reference through double: log distances closer than
+		// this are a tie, as in measure(), where sqrt of an odd exponent lands on a midpoint
+		const O tie = O(std::ldexp(1.0, -(precision_bits<T>() + 16)));
+		auto distance_lin = [](const O& v, const O& ref) { return abs(v - ref); };
+		auto distance_log = [](const O& v, const O& ref) {
+			if (v.iszero() || ref.iszero() || v.sign() != ref.sign()) return O(-1);
+			return abs(log(v / ref));
+		};
+		std::vector<ExhaustiveRow> rows;
+		for (unsigned i = 0; i < values.size(); ++i) {
+			const T& v = values[i];
+			ExhaustiveRow row;
+			for (unsigned b = nbits; b-- > 0; ) row.bits += ((i >> b) & 1u) ? '1' : '0';
+			row.value = show_value(v);
+			O V;
+			const bool finite = is_finite_value(v) && to_oracle<O, kind>(v, V);
+			for (Fn fn : { Fn::Sqrt, Fn::Exp, Fn::Log }) {
+				ExhaustiveCell& c = row.cell[static_cast<int>(fn)];
+				if (!finite) continue;
+				if (fn == Fn::Sqrt && v < T(0)) continue;
+				if (fn == Fn::Log && !(v > T(0))) continue;
+				c.defined = true;
+				const T y = apply(fn, v);
+				const O ref = apply_oracle(fn, V);
+				c.result = show_value(y);
+				char buf[48];
+				std::snprintf(buf, sizeof(buf), "%.6g", double(ref));
+				c.exact = buf;
+				if (!is_finite_value(y)) {
+					c.correctly_rounded = has_inf && !(abs(ref) < overflow_at);
+					continue;
+				}
+				O Y;
+				if (!to_oracle<O, kind>(y, Y)) continue;
+				// an exact zero (sqrt(0), log(1)) has one correct result: no distance in log2
+				// exists to it, and the underflow rule below must not accept minpos for it
+				if (ref.iszero()) { c.correctly_rounded = Y.iszero(); continue; }
+				if constexpr (kind == Kind::Logarithmic) {
+					// an underflow: flushing to 0 and holding minpos are both the type's rounding
+					if (abs(ref) < MINPOS) { c.correctly_rounded = Y.iszero() || abs(Y) == MINPOS; continue; }
+				}
+				// nearest in value, and nearest in log2, as measure() decides them
+				bool nearest_lin = true, nearest_log = true;
+				const O dy_lin = distance_lin(Y, ref), dy_log = distance_log(Y, ref);
+				for (const auto& cand : candidates) {
+					if (cand.first == y) continue;
+					if (distance_lin(cand.second, ref) < dy_lin) nearest_lin = false;
+					const O dc = distance_log(cand.second, ref);
+					const O margin = (kind == Kind::Logarithmic) ? tie : O(0);
+					if (!(dc < O(0)) && (dy_log < O(0) || dc < dy_log - margin)) nearest_log = false;
+				}
+				bool ok = nearest_lin;
+				if constexpr (kind == Kind::Logarithmic) ok = nearest_log;
+				else if constexpr (step == Step::Tapered) ok = nearest_lin || nearest_log;
+				c.correctly_rounded = ok && !(has_inf && overflow_at <= abs(ref));
+			}
+			rows.push_back(row);
+		}
+		return rows;
+	}
+
+	///////////////////////////////////////////////////////////////////////////////////
 	// registration
 
 	template<typename T, Kind kind = Kind::Binary, Step step = Step::Encoding>
@@ -603,8 +859,31 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			[name]() { return specials<T>(name); } });
 	}
 
+	// a type of a width class (#2277): measured as add() measures it, with its range and its
+	// precision curve available to the width-class driver
+	// (sets_domain false: a fixed-range type, sampled on the part of the class domain it holds)
+	template<typename T, Kind kind = Kind::Binary, Step step = Step::Encoding>
+	void add_width(unsigned width, const std::string& family, const std::string& name, bool sets_domain = true) {
+		add<T, kind, step>(family, name);
+		Entry& e = registry().back();
+		e.width = width;
+		e.sets_domain = sets_domain;
+		e.range = []() { return log2_range<T, kind>(); };
+		e.precision = [](unsigned n) { return precision_curve<T, kind, step>(n); };
+	}
+
+	// a type narrow enough to tabulate every encoding
+	template<typename T, Kind kind = Kind::Binary, Step step = Step::Encoding>
+	void add_exhaustive(unsigned width, const std::string& family, const std::string& name, bool sets_domain = true) {
+		add_width<T, kind, step>(width, family, name, sets_domain);
+		registry().back().table = []() { return exhaustive<T, kind, step>(); };
+	}
+
 	inline void skip(const std::string& family, const std::string& name, const std::string& reason) {
 		skipped().push_back(Skipped{ family, name, reason });
+	}
+	inline void skip_width(unsigned width, const std::string& family, const std::string& name, const std::string& reason) {
+		skipped().push_back(Skipped{ family, name, reason, width });
 	}
 
 }}}  // namespace sw::universal::mathlib_benchmark

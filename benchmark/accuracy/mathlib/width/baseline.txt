@@ -1,0 +1,485 @@
+mathlib width-class benchmark (#2277): sqrt, exp, log across types of equal width
+compiler : gcc 15.2.0
+flags    : Release:    -Wall -Wpedantic -Wno-narrowing -Wno-deprecated -O3 -DNDEBUG   -Wall -Wpedantic -Wno-narrowing -Wno-deprecated 
+machine  : 12th Gen Intel(R) Core(TM) i7-12700K, 20 threads
+inputs   : 256 uniform in exponent + 64 near the hard cases, seed 2164, on the domain every type of the class represents
+digits   : -log10(relative error) against efloat at precision + 128 bits or more; cap = (precision + 1) * log10(2)
+ULPs     : |y - ref| over the gap from y to its neighbour toward ref (epsilon() relative for the multi-component types)
+CR       : fraction of results no neighbouring encoding beats; '-' where the type defines no correct rounding
+range    : decades from min() to max()
+
+==== 4-bit class: domain 2^0.00 .. 2^0.37 (0.1 decades)
+skipped  : e2m1: microfloat has no sqrt, exp or log; fp4 has its value set
+skipped  : bposit<4,6,5>: bposit<n,6,5> needs n > 1 + rs + es = 12
+skipped  : takum<4>: takum needs more than 5 bits
+skipped  : takum_log<4>: takum needs more than 5 bits
+skipped  : areal<4>: areal has no sqrt, exp or log
+skipped  : dbns<4>: dbns has no sqrt, exp or log
+fp4: correctly rounded sqrt 7/7, exp 12/12, log 5/5
+posit<4,2>: correctly rounded sqrt 8/8, exp 15/15, log 7/7
+lns<4,3>: correctly rounded sqrt 8/8, exp 15/15, log 7/7
+fixpnt<4,2>: correctly rounded sqrt 8/8, exp 16/16, log 7/7
+
+==== 8-bit class: domain 2^-6.00 .. 2^7.91 (4.2 decades)
+skipped  : bposit<8,6,5>: bposit<n,6,5> needs n > 1 + rs + es = 12
+skipped  : areal<8>: areal has no sqrt, exp or log
+skipped  : dbns<8>: dbns has no sqrt, exp or log
+skipped  : e4m3, e5m2: microfloat has no sqrt, exp or log
+
+8-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<8,4>            4   4.903e+07   1.24   1.51   1.48   1.51      0.49      0.27  1.000     4.2 
+posit            posit<8,2>             4   2.928e+07   1.24   1.51   1.48   1.51      0.49      0.20  1.000    14.4 
+takum            takum<8>               4    8.53e+07   0.74   1.51   1.40   1.51      0.49      0.10  1.000   143.9 
+takum_log        takum_log<8>           4   2.127e+08   0.88   1.51   1.48   1.51      0.53      0.00  1.000   103.8 values reach the reference through double
+lns              lns<8,6>               7   4.148e+08   2.27   2.41   2.36   2.41      0.50      0.00  1.000     0.6 values reach the reference through double
+fixpnt           fixpnt<8,4>            7    2.35e+07   1.22   1.98   1.93   2.41      0.50      0.24  1.000     2.1 
+
+8-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<8,4>            4   4.541e+07   1.25   1.51   1.48   1.51      0.50      0.22  1.000     4.2 
+posit            posit<8,2>             4    9.78e+05   1.11   1.51   1.47   1.51      0.50      0.22  1.000    14.4 
+takum            takum<8>               4   4.473e+07   0.71   1.51   1.42   1.51      0.49      0.21  1.000   143.9 
+takum_log        takum_log<8>           4   4.932e+07   0.90   1.51   1.46   1.51      0.50      0.29  1.000   103.8 values reach the reference through double
+lns              lns<8,6>               7   2.533e+06   2.27   2.41   2.39   2.41      0.50      0.27  1.000     0.6 values reach the reference through double; 256 of 320 inputs in the domain
+fixpnt           fixpnt<8,4>            7   5.939e+07   0.55   2.14   2.05   2.41      0.49      0.13  1.000     2.1 
+
+8-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<8,4>            4   4.866e+07   1.27   1.51   1.48   1.51      0.49      0.21  1.000     4.2 
+posit            posit<8,2>             4   2.885e+06   1.27   1.51   1.48   1.51      0.49      0.22  1.000    14.4 
+takum            takum<8>               4   5.558e+07   1.02   1.50   1.37   1.51      0.49      0.23  1.000   143.9 
+takum_log        takum_log<8>           4   2.879e+07   0.98   1.51   1.40   1.51      0.48      0.22  1.000   103.8 values reach the reference through double
+lns              lns<8,6>               7   3.087e+07   2.27   2.41   2.38   2.41      0.50      0.27  1.000     0.6 values reach the reference through double
+fixpnt           fixpnt<8,4>            7   6.665e+07   0.92   1.82   1.78   2.41      0.50      0.25  1.000     2.1 
+
+==== 10-bit class: domain 2^-14.00 .. 2^15.95 (9.0 decades)
+skipped  : bposit<10,6,5>: bposit<n,6,5> needs n > 1 + rs + es = 12
+skipped  : areal<10>: areal has no sqrt, exp or log
+skipped  : dbns<10>: dbns has no sqrt, exp or log
+
+10-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<10,5>           5   4.637e+07   1.52   1.81   1.78   1.81      0.50      0.28  1.000     9.0 
+posit            posit<10,2>            6   3.165e+07   1.69   2.11   2.02   2.11      0.50      0.22  1.000    19.3 
+takum            takum<10>              6   8.539e+07   1.22   1.98   1.88   2.11      0.50      0.20  1.000   151.1 
+takum_log        takum_log<10>          6   1.902e+08   1.19   2.11   2.07   2.11      0.52      0.00  1.000   109.0 values reach the reference through double
+lns              lns<10,7>              8    3.26e+08   2.57   2.71   2.65   2.71      0.50      0.00  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<10,5>           9   3.163e+07   1.22   2.35   2.34   3.01      0.50      0.20  1.000     2.7 
+
+10-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<10,5>           5    4.38e+07   1.53   1.81   1.78   1.81      0.50      0.20  1.000     9.0 
+posit            posit<10,2>            6   1.001e+06   1.15   2.11   2.04   2.11      0.50      0.22  1.000    19.3 
+takum            takum<10>              6   4.556e+07   0.98   2.11   1.98   2.11      0.50      0.24  1.000   151.1 
+takum_log        takum_log<10>          6   4.687e+07   0.91   2.11   2.01   2.11      0.50      0.26  1.000   109.0 values reach the reference through double
+lns              lns<10,7>              8   1.769e+06   2.57   2.71   2.69   2.71      0.49      0.24  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<10,5>           9   5.782e+07   0.66   2.69   2.51   3.01      0.50      0.07  1.000     2.7 
+
+10-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<10,5>           5   4.907e+07   1.54   1.81   1.77   1.81      0.50      0.24  1.000     9.0 
+posit            posit<10,2>            6   2.807e+06   1.77   2.11   2.07   2.11      0.50      0.22  1.000    19.3 
+takum            takum<10>              6   5.458e+07   1.27   1.90   1.86   2.11      0.50      0.26  1.000   151.1 
+takum_log        takum_log<10>          6   2.341e+07   1.46   1.87   1.89   2.11      0.49      0.25  1.000   109.0 values reach the reference through double
+lns              lns<10,7>              8   3.063e+07   2.58   2.71   2.69   2.71      0.49      0.26  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<10,5>           9   5.925e+07   1.04   2.18   2.16   3.01      0.50      0.25  1.000     2.7 
+
+==== 12-bit class: domain 2^-14.00 .. 2^15.99 (9.0 decades)
+skipped  : bposit<12,6,5>: bposit<n,6,5> needs n > 1 + rs + es = 12
+skipped  : areal<12>: areal has no sqrt, exp or log
+skipped  : dbns<12>: dbns has no sqrt, exp or log
+
+12-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<12,5>           7   4.653e+07   2.11   2.41   2.37   2.41      0.50      0.28  1.000     9.0 
+posit            posit<12,2>            8   3.102e+07   2.21   2.71   2.63   2.71      0.50      0.20  1.000    24.1 
+takum            takum<12>              8   8.389e+07   1.52   2.62   2.47   2.71      0.49      0.21  1.000   152.9 
+takum_log        takum_log<12>          8   2.164e+08   1.80   2.71   2.68   2.71      0.50      0.00  1.000   110.3 values reach the reference through double
+lns              lns<12,9>             10   2.683e+08   3.17   3.31   3.25   3.31      0.50      0.00  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<12,6>          11   3.199e+07   1.56   2.71   2.70   3.61      0.50      0.18  1.000     3.3 
+
+12-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<12,5>           7   4.146e+07   2.11   2.41   2.37   2.41      0.50      0.23  1.000     9.0 
+posit            posit<12,2>            8   1.005e+06   1.83   2.71   2.65   2.71      0.50      0.23  1.000    24.1 
+takum            takum<12>              8   4.265e+07   1.64   2.71   2.59   2.71      0.50      0.22  1.000   152.9 
+takum_log        takum_log<12>          8   4.499e+07   1.59   2.71   2.62   2.71      0.50      0.22  1.000   110.3 values reach the reference through double
+lns              lns<12,9>             10   1.514e+06   3.17   3.31   3.29   3.31      0.50      0.26  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<12,6>          11   5.146e+07   0.51   2.97   2.87   3.61      0.50      0.07  1.000     3.3 
+
+12-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<12,5>           7   4.508e+07   2.12   2.41   2.38   2.41      0.50      0.25  1.000     9.0 
+posit            posit<12,2>            8   2.351e+06   2.12   2.71   2.67   2.71      0.50      0.24  1.000    24.1 
+takum            takum<12>              8   5.553e+07   1.82   2.52   2.46   2.71      0.50      0.26  1.000   152.9 
+takum_log        takum_log<12>          8   2.944e+07   1.85   2.52   2.47   2.71      0.50      0.28  1.000   110.3 values reach the reference through double
+lns              lns<12,9>             10   3.879e+07   3.17   3.31   3.29   3.31      0.50      0.24  1.000     1.2 values reach the reference through double
+fixpnt           fixpnt<12,6>          11   8.107e+07   1.21   2.58   2.50   3.61      0.50      0.20  1.000     3.3 
+
+==== 14-bit class: domain 2^-14.00 .. 2^16.00 (9.0 decades)
+skipped  : areal<14>: areal has no sqrt, exp or log
+skipped  : dbns<14>: dbns has no sqrt, exp or log
+
+14-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<14,5>           9    6.86e+07   2.71   3.01   2.99   3.01      0.50      0.17  1.000     9.0 
+posit            posit<14,2>           10   3.522e+07   2.76   3.31   3.24   3.31      0.50      0.18  1.000    28.9 
+bposit           bposit<14,6,5>         7   3.704e+07   2.11   2.41   2.37   2.41      0.50      0.28  1.000   115.4 
+takum            takum<14>             10   1.142e+08   2.22   3.28   3.08   3.31      0.49      0.18  1.000   153.4 
+takum_log        takum_log<14>         10   2.891e+08   2.41   3.31   3.27   3.31      0.50      0.00  1.000   110.6 values reach the reference through double
+lns              lns<14,10>            11   3.572e+08   3.47   3.61   3.56   3.61      0.50      0.00  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<14,7>          13   3.089e+07   1.56   3.00   3.02   4.21      0.49      0.22  1.000     3.9 
+
+14-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<14,5>           9   5.139e+07   2.71   3.01   2.98   3.01      0.50      0.22  1.000     9.0 
+posit            posit<14,2>           10   1.594e+06   2.20   3.31   3.25   3.31      0.50      0.21  1.000    28.9 
+bposit           bposit<14,6,5>         7    2.05e+07   2.11   2.41   2.37   2.41      0.50      0.23  1.000   115.4 
+takum            takum<14>             10   5.591e+07   2.21   3.31   3.19   3.31      0.50      0.22  1.000   153.4 
+takum_log        takum_log<14>         10   6.606e+07   2.21   3.31   3.22   3.31      0.50      0.24  1.000   110.6 values reach the reference through double
+lns              lns<14,10>            11   1.708e+06   3.47   3.61   3.59   3.61      0.50      0.24  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<14,7>          13   7.468e+07   0.72   3.32   3.31   4.21      0.49      0.06  1.000     3.9 
+
+14-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<14,5>           9   4.834e+07   2.71   3.01   2.98   3.01      0.50      0.23  1.000     9.0 
+posit            posit<14,2>           10    3.34e+06   2.71   3.31   3.24   3.31      0.50      0.28  1.000    28.9 
+bposit           bposit<14,6,5>         7   2.914e+07   2.12   2.41   2.38   2.41      0.50      0.25  1.000   115.4 
+takum            takum<14>             10   5.846e+07   2.41   3.13   3.06   3.31      0.50      0.23  1.000   153.4 
+takum_log        takum_log<14>         10   2.624e+07   2.41   3.11   3.07   3.31      0.50      0.24  1.000   110.6 values reach the reference through double
+lns              lns<14,10>            11   3.403e+07   3.47   3.61   3.59   3.61      0.50      0.27  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<14,7>          13   6.096e+07   1.36   2.98   2.89   4.21      0.50      0.25  1.000     3.9 
+
+==== 16-bit class: domain 2^-14.00 .. 2^16.00 (9.0 decades)
+skipped  : areal<16>: areal has no sqrt, exp or log
+skipped  : dbns<16>: dbns has no sqrt, exp or log
+
+16-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<16,5>          11   4.619e+07   3.31   3.61   3.59   3.61      0.50      0.20  1.000     9.0 
+posit            posit<16,2>           12   3.193e+07   3.34   3.91   3.84   3.91      0.50      0.25  1.000    33.7 
+bposit           bposit<16,6,5>         9   3.068e+07   2.71   3.01   2.99   3.01      0.50      0.17  1.000   115.6 
+takum            takum<16>             12   9.218e+07   2.86   3.91   3.71   3.91      0.50      0.16  1.000   153.5 
+takum_log        takum_log<16>         12   1.941e+08   3.01   3.91   3.86   3.91      0.50      0.00  1.000   110.7 values reach the reference through double
+lns              lns<16,12>            13   1.791e+08   4.07   4.21   4.16   4.21      0.50      0.00  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<16,8>          15   5.273e+07   1.78   3.47   3.44   4.82      0.50      0.20  1.000     4.5 
+bfloat16         bfloat16               8    8.34e+08   2.41   2.71   2.69   2.71      0.50      0.19  1.000    76.5 
+
+16-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<16,5>          11   5.926e+07   3.32   3.61   3.58   3.61      0.50      0.23  1.000     9.0 
+posit            posit<16,2>           12   1.076e+06   2.81   3.91   3.84   3.91      0.50      0.26  1.000    33.7 
+bposit           bposit<16,6,5>         9   1.307e+07   2.71   3.01   2.98   3.01      0.50      0.22  1.000   115.6 
+takum            takum<16>             12   5.298e+07   2.78   3.91   3.79   3.91      0.50      0.26  1.000   153.5 
+takum_log        takum_log<16>         12   5.975e+07   2.71   3.91   3.81   3.91      0.50      0.26  1.000   110.7 values reach the reference through double
+lns              lns<16,12>            13   1.368e+06   4.07   4.21   4.20   4.21      0.50      0.24  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<16,8>          15   4.974e+07   0.73   3.55   3.63   4.82      0.49      0.10  1.000     4.5 
+bfloat16         bfloat16               8   1.565e+08   2.42   2.71   2.68   2.71      0.50      0.24  1.000    76.5 
+
+16-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<16,5>          11   4.206e+07   3.31   3.61   3.58   3.61      0.50      0.25  1.000     9.0 
+posit            posit<16,2>           12   1.192e+06   3.01   3.91   3.84   3.91      0.50      0.25  1.000    33.7 
+bposit           bposit<16,6,5>         9   2.157e+07   2.71   3.01   2.98   3.01      0.50      0.23  1.000   115.6 
+takum            takum<16>             12   7.518e+07   2.89   3.72   3.66   3.91      0.50      0.24  1.000   153.5 
+takum_log        takum_log<16>         12   2.499e+07   2.87   3.75   3.68   3.91      0.50      0.24  1.000   110.7 values reach the reference through double
+lns              lns<16,12>            13   3.743e+07   4.07   4.21   4.20   4.21      0.50      0.26  1.000     2.4 values reach the reference through double
+fixpnt           fixpnt<16,8>          15   7.119e+07   1.51   3.35   3.21   4.82      0.50      0.24  1.000     4.5 
+bfloat16         bfloat16               8   1.497e+08   2.41   2.71   2.68   2.71      0.50      0.25  1.000    76.5 
+
+==== 20-bit class: domain 2^-72.00 .. 2^72.00 (43.3 decades)
+skipped  : areal<20>: areal has no sqrt, exp or log
+skipped  : dbns<20>: dbns has no sqrt, exp or log
+
+20-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<20,8>          12   5.776e+07   3.63   3.91   3.89   3.91      0.50      0.26  1.000    76.5 
+posit            posit<20,2>           16   4.249e+07   2.83   4.86   4.63   5.12      0.49      0.10  1.000    43.3 
+bposit           bposit<20,6,5>        13    3.21e+07   3.68   4.21   4.18   4.21      0.50      0.25  1.000   115.6 
+takum            takum<20>             16   9.794e+07   3.34   4.26   4.37   5.12      0.50      0.26  1.000   153.5 
+takum_log        takum_log<20>         16   1.953e+08   3.61   5.12   5.09   5.12      0.50      0.00  1.000   110.7 values reach the reference through double
+lns              lns<20,15>            16   5.351e+07   4.98   5.12   5.06   5.12      0.50      0.00  1.000     4.8 values reach the reference through double
+fixpnt           fixpnt<20,10>         19   2.873e+07   2.11   3.97   4.07   6.02      0.49      0.20  1.000     5.7 
+
+20-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<20,8>          12   4.933e+07   3.63   3.91   3.89   3.91      0.50      0.23  1.000    76.5 
+posit            posit<20,2>           16   1.019e+06   0.37   5.12   4.78   5.12      0.50      0.24  1.000    43.3 
+bposit           bposit<20,6,5>        13   7.265e+06   3.64   4.21   4.17   4.21      0.50      0.26  1.000   115.6 
+takum            takum<20>             16   5.146e+07   3.33   5.12   4.88   5.12      0.49      0.24  1.000   153.5 
+takum_log        takum_log<20>         16   5.036e+07   3.35   5.12   4.90   5.12      0.50      0.25  1.000   110.7 values reach the reference through double
+lns              lns<20,15>            16   1.009e+06   4.98   5.12   5.10   5.12      0.50      0.25  1.000     4.8 values reach the reference through double
+fixpnt           fixpnt<20,10>         19   4.309e+07   0.97   4.01   4.17   6.02      0.49      0.12  1.000     5.7 
+
+20-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<20,8>          12   4.286e+07   3.61   3.91   3.89   3.91      0.50      0.23  1.000    76.5 
+posit            posit<20,2>           16    1.22e+06   4.15   5.05   4.95   5.12      0.50      0.24  1.000    43.3 
+bposit           bposit<20,6,5>        13   2.279e+07   3.91   4.21   4.18   4.21      0.50      0.24  1.000   115.6 
+takum            takum<20>             16   7.658e+07   3.99   4.70   4.74   5.12      0.50      0.25  1.000   153.5 
+takum_log        takum_log<20>         16   2.805e+07   3.93   4.75   4.76   5.12      0.50      0.22  1.000   110.7 values reach the reference through double
+lns              lns<20,15>            16   1.295e+07   4.98   5.12   5.10   5.12      0.50      0.24  1.000     4.8 values reach the reference through double
+fixpnt           fixpnt<20,10>         19   3.765e+07   1.81   4.00   3.92   6.02      0.50      0.22  1.000     5.7 
+
+==== 24-bit class: domain 2^-88.00 .. 2^88.00 (53.0 decades)
+skipped  : areal<24>: areal has no sqrt, exp or log
+skipped  : dbns<24>: dbns has no sqrt, exp or log
+
+24-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<24,8>          16   5.014e+07   4.84   5.12   5.10   5.12      0.50      0.17  1.000    76.5 
+posit            posit<24,2>           20    3.95e+07   3.94   5.91   5.53   6.32      0.50      0.16  1.000    53.0 
+bposit           bposit<24,6,5>        17   2.859e+07   4.92   5.42   5.37   5.42      0.50      0.19  1.000   115.6 
+takum            takum<24>             20   1.163e+08   4.54   5.54   5.56   6.32      0.50      0.23  1.000   153.5 
+takum_log        takum_log<24>         20   1.909e+08   4.82   6.32   6.30   6.32      0.50      0.00  1.000   110.7 values reach the reference through double
+lns              lns<24,18>            19   4.952e+07   5.88   6.02   5.96   6.02      0.50      0.00  1.000     9.6 values reach the reference through double
+fixpnt           fixpnt<24,12>         23   7.793e+06   2.27   4.76   4.91   7.22      0.50      0.18  1.000     6.9 
+
+24-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<24,8>          16   5.977e+07   4.82   5.12   5.09   5.12      0.50      0.23  1.000    76.5 
+posit            posit<24,2>           20   1.567e+06   0.00   6.32   5.88   6.32      0.64      0.26  1.000    53.0 
+bposit           bposit<24,6,5>        17   5.571e+06   4.53   5.42   5.37   5.42      0.50      0.26  1.000   115.6 
+takum            takum<24>             20   4.228e+07   4.59   6.32   6.09   6.32      0.50      0.22  1.000   153.5 
+takum_log        takum_log<24>         20   4.315e+07   4.53   6.32   6.10   6.32      0.49      0.24  1.000   110.7 values reach the reference through double
+lns              lns<24,18>            19   6.923e+05   5.88   6.02   6.00   6.02      0.50      0.23  1.000     9.6 values reach the reference through double
+fixpnt           fixpnt<24,12>         23   3.108e+07   0.51   4.41   4.61   7.22      0.50      0.17  1.000     6.9 
+
+24-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<24,8>          16   4.244e+07   4.84   5.12   5.09   5.12      0.49      0.24  1.000    76.5 
+posit            posit<24,2>           20   1.116e+06   5.12   6.23   6.13   6.32      0.50      0.24  1.000    53.0 
+bposit           bposit<24,6,5>        17   1.834e+07   5.15   5.42   5.40   5.42      0.50      0.25  1.000   115.6 
+takum            takum<24>             20   5.433e+07   5.07   5.88   5.91   6.32      0.50      0.25  1.000   153.5 
+takum_log        takum_log<24>         20   2.571e+07   5.12   5.87   5.88   6.32      0.50      0.24  1.000   110.7 values reach the reference through double
+lns              lns<24,18>            19   1.002e+07   5.88   6.02   6.00   6.02      0.50      0.26  1.000     9.6 values reach the reference through double
+fixpnt           fixpnt<24,12>         23   3.236e+07   2.14   4.70   4.47   7.22      0.49      0.25  1.000     6.9 
+
+==== 28-bit class: domain 2^-104.00 .. 2^104.00 (62.6 decades)
+skipped  : areal<28>: areal has no sqrt, exp or log
+skipped  : dbns<28>: dbns has no sqrt, exp or log
+
+28-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<28,8>          20    4.22e+07   6.03   6.32   6.30   6.32      0.50      0.20  1.000    76.5 
+posit            posit<28,2>           24   3.221e+07   4.05   6.73   6.49   7.53      0.49      0.20  1.000    62.6 
+bposit           bposit<28,6,5>        21   2.003e+07   6.09   6.62   6.55   6.62      0.50      0.23  1.000   115.6 
+takum            takum<28>             24   8.398e+07   5.77   6.61   6.67   7.53      0.50      0.23  1.000   153.5 
+takum_log        takum_log<28>         24   1.778e+08   5.72   7.53   7.50   7.53      0.50      0.00  1.000   110.7 values reach the reference through double
+lns              lns<28,21>            22   2.566e+07   6.78   6.92   6.86   6.92      0.50      0.00  1.000    19.3 values reach the reference through double
+fixpnt           fixpnt<28,14>         27   4.987e+06   2.83   5.35   5.46   8.43      0.50      0.20  1.000     8.1 
+
+28-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<28,8>          20   3.753e+07   6.04   6.32   6.28   6.32      0.50      0.26  1.000    76.5 
+posit            posit<28,2>           24   8.411e+05   1.21   7.53   6.96   7.53      0.49      0.22  1.000    62.6 
+bposit           bposit<28,6,5>        21   4.404e+06   5.94   6.62   6.56   6.62      0.50      0.26  1.000   115.6 
+takum            takum<28>             24   4.247e+07   5.64   7.53   7.25   7.53      0.50      0.25  1.000   153.5 
+takum_log        takum_log<28>         24   4.299e+07   5.72   7.53   7.26   7.53      0.50      0.26  1.000   110.7 values reach the reference through double
+lns              lns<28,21>            22   6.071e+05   6.78   6.92   6.90   6.92      0.50      0.27  1.000    19.3 values reach the reference through double
+fixpnt           fixpnt<28,14>         27   2.828e+07   1.28   4.99   5.29   8.43      0.50      0.19  1.000     8.1 
+
+28-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<28,8>          20   4.066e+07   6.02   6.32   6.29   6.32      0.50      0.25  1.000    76.5 
+posit            posit<28,2>           24   1.042e+06   6.16   7.42   7.31   7.53      0.50      0.25  1.000    62.6 
+bposit           bposit<28,6,5>        21   1.658e+07   6.32   6.62   6.59   6.62      0.50      0.24  1.000   115.6 
+takum            takum<28>             24   5.377e+07   6.06   7.06   7.10   7.53      0.50      0.25  1.000   153.5 
+takum_log        takum_log<28>         24   2.497e+07   6.30   7.08   7.09   7.53      0.50      0.24  1.000   110.7 values reach the reference through double
+lns              lns<28,21>            22   1.013e+07   6.78   6.92   6.90   6.92      0.50      0.26  1.000    19.3 values reach the reference through double
+fixpnt           fixpnt<28,14>         27    3.68e+07   2.45   5.39   5.16   8.43      0.50      0.23  1.000     8.1 
+
+==== 32-bit class: domain 2^-120.00 .. 2^120.00 (72.2 decades)
+skipped  : areal<32>: areal has no sqrt, exp or log
+skipped  : dbns<32>: dbns has no sqrt, exp or log
+
+32-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<32,8>          24    6.04e+07   7.29   7.53   7.50   7.53      0.50      0.20  1.000    76.5 
+posit            posit<32,2>           28    3.38e+07   4.69   7.84   7.53   8.73      0.50      0.17  1.000    72.2 
+bposit           bposit<32,6,5>        25   2.443e+07   7.26   7.83   7.73   7.83      0.50      0.26  1.000   115.6 
+takum            takum<32>             28   5.588e+06   7.00   7.77   7.89   8.73      0.50      0.21  1.000   153.5 
+takum_log        takum_log<32>         28   2.941e+08   6.92   8.73   8.71   8.73      0.50      0.00  1.000   110.7 values reach the reference through double
+lns              lns<32,24>            25   2.069e+07   7.68   7.83   7.78   7.83      0.50      0.00  1.000    38.5 values reach the reference through double
+fixpnt           fixpnt<32,16>         31   5.223e+06   3.04   5.96   6.00   9.63      0.50      0.20  1.000     9.3 
+native           float                 24   1.429e+09   7.29   7.53   7.50   7.53      0.50      0.20  1.000    76.5 
+
+32-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<32,8>          24    3.75e+07   7.25   7.53   7.49   7.53      0.50      0.22  1.000    76.5 
+posit            posit<32,2>           28   7.518e+05   0.22   8.73   8.10   8.73      0.50      0.26  1.000    72.2 
+bposit           bposit<32,6,5>        25   3.861e+06   6.98   7.83   7.76   7.83      0.50      0.24  1.000   115.6 
+takum            takum<32>             28    4.43e+07   6.66   8.73   8.42   8.73      0.50      0.24  1.000   153.5 
+takum_log        takum_log<32>         28   4.551e+07   6.78   8.73   8.48   8.73      0.50      0.25  1.000   110.7 values reach the reference through double
+lns              lns<32,24>            25   5.098e+05   7.69   7.83   7.81   7.83      0.50      0.25  1.000    38.5 values reach the reference through double
+fixpnt           fixpnt<32,16>         31   2.568e+07   0.48   5.59   5.86   9.63      0.50      0.22  1.000     9.3 
+native           float                 24   3.588e+08   7.25   7.53   7.49   7.53      0.50      0.22  1.000    76.5 
+
+32-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<32,8>          24   4.215e+07   7.22   7.53   7.49   7.53      0.50      0.25  1.000    76.5 
+posit            posit<32,2>           28   8.982e+05   7.09   8.56   8.50   8.73      0.50      0.23  1.000    72.2 
+bposit           bposit<32,6,5>        25   1.477e+07   7.53   7.83   7.79   7.83      0.50      0.26  1.000   115.6 
+takum            takum<32>             28   6.101e+07   7.33   8.31   8.33   8.73      0.50      0.24  1.000   153.5 
+takum_log        takum_log<32>         28   2.817e+07   7.26   8.21   8.24   8.73      0.50      0.26  1.000   110.7 values reach the reference through double
+lns              lns<32,24>            25   7.734e+06   7.69   7.83   7.81   7.83      0.50      0.25  1.000    38.5 values reach the reference through double
+fixpnt           fixpnt<32,16>         31   2.034e+07   2.76   6.05   5.80   9.63      0.50      0.23  1.000     9.3 
+native           float                 24   2.801e+08   7.22   7.53   7.49   7.53      0.62      0.25  0.984    76.5 
+
+==== 40-bit class: domain 2^-152.00 .. 2^152.00 (91.5 decades)
+skipped  : takum_log<40>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : lns<40,30>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : areal<40>: areal has no sqrt, exp or log
+skipped  : dbns<40>: dbns has no sqrt, exp or log
+
+40-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<40,11>         29   8.528e+06   8.76   9.03   9.00   9.03      0.50      0.24  1.000   615.9 
+posit            posit<40,2>           36   3.228e+07   5.82   9.77   9.41  11.14      0.50      0.20  1.000    91.5 
+bposit           bposit<40,6,5>        33   1.133e+07   9.38  10.24  10.13  10.24      0.50      0.18  1.000   115.6 
+takum            takum<40>             36   5.102e+06   9.09  10.22  10.28  11.14      0.49      0.19  1.000   153.5 
+fixpnt           fixpnt<40,20>         39   4.119e+06   3.67   7.01   7.21  12.04      0.50      0.23  1.000    11.7 
+
+40-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<40,11>         29   4.345e+07   8.73   9.03   8.99   9.03      0.50      0.25  1.000   615.9 
+posit            posit<40,2>           36   1.235e+06   1.50  11.14  10.41  11.14      0.50      0.25  1.000    91.5 
+bposit           bposit<40,6,5>        33   3.799e+06   8.84  10.24  10.16  10.24      0.50      0.26  1.000   115.6 
+takum            takum<40>             36   5.175e+07   8.84  11.14  10.84  11.14      0.50      0.23  1.000   153.5 
+fixpnt           fixpnt<40,20>         39   2.871e+07   1.35   6.78   7.15  12.04      0.49      0.20  1.000    11.7 
+
+40-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<40,11>         29   5.522e+07   8.73   9.03   9.00   9.03      0.50      0.25  0.991   615.9 
+posit            posit<40,2>           36   1.134e+06   8.90  11.00  10.84  11.14      0.50      0.25  1.000    91.5 
+bposit           bposit<40,6,5>        33   6.116e+06   9.93  10.24  10.20  10.24      0.50      0.23  1.000   115.6 
+takum            takum<40>             36   5.976e+07   9.66  10.69  10.69  11.14      0.50      0.24  1.000   153.5 
+fixpnt           fixpnt<40,20>         39   2.296e+07   3.36   7.36   7.08  12.04      0.50      0.20  1.000    11.7 
+
+==== 48-bit class: domain 2^-184.00 .. 2^184.00 (110.8 decades)
+skipped  : takum_log<48>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : lns<48,36>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : areal<48>: areal has no sqrt, exp or log
+skipped  : dbns<48>: dbns has no sqrt, exp or log
+
+48-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<48,11>         37   9.725e+06  11.19  11.44  11.41  11.44      0.50      0.23  1.000   615.9 
+posit            posit<48,2>           44   3.201e+07   7.17  11.74  11.31  13.55      0.50      0.21  1.000   110.8 
+bposit           bposit<48,6,5>        41   8.959e+06  11.82  12.64  12.51  12.64      0.50      0.19  1.000   115.6 
+takum            takum<48>             44   4.552e+06  11.53  12.46  12.55  13.55      0.50      0.21  1.000   153.5 
+fixpnt           fixpnt<48,24>         47   2.819e+06   4.17   8.41   8.80  14.45      0.50      0.22  1.000    14.1 
+
+48-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<48,11>         37   3.686e+07  11.14  11.44  11.40  11.44      0.50      0.25  1.000   615.9 
+posit            posit<48,2>           44   7.312e+05   0.47  13.55  12.63  13.55      0.50      0.26  1.000   110.8 
+bposit           bposit<48,6,5>        41   2.264e+06  11.36  12.64  12.56  12.64      0.50      0.26  1.000   115.6 
+takum            takum<48>             44   4.761e+07  11.36  13.55  13.21  13.55      0.50      0.27  1.000   153.5 
+fixpnt           fixpnt<48,24>         47   1.689e+07   0.83   7.92   8.40  14.45      0.50      0.23  1.000    14.1 
+
+48-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<48,11>         37   4.026e+07  11.14  11.44  11.41  11.44      0.50      0.26  0.991   615.9 
+posit            posit<48,2>           44   7.455e+05  11.18  13.37  13.23  13.55      0.50      0.24  1.000   110.8 
+bposit           bposit<48,6,5>        41    5.58e+06  12.12  12.64  12.61  12.64      0.50      0.28  1.000   115.6 
+takum            takum<48>             44   6.083e+07  11.95  13.07  13.09  13.55      0.50      0.26  1.000   153.5 
+fixpnt           fixpnt<48,24>         47   1.108e+07   3.96   8.63   8.22  14.45      0.50      0.23  1.000    14.1 
+
+==== 64-bit class: domain 2^-192.00 .. 2^192.00 (115.6 decades)
+skipped  : takum_log<64>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : lns<64,48>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : areal<64>: areal has no sqrt, exp or log
+skipped  : dbns<64>: dbns has no sqrt, exp or log
+
+64-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<64,11>         53   5.374e+07  15.97  16.26  16.22  16.26      0.50      0.27  1.000   615.9 
+posit            posit<64,2>           60   3.815e+07  11.35  15.81  15.59  18.36      0.50      0.22  1.000   149.3 
+bposit           bposit<64,6,5>        57   5.502e+05  16.61  17.46  17.29  17.46      0.50      0.21  1.000   115.6 
+takum            takum<64>             60   3.281e+06  16.29  17.12  17.34  18.36      0.50      0.22  1.000   153.5 
+fixpnt           fixpnt<64,32>         63   1.793e+06   5.55  11.10  11.59  19.27      0.50      0.22  1.000    19.0 
+native           double                53    2.96e+08  15.97  16.26  16.22  16.26      0.50      0.27  1.000   615.9 
+
+64-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<64,11>         53    3.15e+07  15.96  16.26  16.22  16.26      0.50      0.25  1.000   615.9 
+posit            posit<64,2>           60   9.586e+05   4.82  18.36  17.29  18.36      0.50      0.26  1.000   149.3 
+bposit           bposit<64,6,5>        57   1.066e+05  16.02  17.46  17.36  17.46      0.50      0.24  1.000   115.6 
+takum            takum<64>             60   3.021e+07  15.96  16.41  16.51  18.36     63.66     16.56  0.081   153.5 
+fixpnt           fixpnt<64,32>         63   6.933e+06   0.53  10.38  10.93  19.27     92.64      0.21  0.975    19.0 
+native           double                53   1.505e+08  15.96  16.26  16.22  16.26      0.50      0.25  1.000   615.9 
+
+64-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<64,11>         53   3.791e+07  15.99  16.26  16.23  16.26      0.50      0.25  1.000   615.9 
+posit            posit<64,2>           60   8.172e+05  14.83  18.22  17.92  18.36      0.50      0.23  1.000   149.3 
+bposit           bposit<64,6,5>        57   3.701e+04  16.98  17.46  17.42  17.46      0.50      0.25  1.000   115.6 
+takum            takum<64>             60   4.156e+07  -0.00  16.34  14.54  18.36  1.46e+60     10.15  0.022   153.5 
+fixpnt           fixpnt<64,32>         63   6.314e+06   5.16  11.20  10.61  19.27      0.50      0.23  1.000    19.0 
+native           double                53   1.613e+08  15.99  16.26  16.23  16.26      0.50      0.25  1.000   615.9 
+
+==== 128-bit class: domain 2^-504.00 .. 2^504.00 (303.4 decades)
+skipped  : bposit<128,6,5>: bposit stops at 64 bits
+skipped  : takum<128>: takum stops at 64 bits
+skipped  : takum_log<128>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : lns<128,96>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : areal<128>: areal has no sqrt, exp or log
+skipped  : dbns<128>: dbns has no sqrt, exp or log
+
+128-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<128,15>       113   1.401e+05  34.07  34.32  34.29  34.32      0.50      0.24  1.000  9863.5 
+posit            posit<128,2>         124   5.288e+06  19.57  31.03  30.42  37.63      0.50      0.17  1.000   303.4 
+fixpnt           fixpnt<128,64>       127   6.735e+05  10.19  20.56  21.77  38.53      0.50      0.22  1.000    38.2 
+multi-component  dd                   106   5.467e+06  31.82  32.21  32.20  32.21      0.61      0.05      -   600.0 
+multi-component  dd_cascade           106    8.64e+05  32.11  32.21  32.21  32.21      0.32      0.04      -   600.0 
+
+128-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<128,15>       113   4.357e+05  34.02  34.32  34.28  34.32      0.50      0.27  1.000  9863.5 
+posit            posit<128,2>         124    6.58e+05   1.01  37.63  35.12  37.63      0.50      0.26  1.000   303.4 
+fixpnt           fixpnt<128,64>       127   2.776e+06   1.60  16.39  16.06  38.53  1.33e+20    681.63  0.078    38.2 
+multi-component  dd                   106   5.498e+05  32.18  32.21  32.21  32.21      0.27      0.05      -   600.0 
+multi-component  dd_cascade           106   4.433e+05  32.18  32.21  32.21  32.21      0.27      0.05      -   600.0 
+
+128-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<128,15>       113   4.226e+05  34.04  34.32  34.29  34.32      0.50      0.25  1.000  9863.5 
+posit            posit<128,2>         124   6.427e+05  30.40  37.35  36.73  37.63      0.50      0.25  1.000   303.4 
+fixpnt           fixpnt<128,64>       127   2.642e+06  -0.00  16.29  14.77  38.53  6.44e+04  8.76e+03  0.000    38.2 
+multi-component  dd                   106   2.426e+05  32.05  32.21  32.21  32.21      0.36      0.04      -   600.0 
+multi-component  dd_cascade           106   1.963e+05  32.05  32.21  32.21  32.21      0.36      0.04      -   600.0 
+
+==== 256-bit class: domain 2^-863.00 .. 2^1016.00 (565.6 decades)
+skipped  : bposit<256,6,5>: bposit stops at 64 bits
+skipped  : takum<256>: takum stops at 64 bits
+skipped  : takum_log<256>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : lns<256,192>: its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits
+skipped  : areal<256>: areal has no sqrt, exp or log
+skipped  : dbns<256>: dbns has no sqrt, exp or log
+
+256-bit sqrt
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<256,19>       237   5.769e+04  71.36  71.65  71.61  71.65      0.50      0.25  1.000 157825.8 
+posit            posit<256,2>         252   2.693e+06  38.43  61.48  61.31  76.16      0.50      0.26  1.000   611.7 
+fixpnt           fixpnt<256,128>      255   2.237e+05  19.94  42.81  44.72  77.06      0.50      0.23  1.000    76.8 
+multi-component  qd                   212   4.544e+05  64.12  64.12  64.12  64.12      0.04      0.00      -   568.0 
+multi-component  qd_cascade           212   1.926e+05  64.12  64.12  64.12  64.12      0.02      0.00      -   568.0 
+
+256-bit exp
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<256,19>       237   2.807e+05  71.34  71.65  71.61  71.65      0.50      0.25  1.000 157825.8 
+posit            posit<256,2>         252   4.999e+05   8.50  76.16  71.81  76.16      0.50      0.26  1.000   611.7 
+fixpnt           fixpnt<256,128>      255   2.059e+06   1.95  16.46  17.71  77.06  3.75e+56  1.13e+22  0.019    76.8 
+multi-component  qd                   212   1.231e+05  64.12  64.12  64.12  64.12      0.01      0.00      -   568.0 
+multi-component  qd_cascade           212   8.704e+04  64.12  64.12  64.12  64.12      0.01      0.00      -   568.0 
+
+256-bit log
+family           type                bits     evals/s  worst median   mean    cap   ulp:max   ulp:med     CR   range notes
+cfloat           cfloat<256,19>       237   2.777e+05  71.36  71.65  71.61  71.65      0.50      0.24  1.000 157825.8 
+posit            posit<256,2>         252   5.392e+05  61.38  75.75  74.44  76.16      0.50      0.25  1.000   611.7 
+fixpnt           fixpnt<256,128>      255   2.214e+06  -0.00  16.33  14.17  77.06  2.41e+24  2.64e+23  0.000    76.8 
+multi-component  qd                   212    3.75e+04  64.12  64.12  64.12  64.12      0.02      0.00      -   568.0 
+multi-component  qd_cascade           212   2.695e+04  64.12  64.12  64.12  64.12      0.02      0.00      -   568.0 

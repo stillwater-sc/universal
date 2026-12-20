@@ -46,6 +46,7 @@ python3 ../benchmark/accuracy/mathlib/plot.py mathlib.csv ../docs/img/experiment
 | `mathlib.cpp` | the driver: options, the table, the CSV |
 | `baseline.txt`, `baseline.csv` | the committed baseline: gcc 15.2 `-O3`, Intel Core i7-12700K |
 | `plot.py` | the charts |
+| `width_classes.hpp`, `width/` | the width-class benchmark (#2277): the same functions compared at equal width, in 15 classes from 4 to 256 bits ([width/README.md](width/README.md)) |
 
 Adding a number system is one `add<T, Kind, Step>("family", "name")` line: `Kind` says how its
 values reach the reference (binary, decimal or logarithmic), and `Step` says how its neighbouring

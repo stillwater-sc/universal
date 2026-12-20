@@ -30,3 +30,6 @@ endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>/mathlib_flags.hpp"
      CONTENT "#pragma once\n#define MATHLIB_BENCHMARK_FLAGS \"$<CONFIG>: ${_mathlib_flags} ${_mathlib_cfg_flags}\"\n")
 target_include_directories(accuracy_mathlib PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
+
+# the width-class benchmark (#2277) shares the harness and the flags header
+add_subdirectory(width)
