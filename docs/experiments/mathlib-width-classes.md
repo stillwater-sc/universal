@@ -100,6 +100,23 @@ For each type and function, on the class domain:
 | range | decades from min() to max() |
 | evals/s | evaluations per second, the median of 5 timed repeats |
 
+The digits in the tables and the curves in the figures come from one score per sample: the
+result y of the type against the reference value ref,
+
+    digits = -log10(|y - ref| / |ref|),  clamped to [0, cap],  cap = (precision bits + 1) * log10(2)
+
+The cap is what a result exact to the last bit scores, so an exact result does not count as
+infinitely accurate. The tables summarize these scores per function, over all 320 samples:
+*worst* is the minimum, set by a single bad input; *median* is the typical result, unmoved by
+the hard-case tail; *mean* falls below the median when the errors are concentrated in a few
+inputs. The figures sort the same samples into 24 bins across the class domain (on log2 |x| for
+`sqrt` and `log`, on x for `exp`) and plot the minimum score in each bin. A curve is therefore
+the table's worst digits spread across the inputs: its lowest point is exactly the table's
+worst (it is, for all 264 rows of the baseline), and its shape shows where a type loses
+digits, such as near 1 in `log`, at large |x| in `exp` or at the edges of a tapered type's
+range. The median appears in the figures only in the cost panel, against evaluations per
+second; the mean of each bin is in `curves.csv`.
+
 And for each type, across its own range:
 
 | measure | meaning |
