@@ -299,16 +299,23 @@ try {
 			for (const auto& r : rows) {
 				for (int f = 0; f < 3; ++f) if (r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
 			}
-			std::cout << e->name << ": correctly rounded sqrt " << cr[0] << "/" << defined[0] << ", exp " << cr[1] << "/" << defined[1]
-			          << ", log " << cr[2] << "/" << defined[2] << '\n';
+			// only the functions --fn selected, in the order given
+			std::string counts, of, header = "| encoding | value |", rule = "|---|---|";
+			for (Fn fn : fns) {
+				const int f = static_cast<int>(fn);
+				const std::string sep = counts.empty() ? "" : ", ";
+				counts += sep + fn_name(fn) + " " + std::to_string(cr[f]) + "/" + std::to_string(defined[f]);
+				of += sep + fn_name(fn) + " " + std::to_string(cr[f]) + " of " + std::to_string(defined[f]);
+				header += std::string(" ") + fn_name(fn) + " |";
+				rule += "---|";
+			}
+			std::cout << e->name << ": correctly rounded " << counts << '\n';
 			if (out_table) {
-				out_table << "\n#### `" << e->name << "`\n\n"
-				          << "correctly rounded: sqrt " << cr[0] << " of " << defined[0] << ", exp " << cr[1] << " of " << defined[1]
-				          << ", log " << cr[2] << " of " << defined[2] << "\n\n"
-				          << "| encoding | value | sqrt | exp | log |\n|---|---|---|---|---|\n";
+				out_table << "\n#### `" << e->name << "`\n\n" << "correctly rounded: " << of << "\n\n" << header << '\n' << rule << '\n';
 				for (const auto& r : rows) {
-					out_table << "| `" << r.bits << "` | " << r.value << " | " << table_cell(r.cell[0]) << " | "
-					          << table_cell(r.cell[1]) << " | " << table_cell(r.cell[2]) << " |\n";
+					out_table << "| `" << r.bits << "` | " << r.value << " |";
+					for (Fn fn : fns) out_table << ' ' << table_cell(r.cell[static_cast<int>(fn)]) << " |";
+					out_table << '\n';
 				}
 			}
 		}

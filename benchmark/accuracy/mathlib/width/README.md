@@ -47,7 +47,7 @@ per function, and accuracy against cost. From the same build directory, one leve
 repository root:
 
 ```bash
-python3 ../benchmark/accuracy/mathlib/width/plot.py benchmark/accuracy/mathlib/width ../docs/img/experiments
+python3 ../benchmark/accuracy/mathlib/width/plot.py . ../docs/img/experiments
 ```
 
 ## Files

@@ -47,7 +47,7 @@ The rules were decided on #2277, and the type decisions of #2164 carry over:
 
 | family | type at width n | rule |
 |---|---|---|
-| IEEE-754 | `cfloat<n, es>` | with subnormals. es is IEEE's at the standard widths: 16 -> 5, 32 -> 8, 64 -> 11, 128 -> 15, 256 -> 19; at 8 bits es = 4, the e4m3 split. At an embedded width es is that of the nearest IEEE width at or below it: 10, 12, 14 -> 5; 20, 24, 28 -> 8; 40, 48 -> 11. The extra bits go to precision. At 4 bits the library's `fp4`. |
+| IEEE-754 | `cfloat<n, es>` | with subnormals. es is IEEE's at the standard widths: 16 -> 5, 32 -> 8, 64 -> 11, 128 -> 15, 256 -> 19; at 8 bits es = 4, the e4m3 split. At an embedded width es is that of the nearest IEEE width at or above it: 10, 12, 14 -> 5; 20, 24, 28 -> 8; 40, 48 -> 11. The type keeps that format's range and gives up precision. At 4 bits the library's `fp4`. |
 | posit | `posit<n, 2>` | the 2022 posit standard, es = 2 at every width |
 | b-posit | `bposit<n, 6, 5>` | the bounded posit's standard rs = 6, es = 5; it needs n > 12 and stops at 64 |
 | takum | `takum<n, 3>`, `takum_log<n, 3>` | linear and logarithmic takums, rbits = 3. They need more than 5 bits; takum stops at 64, takum_log at 32 (see below) |
@@ -254,7 +254,9 @@ in `baseline.txt`), on one core of the i7-12700K:
   fewer digits at 128 bits.
 - The takums are the fastest emulated types to 28 bits. `takum`'s `exp` and `log` go through
   `double`, which is what costs `takum<64>` its accuracy (#2280).
-- `bposit<64,6,5>` is 37 times slower than `bposit<48,6,5>`. This experiment does not say why.
+- `bposit<64,6,5>` is 37 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
+  a libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
+  it evaluates every call in quad-double (#2281).
 - At 128 bits `dd` is 3 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
   `qd` is slower than `cfloat<256,19>` (1.3e5 against 1.7e5) and delivers 7.5 digits fewer.
 
@@ -373,7 +375,8 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7
   widths matter most. This experiment is its first phase. The decisions, 2026-12-19: the
   `cfloat` exponent rule, `fixpnt` at n/2 fraction bits, a shared class domain set by the
   floating-point types, `bposit<n,6,5>`, and the 4-bit class as a table.
-- **#2280** was found by this experiment: `takum` evaluates `exp` and `log` in `double`.
+- **#2280** and **#2281** were found by this experiment: `takum` evaluates `exp` and `log` in
+  `double`, and `bposit<64,6,5>` evaluates every call in quad-double.
 
 ## Next steps
 
@@ -382,4 +385,4 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7
   classes past 32 bits: their value is 2^l or sqrt(e)^l with l a fixed-point number, which an
   `efloat` `exp` at the reference precision computes without going through `double`.
 - `areal` and `dbns` math libraries, so that the classes include them.
-- Why `bposit<64,6,5>` evaluates 37 times slower than `bposit<48,6,5>`.
+- A faster path for `bposit<64,6,5>` past 53 bits of significand (#2281).

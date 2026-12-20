@@ -10,8 +10,8 @@
 //   cfloat<n, es>     IEEE-754 layout with subnormals. es is IEEE's at the standard widths
 //                     (16 -> 5, 32 -> 8, 64 -> 11, 128 -> 15, 256 -> 19; 8 -> 4, the e4m3
 //                     split; 4 -> 2, the library's fp4). At an embedded width es is that of
-//                     the nearest IEEE width at or below it: 10, 12, 14 -> 5; 20, 24, 28 -> 8;
-//                     40, 48 -> 11. The extra bits go to precision.
+//                     the nearest IEEE width at or above it: 10, 12, 14 -> 5; 20, 24, 28 -> 8;
+//                     40, 48 -> 11. The type keeps that format's range and gives up precision.
 //   posit<n, 2>       the 2022 posit standard, es = 2 at every width (#2164 A1)
 //   takum<n, 3>       linear and logarithmic takums at the default rbits = 3 (#2164 A2);
 //   takum_log<n, 3>   takum needs more than 5 bits and stops at 64, takum_log at 32 (below)
