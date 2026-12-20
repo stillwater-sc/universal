@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-20**: [takum exp, log and pow Correctly Rounded (issue #2280)](./2026-12-20_takum_correctly_rounded_math.md)
+  - Status: Complete -- PR #2287 merged
 - **2026-12-19**: [Mathlib Benchmark by Width Class (issue #2277)](./2026-12-19_mathlib_width_classes.md)
   - Status: Complete -- PR #2283 merged
 - **2026-12-18**: [C++23 `<stdfloat>` Cross-Check and Codacy Retirement (issues #2265, #2266, #2268)](./2026-12-18_stdfloat_crosscheck_codacy_retirement.md)
@@ -366,4 +368,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-20
