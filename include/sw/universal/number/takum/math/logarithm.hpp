@@ -8,6 +8,7 @@
 #include <cmath>
 #include <universal/number/takum/math/wide_range.hpp>
 #include <universal/number/takum/math/takum_log_domain.hpp>
+#include <universal/number/takum/math/efloat_engine.hpp>
 
 namespace sw { namespace universal {
 
@@ -16,7 +17,8 @@ takum<nbits, rbits, bt> log(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::log(double(x)));
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log(double(x)); },
+        [&](unsigned W) { return log(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -24,7 +26,8 @@ takum<nbits, rbits, bt> log2(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log2(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::log2(double(x)));
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log2(double(x)); },
+        [&](unsigned W) { return log2(takum_math::argument(x, W)); });
 }
 
 // Decimal (base-10) logarithm
@@ -33,7 +36,8 @@ takum<nbits, rbits, bt> log10(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log10(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::log10(double(x)));
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log10(double(x)); },
+        [&](unsigned W) { return log10(takum_math::argument(x, W)); });
 }
 
 // log(1 + x), more accurate near zero
@@ -42,7 +46,8 @@ takum<nbits, rbits, bt> log1p(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log1p(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::log1p(double(x)));
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log1p(double(x)); },
+        [&](unsigned W) { return log1p(takum_math::argument(x, W)); });
 }
 
 // ---------------------------------------------------------------------------
