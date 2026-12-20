@@ -380,7 +380,7 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7
 
 ## Next steps
 
-- Phase 2: more functions (`exp2`, `log2`, `pow`, `sin`, `cos`, `tan`, `atan`, `tanh`, `erf`).
+- Phase 2 (#2282): more functions (`exp2`, `log2`, `pow`, `sin`, `cos`, `tan`, `atan`, `tanh`, `erf`).
 - An exact reference for the logarithmic types, which would let `lns` and `takum_log` join the
   classes past 32 bits: their value is 2^l or sqrt(e)^l with l a fixed-point number, which an
   `efloat` `exp` at the reference precision computes without going through `double`.
