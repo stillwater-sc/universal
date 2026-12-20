@@ -206,3 +206,53 @@ results near a midpoint move by one ulp.
 
 **Still open:** long double targets are covered only through the shared helper's design. The test
 driver builds values from doubles, so it does not check a 64-bit or 113-bit long double target.
+Filed as #2276 and closed the same day by #2278 (below).
+
+## 2026-12-19: long double midpoint tests (#2276, PR #2278)
+
+**Problem:** the midpoint driver built every test value from doubles, so it could not reach a
+target wider than double. The conversions to long double were unchecked.
+
+**Fix:** the driver builds each value in the type's own arithmetic, from r and h of the target and
+powers of two: H = X(h) * 1/2, D = H * 2^-k, x = X(r) + H +/- D. A value is used only when X holds
+r and h and every step was exact. One path now serves float, double and long double, including
+the long double subnormals, where h/2 is no long double.
+
+**New sections:**
+
+- **areal<160,15>:** 144 significand bits with long double's exponent range. Anchors near 1, at
+  2^+/-500, 2^+/-1000 and 2^+/-16000, the subnormals and max.
+- **ereal<>:** double limbs. Anchors near 1 and at 2^+/-500, deltas to 2^-400.
+- **bposit<64,4,13>:** a bposit has at most 62 significand bits, so every normal value is exact in
+  long double. The section checks the subnormals and the overflow to infinity.
+
+**Decision (user):** IBM double-double, the ppc64le default long double, is excluded with a clear
+message. It has no fixed precision, so it has no single midpoint between neighbours to test. The
+sections print a `SKIP:` line with the reason and suggest `-mabi=ieeelongdouble`. They skip the
+same way where long double is double. The sections are function templates, because `if
+constexpr` in `main` would still instantiate the driver, whose `static_assert` rejects a non-IEEE
+target. The library itself is unchanged.
+
+**Checks:**
+
+- **Mutations:** against the headers from before #2274, areal's long double section fails 66 cases
+  and ereal's 42. bposit's passes there, as it should: its old conversion to long double already
+  rounded once. With the sticky bit removed from `round_bits_to_native` it fails 24 cases.
+- **Cross builds under QEMU:** aarch64 (binary128) passes, and `-mabi=ibmlongdouble` on ppc64le
+  prints the SKIP line. CI's 11 platforms all passed, POWER among them.
+- **Review:** the local and GitHub CodeRabbit reviews found nothing.
+
+**Toolchain traps (not Universal defects):**
+
+- **The local ppc64le cross g++ 15** defaults to IEEE binary128 long double. Building with
+  `-mabi=ibmlongdouble -Wno-psabi` gives double-double.
+- **The local QEMU 10.2.1** gets ppc64le float arithmetic on subnormal operands wrong. Under it,
+  main's own float midpoint tests fail, while CI's POWER job passes with its container's QEMU.
+
+## Issues filed (2026-12-19)
+
+- **#2277:** benchmark the mathlib functions by width class. The triad is width (bits),
+  precision (0.5 ULP of the representation) and accuracy (closeness to the true value), measured
+  with compute cost. There are 15 classes: 4, 8, 16, 32, 64, 128 and 256 bits, and the embedded
+  widths 10, 12, 14, 20, 24, 28, 40 and 48. It builds on the #2164 benchmark, and the decisions it
+  lists are open.
