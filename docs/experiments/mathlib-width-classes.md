@@ -1,11 +1,13 @@
 # Width, precision and accuracy: sqrt, exp and log at equal width
 
 The [mathlib benchmark](mathlib-benchmark.md) puts 56 number systems of every width on one
-chart. This experiment answers the question that chart cannot: **what do the number systems do
-with the same number of bits?** It groups the types into 15 width classes and compares the
-types of a class with each other only. Every type on a figure spends the same number of bits.
+chart to provide a researcher/developer with an overview of options with specific precision and/or
+computational cost. The experiment in this document answers a different question: 
+**what do the different number systems do with the same number of bits?** 
+This experiment groups the arithmetic types into 15 classes of a fixed width and compares 
+the types on precision, accuracy, and cost.
 
-Mixed-precision design has to choose along three axes at once:
+Mixed-precision algorithm design and optimization has to choose along three axes at once:
 
 | axis | meaning | measured as |
 |---|---|---|
@@ -13,23 +15,25 @@ Mixed-precision design has to choose along three axes at once:
 | **precision** | how finely the encoding resolves the values around v: 0.5 ULP, relative to v | digits of v / (0.5 ulp(v)) across the range |
 | **accuracy** | how close a function's result gets to the true value | digits of -log10 of the relative error, and the error in ULPs of the type |
 
-A fourth axis, **cost**, is measured alongside, in evaluations per second.
+A fourth axis, **cost**, is measured alongside, in evaluations per second. Since all types in 
+Universal are software emulations, this predicts the practical applications that can be
+attempted. For example, if a DNN training run would require 10ExaOPS to complete, a type that
+runs at a throughput of 10MOPS would take 10^12 seconds or roughly three hundred thousand years.
 
 ![32-bit class](../img/experiments/mathlib-width-32.png)
 
 ## Why
 
-At a fixed width, precision and dynamic range trade against each other. A floating-point
+At a fixed width, precision and dynamic range trade off against each other. A floating-point
 format with a wider exponent field reaches further and resolves less. A tapered format (posit,
-b-posit, takum) spends bits on precision near 1 and on range far from it. A fixed-point format
-has a fixed band with constant absolute resolution. A logarithmic format rounds the exponent
-instead of the significand. The question for an embedded design, or a mixed-precision
-algorithm, is which of these gives the most correct digits on the values a computation
+b-posit, takum) uses special encoding techniques to enhance precision near 1 while simultaneously 
+extending range far from 1. A fixed-point format has a fixed band with constant absolute resolution. 
+A logarithmic format rounds the exponent instead of the significand. The question for an embedded design, 
+or a mixed-precision algorithm, is which of these gives the most correct digits on the values a computation
 actually sees, at the width a memory system or a datapath can afford.
 
 Comparing types of different widths answers a different question: what each additional bit
-buys. The community feedback on the mathlib benchmark asked for this one, and the answer is
-easier to read: a few types per figure, all paying the same bits.
+buys. 
 
 The embedded widths (10, 12, 14, 20, 24, 28, 40 and 48 bits) are where most custom datapaths
 live, and where no IEEE format exists to compare against.
