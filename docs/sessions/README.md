@@ -60,7 +60,7 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
-- **2026-12-20**: [takum exp, log and pow Correctly Rounded (issue #2280)](./2026-12-20_takum_correctly_rounded_math.md)
+- **2026-12-20**: [takum and takum_log exp, log and pow Correctly Rounded (issues #2280, #2286)](./2026-12-20_takum_correctly_rounded_math.md)
   - Status: Complete -- PR #2287 merged
 - **2026-12-19**: [Mathlib Benchmark by Width Class (issue #2277)](./2026-12-19_mathlib_width_classes.md)
   - Status: Complete -- PR #2283 merged
