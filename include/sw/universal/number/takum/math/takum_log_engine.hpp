@@ -24,9 +24,9 @@
 //      a margin of 2^(8 - W) max(1, |L|): every intermediate is within a few ulps at W bits, and
 //      the margin is 2^8 of them. W starts 30 bits past the takum_log's fraction and doubles.
 //
-// L is encoded through the codec's exact fraction path (encode_fraction, round to nearest even),
-// with 63 fraction bits and every bit below them folded into a sticky bit (round to odd), so the
-// one rounding is the codec's. The codec saturates: an L past the largest characteristic is maxpos,
+// L is encoded by the codec, which rounds to nearest even: a double L through encode_rounded, an
+// efloat L through encode_fraction, with 63 fraction bits and every bit below them folded into a
+// sticky bit (round to odd). Either way the one rounding is the codec's. The codec saturates: an L past the largest characteristic is maxpos,
 // below the smallest minpos, as conversion from a native float does.
 //
 // Each function also knows its result's sign, which L does not carry.
@@ -96,12 +96,13 @@ namespace sw { namespace universal { namespace takum_log_math {
 		const double cf = std::floor(L);
 		const std::int64_t c = detail::clamp_characteristic<TakumLog>(cf);
 		if (static_cast<double>(c) != cf) return detail::saturate<TakumLog>(cf > 0.0, negative);
-		const double frac = L - cf;                                   // exact, in [0, 1)
-		const double a = std::ldexp(frac, 32), ahi = std::floor(a);   // exact splits of a double
-		const double b = std::ldexp(a - ahi, 31), blo = std::floor(b);
-		std::uint64_t N = (static_cast<std::uint64_t>(ahi) << 31) | static_cast<std::uint64_t>(blo);
-		if (b != blo) N |= 1ull;                                      // round to odd: a sticky bit
-		return from_log_value<TakumLog>(takum_log_value{ c, N, 63u }, negative);
+		// L - c is exact, in [0, 1), and the codec rounds a double fraction exactly at any p
+		using Codec = typename TakumLog::Codec;
+		const auto enc = Codec::encode_rounded(c, L - cf);
+		if (enc.overflowed() || enc.underflowed()) return detail::saturate<TakumLog>(enc.overflowed(), negative);
+		TakumLog t;
+		t.setbits(negative ? (((~enc.magnitude) + 1ull) & Codec::nbits_mask()) : enc.magnitude);
+		return t;
 	}
 
 	// the same, for an efloat L
@@ -121,32 +122,53 @@ namespace sw { namespace universal { namespace takum_log_math {
 		return from_log_value<TakumLog>(takum_log_value{ c, N, 63u }, negative);
 	}
 
+	namespace detail {
+		// The efloat half of evaluate(), kept out of line: its efloat temporaries would otherwise
+		// give every call of the double fast path their stack frame (twice the fast path's time).
+		template<typename TakumLog, typename Slow>
+#if defined(__GNUC__) || defined(__clang__)
+		__attribute__((noinline))
+#elif defined(_MSC_VER)
+		__declspec(noinline)
+#endif
+		TakumLog evaluate_efloat(bool negative, Slow& slow) {
+			const takum_math::efloat_environment_guard environment;
+			unsigned W = TakumLog::maxCharBits + 1u + 30u;
+			TakumLog t;
+			for (int attempt = 0; ; ++attempt) {
+				const E L = slow(W);
+				t = encode<TakumLog>(L, negative);
+				if (L.isnan() || L.isinf() || attempt == 3) break;
+				E margin = abs(L);
+				if (margin < E(1)) margin = E(1);
+				margin = ldexp(margin, 8 - static_cast<int>(W));
+				if (encode<TakumLog>(L - margin, negative) == t && encode<TakumLog>(L + margin, negative) == t) break;
+				W *= 2u;
+			}
+			return t;
+		}
+	}
+
 	// the takum_log of sign `negative` whose log value is the result's L: fast() computes L in double,
 	// slow(W) in efloat at (at least) W bits
 	template<typename TakumLog, typename Fast, typename Slow>
 	inline TakumLog evaluate(bool negative, Fast&& fast, Slow&& slow) {
 		if constexpr (double_fast_path<TakumLog>) {
+			using Codec = typename TakumLog::Codec;
 			const double L = fast();
+			// Far outside the characteristic range the result saturates whatever L's last bits are,
+			// and an overflowed L is past every range: decided here, efloat need not compute e^(10^4)
+			// to saturate it. Only where l is exact in a double: a wider l can round to 0 next to 1,
+			// and its log to -inf.
+			const double far = 2.0 * static_cast<double>(std::max(Codec::max_characteristic(), -Codec::min_characteristic())) + 8.0;
+			if (std::isinf(L) || std::fabs(L) > far) return encode<TakumLog>(L, negative);
 			if (std::isfinite(L)) {
 				const double margin = std::ldexp(std::max(1.0, std::fabs(L)), -44);
 				const TakumLog lo = encode<TakumLog>(L - margin, negative), hi = encode<TakumLog>(L + margin, negative);
 				if (lo == hi && !lo.isnar()) return lo;
 			}
 		}
-		const takum_math::efloat_environment_guard environment;
-		unsigned W = TakumLog::maxCharBits + 1u + 30u;
-		TakumLog t;
-		for (int attempt = 0; ; ++attempt) {
-			const E L = slow(W);
-			t = encode<TakumLog>(L, negative);
-			if (L.isnan() || L.isinf() || attempt == 3) break;
-			E margin = abs(L);
-			if (margin < E(1)) margin = E(1);
-			margin = ldexp(margin, 8 - static_cast<int>(W));
-			if (encode<TakumLog>(L - margin, negative) == t && encode<TakumLog>(L + margin, negative) == t) break;
-			W *= 2u;
-		}
-		return t;
+		return detail::evaluate_efloat<TakumLog>(negative, slow);
 	}
 
 }}} // namespace sw::universal::takum_log_math
