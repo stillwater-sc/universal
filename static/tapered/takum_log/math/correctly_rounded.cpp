@@ -63,13 +63,16 @@ bool nearest(const T& t, const Ref& ref) {
 	if (ref.zero) return t.iszero();
 	if (t.iszero() || (t.sign() != ref.negative)) return false;
 	const E d = abs(l_of(t) - ref.L);
+	const E noise = ldexp(E(1), -500);   // far below any rounding error, far above the reference's
 	for (int dir : { +1, -1 }) {
 		T n = t;
 		if (dir > 0) ++n; else --n;
 		if (n.isnar() || n.iszero() || n.sign() != t.sign() || n == t) continue;
-		// closer by more than the reference's own error: an exact L on a midpoint (pow with a
-		// dyadic exponent) is a tie, which the codec breaks to even
-		if (abs(l_of(n) - ref.L) < d - ldexp(E(1), -500)) return false;
+		const E dn = abs(l_of(n) - ref.L);
+		if (dn < d - noise) return false;   // the neighbour is closer
+		// a tie: an exact L on a midpoint (pow with a dyadic exponent) rounds to the even
+		// encoding, whose last bit is 0 (two's complement negation keeps the parity)
+		if (!(d + noise < dn) && (t.raw_bits() & 1ull) != 0ull) return false;
 	}
 	return true;
 }
@@ -151,6 +154,17 @@ int VerifyNearOneAndZero(const std::string& tag, bool report) {
 			check(log10(x), log(v) / ln10, "log10", x);
 		}
 		check(log1p(-dn), log1p(-value_of(dn)), "log1p(-x)", -dn);   // next to -1, from above
+	}
+	// exact midpoints: sqrt(x) = x^0.5 halves l, and x^2.5 scales it by 5/2, so for x = 1 + k ulps
+	// with k odd the result's l lies halfway between two encodings: ties to even
+	T x1(1.0);
+	for (int k = 1; k <= 8; ++k) {
+		++x1;
+		const E v = value_of(x1);
+		E half(0.5), five_halves(2.5);
+		half.set_precision(kReferenceBits); five_halves.set_precision(kReferenceBits);
+		check(pow(x1, 0.5), pow(v, half), "pow(x,0.5)", x1);
+		check(pow(x1, 2.5), pow(v, five_halves), "pow(x,2.5)", x1);
 	}
 	for (int k = 20; k <= 58; k += 6) {
 		for (double s : { 1.0, -1.0 }) {
