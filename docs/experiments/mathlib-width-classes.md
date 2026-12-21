@@ -268,9 +268,12 @@ What the classes show:
 The figure of every class, in bits: [8](../img/experiments/mathlib-width-8.png), [10](../img/experiments/mathlib-width-10.png), [12](../img/experiments/mathlib-width-12.png), [14](../img/experiments/mathlib-width-14.png), [16](../img/experiments/mathlib-width-16.png), [20](../img/experiments/mathlib-width-20.png), [24](../img/experiments/mathlib-width-24.png), [28](../img/experiments/mathlib-width-28.png), [32](../img/experiments/mathlib-width-32.png), [40](../img/experiments/mathlib-width-40.png), [48](../img/experiments/mathlib-width-48.png), [64](../img/experiments/mathlib-width-64.png), [128](../img/experiments/mathlib-width-128.png), [256](../img/experiments/mathlib-width-256.png). Each has the precision of each type across the
 class domain (shaded) and half its width on either side, a panel per function with its worst
 digits in each bin of the domain, and the median digits against evaluations per second. The
-natives and `bfloat16` are drawn first, as wide pale bands: `cfloat<64,11>` has the same
-results as `double` on every function and `cfloat<32,8>` as `float` on all but `log2`, and
-their lines lie on the bands.
+natives and `bfloat16` are drawn first, as wide pale bands, so that a `cfloat` line with the
+same values stays visible on top. `cfloat<64,11>` has the same results as `double` on every
+function. `cfloat<32,8>` has the same curves as `float` on all functions but `log2`; its
+results also differ on `log`, where glibc's `logf` and `log2f` round some results to the
+farther neighbour (98.4% and 97.2% correctly rounded, below), a difference the worst digits of
+a bin do not show for `log`.
 
 ### Accuracy relative to precision
 

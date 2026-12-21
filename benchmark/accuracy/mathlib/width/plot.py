@@ -79,7 +79,8 @@ def line_kw(fam):
 
 def twins(types, curves):
     """name -> a legend note, for a native or bfloat16 whose curves match a cfloat's on all
-    functions but at most two"""
+    functions but at most two. A curve is the worst digits per bin: two types can share it and
+    still differ in the fraction correctly rounded, which baseline.csv has"""
     pts = defaultdict(lambda: defaultdict(set))
     for r in curves:
         pts[r["type"]][r["function"]].add((r["bin_lo"], r["worst_digits"]))
@@ -93,7 +94,7 @@ def twins(types, curves):
             fns = [f for f in FUNCTIONS if f in pts[name] or f in pts[other]]
             differ = [f for f in fns if pts[name].get(f) != pts[other].get(f)]
             if len(differ) <= 2 and len(differ) < len(fns):
-                out[name] = "wide: the same results as " + other + ("" if not differ else ", except " + " and ".join(differ))
+                out[name] = "wide: the same curves as " + other + ("" if not differ else ", except " + " and ".join(differ))
     return out
 
 
