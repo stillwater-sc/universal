@@ -455,17 +455,24 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	}
 
 	// the encoding of T nearest the reference value v: T(double(v)) refined by the residual, 53
-	// bits a step, through T's own addition, then the closer of its neighbours if one is. A
-	// value past T's range comes back as whatever T makes of it, and inside() drops it
+	// bits a step, through T's own addition, then the closer of its neighbours if one is. The
+	// steps are as many as T's precision needs (a 2048-bit efloat takes 40), and a residual
+	// below double's range is scaled into it and back by exact powers of 2 in T. A value past
+	// T's range comes back as whatever T makes of it, and inside() drops it
 	template<typename T, Kind kind, typename O>
 	T nearest_to(const O& v) {
+		constexpr int steps = precision_bits<T>() / 50 + 3;
 		T x = T(double(v));
-		for (int i = 0; i < 8 && is_finite_value(x); ++i) {
+		for (int i = 0; i < steps && is_finite_value(x); ++i) {
 			O X;
 			if (!to_oracle<O, kind>(x, X)) break;
 			const O r = v - X;
 			if (r.iszero()) return x;
-			const T dx = T(double(r));
+			O rs = r;
+			int down = 0;   // r = rs 2^(-900 down)
+			while (log2_of(rs) < -900.0 && down < 8) { rs = ldexp(rs, 900); ++down; }
+			T dx = T(double(rs));
+			for (int k = 0; k < down; ++k) dx = dx * T(std::ldexp(1.0, -900));
 			if (is_zero_value(dx)) break;
 			const T next = x + dx;
 			if (next == x) break;
