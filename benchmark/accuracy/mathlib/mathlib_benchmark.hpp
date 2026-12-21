@@ -456,7 +456,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 	// the encoding of T nearest the reference value v: T(double(v)) refined by the residual, 53
 	// bits a step, through T's own addition, then the closer of its neighbours if one is. The
-	// steps are as many as T's precision needs (a 2048-bit efloat takes 40), and a residual
+	// steps are as many as T's precision needs (a 2048-bit efloat takes up to 43), and a residual
 	// below double's range is scaled into it and back by exact powers of 2 in T. A value past
 	// T's range comes back as whatever T makes of it, and inside() drops it
 	template<typename T, Kind kind, typename O>
