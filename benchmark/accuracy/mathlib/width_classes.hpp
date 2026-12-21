@@ -75,12 +75,12 @@ namespace sw { namespace universal { namespace mathlib_benchmark { namespace wid
 
 	// where a family stops, and why: the driver lists these as skipped
 	constexpr bool has_takum(unsigned n)     { return n > 5 && n <= 64; }
-	// takum_log and lns reach the reference through double (Kind::Logarithmic), which rounds an
-	// input to 2^-53 relative. Near 1 that error is an absolute 2^-53 in log(x), whose result is
-	// small: past 32 bits it reaches the result's last bits (takum_log<48>: 130 ULPs, lns<40,30>:
-	// 261 ULPs, both at inputs next to 1). Both stop at 32 bits, where #2164 validated them.
-	constexpr bool has_takum_log(unsigned n) { return n > 5 && n <= 32; }
-	constexpr bool has_lns(unsigned n)       { return n <= 32; }
+	// takum_log and lns reach the reference exactly since #2282 (their l, then efloat's exp or
+	// exp2): through double they stopped at 32 bits, where the 2^-53 rounding of an input near 1
+	// reached the last bits of its log. takum_log stops where the takum family does, and lns
+	// where its scaling factor 2^rbits outgrows 64 bits: lns<n, 3n/4> to n = 85, so 64 here.
+	constexpr bool has_takum_log(unsigned n) { return n > 5 && n <= 64; }
+	constexpr bool has_lns(unsigned n)       { return 3 * n / 4 < 64; }
 	constexpr bool has_bposit(unsigned n)    { return n > 12 && n <= 64; }
 
 }}}}  // namespace sw::universal::mathlib_benchmark::width

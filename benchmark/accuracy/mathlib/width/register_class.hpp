@@ -34,11 +34,11 @@ namespace sw { namespace universal { namespace mathlib_benchmark { namespace wid
 		if constexpr (has_takum(n)) add_width<takum_w<n>, Kind::Binary, Step::Tapered>(n, "takum", tname("takum", n));
 		else skip_width(n, "takum", tname("takum", n), "takum stops at 64 bits");
 		if constexpr (has_takum_log(n)) add_width<takum_log_w<n>, Kind::Logarithmic, Step::Tapered>(n, "takum_log", tname("takum_log", n));
-		else skip_width(n, "takum_log", tname("takum_log", n), "its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits");
+		else skip_width(n, "takum_log", tname("takum_log", n), "takum_log stops at 64 bits");
 		// lns and fixpnt hold a fixed band of magnitudes: they are sampled on the part of the class
 		// domain they hold, and do not narrow it (#2277, 2026-12-19)
 		if constexpr (has_lns(n)) add_width<lns_w<n>, Kind::Logarithmic>(n, "lns", tname("lns", n, 3 * n / 4), false);
-		else skip_width(n, "lns", tname("lns", n, 3 * n / 4), "its values reach the reference through double, whose rounding of an input near 1 reaches the last bits of its log past 32 bits");
+		else skip_width(n, "lns", tname("lns", n, 3 * n / 4), "lns needs rbits < 64: its scaling factor 2^rbits is a 64-bit integer");
 		add_width<fixpnt_w<n>>(n, "fixpnt", tname("fixpnt", n, n / 2), false);
 		skip_unmeasured(n);
 	}

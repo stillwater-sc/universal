@@ -3,7 +3,7 @@
 // Usage: accuracy_mathlib [options]
 //   --type <text>     only the types whose name contains <text> (repeatable)
 //   --family <text>   only the families whose name contains <text> (repeatable)
-//   --fn <name>       only sqrt, exp or log (repeatable)
+//   --fn <name>       only that function: sqrt, exp or log by default, or exp2, log2, atan, tanh, erf (repeatable)
 //   --samples <n>     inputs drawn uniformly in exponent (default 256)
 //   --hard <n>        inputs drawn near the hard cases (default 64)
 //   --reps <n>        timing repeats, the median is reported (default 5)
@@ -109,7 +109,7 @@ namespace {
 	}
 
 	int usage(const char* argv0) {
-		std::cerr << "usage: " << argv0 << " [--type t]... [--family f]... [--fn sqrt|exp|log]... [--samples n] [--hard n]"
+		std::cerr << "usage: " << argv0 << " [--type t]... [--family f]... [--fn " << fn_list() << "]... [--samples n] [--hard n]"
 		          << " [--reps n] [--csv file] [--specials] [--list]\n";
 		return EXIT_FAILURE;
 	}
@@ -139,11 +139,9 @@ try {
 		if (a == "--type") types.push_back(next());
 		else if (a == "--family") families.push_back(next());
 		else if (a == "--fn") {
-			const std::string f = next();
-			if (f == "sqrt") fns.push_back(Fn::Sqrt);
-			else if (f == "exp") fns.push_back(Fn::Exp);
-			else if (f == "log") fns.push_back(Fn::Log);
-			else return usage(argv[0]);
+			Fn f;
+			if (!parse_fn(next(), f)) return usage(argv[0]);
+			fns.push_back(f);
 		}
 		else if (a == "--samples") cfg.uniform = count(a, next());
 		else if (a == "--hard") cfg.hard = count(a, next());

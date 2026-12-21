@@ -1,4 +1,4 @@
-# Math library benchmark by width class: sqrt, exp and log at equal width
+# Math library benchmark by width class: the elementary functions at equal width
 
 Compares number systems that spend the same number of bits (#2277). The 15 classes:
 - **standard widths:** 4, 8, 16, 32, 64, 128 and 256 bits;
@@ -7,8 +7,9 @@ Compares number systems that spend the same number of bits (#2277). The 15 class
 For each class it reports three things, plus what each costs:
 - **width:** the class;
 - **precision:** the digits of v / (0.5 ulp(v)) across each type's own range;
-- **accuracy:** the digits of each `sqrt`, `exp` and `log` result against an `efloat` reference,
-  and the error in ULPs of the type itself;
+- **accuracy:** the digits of each result against an `efloat` reference, and the error in ULPs
+  of the type itself, for `sqrt`, `exp` and `log` (#2277) and `exp2`, `log2`, `atan`, `tanh` and
+  `erf` (#2282);
 - **cost:** evaluations per second.
 
 The write-up, with the method, the figures and what they show, is
@@ -32,8 +33,9 @@ cmake --build . --target accuracy_mathlib_width
 |---|---|
 | `--width <n>` | only the class of n bits (repeatable) |
 | `--type <text>`, `--family <text>` | only the types or families whose name contains the text (repeatable) |
-| `--fn sqrt\|exp\|log` | only that function (repeatable) |
+| `--fn <name>` | only that function: `sqrt`, `exp`, `log`, `exp2`, `log2`, `atan`, `tanh` or `erf` (repeatable; default all) |
 | `--samples <n>`, `--hard <n>` | inputs uniform in exponent (256) and near the hard cases (64) |
+| `--linear <n>` | `exp` and `exp2` only: inputs uniform in x (256), so the far bins of their curves are not one or two samples |
 | `--reps <n>` | timing repeats; the median is reported (5) |
 | `--bins <n>`, `--points <n>` | bins of the accuracy curves (24) and points of the precision curves (48) |
 | `--csv <file>` | the summary rows |

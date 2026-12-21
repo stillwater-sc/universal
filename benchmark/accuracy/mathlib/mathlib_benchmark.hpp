@@ -1,7 +1,7 @@
 #pragma once
 // mathlib_benchmark.hpp: a harness that measures the math library of a number system on one scale (#2164)
 //
-// For one type T and one function (sqrt, exp, log) it measures
+// For one type T and one function (sqrt, exp, log, and since #2282 exp2, log2, atan, tanh, erf) it measures
 //   * performance: evaluations per second over a fixed input set, the median over repeats;
 //   * accuracy: each result against a reference computed in efloat well past T's precision,
 //     reported as decimal digits of accuracy, -log10(|y - y_ref| / |y_ref|): the worst case,
@@ -10,7 +10,7 @@
 //
 // The reference. Every input and every result of T is converted to efloat EXACTLY (see
 // to_oracle below), and the reference function is efloat's own, evaluated at T's precision
-// plus at least 128 bits. efloat's sqrt, exp and log are checked bit for bit against MPFR
+// plus at least 128 bits. efloat's functions, these among them, are checked bit for bit against MPFR
 // (benchmark/accuracy/efloat/mpfr_check.cpp, #1782), which is what makes them independent of
 // the function under test, including the posit math library, which uses efloat as its engine
 // at the posit's own precision (#1855).
@@ -35,21 +35,67 @@
 
 namespace sw { namespace universal { namespace mathlib_benchmark {
 
-	enum class Fn { Sqrt, Exp, Log };
+	// the functions measured: sqrt, exp and log (#2164), and exp2, log2, atan, tanh and erf (#2282)
+	enum class Fn { Sqrt, Exp, Log, Exp2, Log2, Atan, Tanh, Erf };
+	constexpr int kNrFns = 8;
+	inline constexpr Fn kAllFns[kNrFns] = { Fn::Sqrt, Fn::Exp, Fn::Log, Fn::Exp2, Fn::Log2, Fn::Atan, Fn::Tanh, Fn::Erf };
 	inline const char* fn_name(Fn f) {
 		switch (f) {
 		case Fn::Sqrt: return "sqrt";
 		case Fn::Exp:  return "exp";
 		case Fn::Log:  return "log";
+		case Fn::Exp2: return "exp2";
+		case Fn::Log2: return "log2";
+		case Fn::Atan: return "atan";
+		case Fn::Tanh: return "tanh";
+		case Fn::Erf:  return "erf";
 		}
 		return "?";
+	}
+	inline bool parse_fn(const std::string& name, Fn& f) {
+		for (Fn g : kAllFns) if (name == fn_name(g)) { f = g; return true; }
+		return false;
+	}
+	inline std::string fn_list() {
+		std::string s;
+		for (Fn g : kAllFns) s += (s.empty() ? "" : "|") + std::string(fn_name(g));
+		return s;
+	}
+
+	// The three shapes of domain:
+	//   exponential (exp, exp2): x of either sign, bounded so that the result stays in range
+	//   logarithmic (log, log2): x > 0, with the result in range
+	//   saturating (atan, tanh, erf): x of either sign, odd, and, past a magnitude that depends on
+	//     the precision, +-1 (tanh, erf) or +-pi/2 (atan) to the last bit: saturation_log2()
+	inline bool exponential(Fn f) { return f == Fn::Exp || f == Fn::Exp2; }
+	inline bool logarithmic(Fn f) { return f == Fn::Log || f == Fn::Log2; }
+	inline bool saturating(Fn f)  { return f == Fn::Atan || f == Fn::Tanh || f == Fn::Erf; }
+
+	// log2 |x| past which a saturating function is its limit to `bits` bits, plus one binade
+	// of the saturated region, so that returning the limit exactly is measured too:
+	//   atan:  pi/2 - atan x ~ 1/x           < 2^-(bits + 1) once x > 2^(bits + 1)
+	//   tanh:  1 - tanh x    ~ 2 e^(-2x)     < 2^-(bits + 1) once x > (bits + 2) ln2 / 2
+	//   erf:   1 - erf x     < e^(-x^2)      < 2^-(bits + 1) once x^2 > (bits + 1) ln2
+	// The width-class driver passes the class width, which bounds every member's precision, so
+	// a class shares one domain per function (Config::saturation_bits).
+	inline double saturation_log2(Fn f, int bits) {
+		const double p = static_cast<double>(std::max(bits, 2));
+		const double ln2 = 0.69314718055994530942;
+		switch (f) {
+		case Fn::Atan: return p + 2.0;
+		case Fn::Tanh: return std::log2(0.5 * (p + 2.0) * ln2) + 1.0;
+		case Fn::Erf:  return 0.5 * std::log2((p + 1.0) * ln2) + 1.0;
+		default:       return std::numeric_limits<double>::infinity();
+		}
 	}
 
 	// How a value of T reaches the reference exactly.
 	//   Binary:      radix 2 or 16, or a sum of binary limbs: peeled into doubles (to_oracle)
 	//   Decimal:     dfloat: its significand digits and decimal exponent, parsed by efloat
-	//   Logarithmic: lns and takum_log hold 2^(fixed-point), which no finite binary expansion
-	//                holds; they go through double, 2^-53 relative, far below their precision
+	//   Logarithmic: lns holds 2^l and takum_log sqrt(e)^l, with l fixed-point, which no finite
+	//                binary expansion holds: l is read exactly and the value computed by efloat's
+	//                exp2 or exp at the reference precision (#2282; it went through double, which
+	//                past 32 bits reached the last bits of a result near 1)
 	enum class Kind { Binary, Decimal, Logarithmic };
 
 	// How the neighbours of a result are found, and what nearest means, for the correctly
@@ -68,6 +114,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	struct Config {
 		unsigned uniform     = 256;      // inputs drawn uniformly in exponent over the domain
 		unsigned hard        = 64;       // inputs drawn near the function's hard cases
+		// exp and exp2 only: inputs drawn uniformly in x over the domain, on top of the draws
+		// uniform in exponent, which crowd next to 0 and leave the far x of the domain to a few
+		unsigned linear      = 0;
 		unsigned reps        = 5;        // timing repeats; the median is reported
 		double   rep_seconds = 0.02;     // each timed repeat runs the input set until it takes this long
 		std::uint64_t seed   = 2164;
@@ -76,6 +125,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		bool     has_domain  = false;
 		double   domain_lo   = 0.0, domain_hi = 0.0;   // log2 of the magnitudes
 		bool     keep_points = false;   // keep every scored result in Row::points
+		int      saturation_bits = 0;   // the precision that bounds atan, tanh and erf's domain; 0: T's own
 	};
 
 	// one scored result: the input, its decimal digits of accuracy and its error in ULPs of T
@@ -125,7 +175,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	};
 	struct ExhaustiveRow {
 		std::string bits, value;
-		ExhaustiveCell cell[3];   // sqrt, exp, log
+		ExhaustiveCell cell[kNrFns];   // indexed by Fn
 	};
 
 	using Runner          = std::function<Row(Fn, const Config&)>;
@@ -265,6 +315,36 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return is_zero_value(r);
 	}
 
+	// A logarithmic value, nonzero and finite: its l exactly, and its value at the reference
+	// precision. takum_log gives l = c + N / 2^q (to_log_value) and holds sqrt(e)^l; lns holds 2^l,
+	// with l the two's complement field below the sign bit and rbits of it fraction bits.
+	template<typename O, typename T>
+	bool log_to_oracle(const T& x, O& out) {
+		bool negative = false;
+		O l(0);
+		if constexpr (requires { typename T::Codec; x.magnitude_bits(); }) {   // takum_log
+			const auto lv = to_log_value(x);
+			l = O(static_cast<long long>(lv.c)) + ldexp(O(static_cast<unsigned long long>(lv.N)), -static_cast<int>(lv.q));
+			out = exp(ldexp(l, -1));
+			negative = x.sign();
+		}
+		else if constexpr (requires { T::rbits; x.at(0u); x.sign(); }) {   // lns
+			constexpr unsigned field = T::nbits - 1;   // the exponent's bits, below the sign
+			for (unsigned b = field; b-- > 0; ) {
+				l = l + l;
+				if (x.at(b)) l = l + O(1);
+			}
+			if (x.at(field - 1)) l = l - ldexp(O(1), static_cast<int>(field));   // two's complement
+			out = exp2(ldexp(l, -static_cast<int>(T::rbits)));
+			negative = x.sign();
+		}
+		else {
+			static_assert(sizeof(T) == 0, "a logarithmic type the reference cannot read");
+		}
+		if (negative) out = -out;
+		return true;
+	}
+
 	// returns false when the value did not convert exactly
 	template<typename O, Kind kind, typename T>
 	bool to_oracle(const T& x, O& out) {
@@ -274,8 +354,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			return true;
 		}
 		else if constexpr (kind == Kind::Logarithmic) {
-			out = O(double(x));
-			return true;   // 2^-53 relative: below the precision of every logarithmic type here
+			return log_to_oracle(x, out);
 		}
 		else if constexpr (kind == Kind::Decimal) {
 			bool s; int e;
@@ -353,27 +432,40 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			hi2 = std::min(hi2, cfg.domain_hi);
 		}
 		const int  p = precision_bits<T>();
+		if (saturating(fn)) hi2 = std::min(hi2, saturation_log2(fn, cfg.saturation_bits > 0 ? cfg.saturation_bits : p));
 		std::vector<T> xs;
 		if (!(lo2 < hi2)) return xs;
-		xs.reserve(cfg.uniform + cfg.hard);
+		xs.reserve(cfg.uniform + cfg.hard + (exponential(fn) ? cfg.linear : 0u));
 
 		// is x inside the function's domain, by its exact value?
 		const double ln2 = 0.69314718055994530942;
+		// the smallest positive normal value of T, exactly: a result below it is an underflow,
+		// decided at the reference precision (a log2 rounded through double can round up onto it)
+		O tmin(0);
+		const bool has_tmin = to_oracle<O, kind>(std::numeric_limits<T>::min(), tmin);
 		auto inside = [&](const T& x) {
 			if (!is_finite_value(x) || is_zero_value(x)) return false;
 			O v;
 			if (!to_oracle<O, kind>(x, v)) return false;
-			if (fn == Fn::Exp) {
+			if (exponential(fn)) {
 				const double xv = double(v);   // |x| < 2^19 here
-				return xv > lo2 * ln2 && xv < hi2 * ln2;
+				const double scale = (fn == Fn::Exp) ? ln2 : 1.0;
+				return xv > lo2 * scale && xv < hi2 * scale;
+			}
+			if (saturating(fn)) {
+				const double l = log2_of(v);   // odd: either sign
+				if (l < lo2 || l > hi2) return false;
+				// atan and tanh fall below x: next to the bottom of a narrow range the result can
+				// underflow, which, as for log, is a special value with no relative error to score
+				return !has_tmin || !(abs(apply_oracle(fn, v)) < tmin);
 			}
 			if (v.sign() < 0) return false;
 			const double l = log2_of(v);
 			if (l < lo2 || l > hi2) return false;
-			if (fn == Fn::Log) {
+			if (logarithmic(fn)) {
 				// a result below the normal range is an underflow, which is a special value
 				// and has no relative error to score; log(1) = 0 is one too
-				const O r = log(v);
+				const O r = (fn == Fn::Log) ? log(v) : log2(v);
 				if (r.iszero()) return false;
 				const double lr = log2_of(r);
 				return lr >= lo2 && lr <= hi2;
@@ -392,8 +484,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		// uniform in exponent over the domain
 		for (unsigned i = 0, tries = 0; i < cfg.uniform && tries < 64 * cfg.uniform; ++tries) {
 			T x = T(0);
-			if (fn == Fn::Exp) {
-				const double xmax = std::max(-lo2, hi2) * ln2;
+			if (exponential(fn)) {
+				const double xmax = std::max(-lo2, hi2) * ((fn == Fn::Exp) ? ln2 : 1.0);
 				const int top = static_cast<int>(std::floor(std::log2(xmax)));
 				const int e = uniform_int(std::min(-8, top), top);
 				x = make_value<T>(mant(rng), e);
@@ -402,6 +494,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			else {
 				const int e = uniform_int(elo, ehi);
 				x = make_value<T>(mant(rng), e);
+				if (saturating(fn) && coin(rng)) x = -x;
 			}
 			if (add(x)) ++i;
 		}
@@ -417,10 +510,36 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				if (coin(rng)) x = -x;
 				break;
 			}
-			case Fn::Log: { // near 1, where log(x) = (x - 1) - ...
+			case Fn::Log: case Fn::Log2: { // near 1, where log(x) = (x - 1) - ...
 				const int e = -uniform_int(1, p + 2);
 				const T d = make_value<T>(mant(rng), e);
 				x = coin(rng) ? T(1) + d : T(1) - d;
+				break;
+			}
+			case Fn::Exp2: { // near 0, and the integers, where the result is exact
+				if (coin(rng)) {
+					const int e = -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo)));
+					x = make_value<T>(mant(rng), e);
+				}
+				else {
+					const int k = uniform_int(static_cast<int>(std::ceil(lo2)) + 1, static_cast<int>(std::floor(hi2)) - 1);
+					x = T(static_cast<double>(k));
+				}
+				if (coin(rng)) x = -x;
+				break;
+			}
+			case Fn::Atan: case Fn::Tanh: case Fn::Erf: {
+				// near 0, where f(x) = c x (1 - ...), and the transition from there to the
+				// limit, 1/4 to 16, where neither asymptote holds
+				if (coin(rng)) {
+					const int e = -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo)));
+					x = make_value<T>(mant(rng), e);
+				}
+				else {
+					const int e = uniform_int(-2, 3);
+					x = make_value<T>(mant(rng), e);
+				}
+				if (coin(rng)) x = -x;
 				break;
 			}
 			case Fn::Sqrt: { // powers of the radix: exact results at even powers
@@ -432,6 +551,14 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			}
 			if (add(x)) ++i;
 		}
+		// exp and exp2: uniform in x, drawn last so that the draws above do not depend on it
+		if (exponential(fn)) {
+			const double scale = (fn == Fn::Exp) ? ln2 : 1.0;
+			std::uniform_real_distribution<double> lin(lo2 * scale, hi2 * scale);
+			for (unsigned i = 0, tries = 0; i < cfg.linear && tries < 64 * cfg.linear; ++tries) {
+				if (add(T(lin(rng)))) ++i;
+			}
+		}
 		return xs;
 	}
 
@@ -440,11 +567,17 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 	template<typename T>
 	T apply(Fn fn, const T& x) {
-		using std::sqrt; using std::exp; using std::log;
+		using std::sqrt; using std::exp; using std::log; using std::exp2; using std::log2;
+		using std::atan; using std::tanh; using std::erf;
 		switch (fn) {
 		case Fn::Sqrt: return sqrt(x);
 		case Fn::Exp:  return exp(x);
 		case Fn::Log:  return log(x);
+		case Fn::Exp2: return exp2(x);
+		case Fn::Log2: return log2(x);
+		case Fn::Atan: return atan(x);
+		case Fn::Tanh: return tanh(x);
+		case Fn::Erf:  return erf(x);
 		}
 		return x;
 	}
@@ -482,6 +615,11 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Sqrt: return sqrt(x);
 		case Fn::Exp:  return exp(x);
 		case Fn::Log:  return log(x);
+		case Fn::Exp2: return exp2(x);
+		case Fn::Log2: return log2(x);
+		case Fn::Atan: return atan(x);
+		case Fn::Tanh: return tanh(x);
+		case Fn::Erf:  return erf(x);
 		}
 		return x;
 	}
@@ -542,7 +680,6 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		row.fn = fn;
 		row.precision_bits = precision_bits<T>();
 		row.cap = (row.precision_bits + 1) * 0.30102999566398120;
-		if constexpr (kind == Kind::Logarithmic) row.kind_note = "values reach the reference through double";
 		{
 			const auto [lo2, hi2] = log2_range<T, kind>();
 			row.range_lo = lo2;
@@ -551,7 +688,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg);
 		row.samples = static_cast<unsigned>(xs.size());
-		row.requested = cfg.uniform + cfg.hard;
+		row.requested = cfg.uniform + cfg.hard + (exponential(fn) ? cfg.linear : 0u);
 
 		std::vector<double> digits, ulps;
 		digits.reserve(xs.size());
@@ -585,23 +722,18 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				// as the Step says. Zero is not a candidate: the domains keep every reference
 				// inside the normal range, and a posit or takum never rounds a nonzero value to 0.
 				const int p = row.precision_bits;
-				// a logarithmic value reaches the reference through double, so its log2 distances
-				// are doubles too, and two candidates closer than `tie` are a tie: sqrt of an odd
-				// exponent lands exactly on a midpoint
-				auto log_distance = [&](const O& v) {
-					if (v.iszero() || ref.iszero() || (v.sign() != ref.sign())) return std::numeric_limits<double>::max();
-					return std::fabs(log2_of(v) - log2_of(ref));
-				};
-				const double tie = std::ldexp(1.0, -(p + 16));
-				// a tapered type's neighbours can be 2^-250 apart: their log distance is taken at
-				// the reference's precision, |log(v / ref)|
+				// distances in log are taken at the reference's precision, |log(v / ref)|: a
+				// tapered type's neighbours can be 2^-250 apart, and a logarithmic type's reach
+				// 2^-192 at 256 bits. For a logarithmic type, two candidates closer than `tie`
+				// are a tie: sqrt of an odd exponent lands exactly on a midpoint, which the
+				// reference, at p + 128 bits, holds to far below the tie and far above a cell
 				auto log_ratio = [&](const O& v) {
 					if (v.iszero() || ref.iszero() || (v.sign() != ref.sign())) return O(-1);
 					return abs(log(v / ref));
 				};
+				const O tie = ldexp(O(1), -(p + 32));
 				const O d_lin = abs(Y - ref);
-				const double d_log = log_distance(Y);
-				const O d_ratio = (step == Step::Tapered) ? log_ratio(Y) : O(0);
+				const O d_ratio = (kind == Kind::Logarithmic || step == Step::Tapered) ? log_ratio(Y) : O(0);
 				bool nearest_lin = true, nearest_log = true;
 				for (const T& n : { step_up(y), step_down(y) }) {
 					if (!is_finite_value(n) || n == y || is_zero_value(n)) continue;
@@ -609,7 +741,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 					if (!to_oracle<O, kind>(n, N)) continue;
 					if (abs(N - ref) < d_lin) nearest_lin = false;
 					if constexpr (kind == Kind::Logarithmic) {
-						if (log_distance(N) < d_log - tie) nearest_log = false;
+						const O dn = log_ratio(N);
+						if (d_ratio < O(0) || (!(dn < O(0)) && dn < d_ratio - tie)) nearest_log = false;
 					}
 					else if constexpr (step == Step::Tapered) {
 						const O dn = log_ratio(N);
@@ -682,18 +815,34 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		add("log(1)", apply(Fn::Log, one));
 		add("log(0)", apply(Fn::Log, zero));
 		add("log(-1)", apply(Fn::Log, minus1));
+		add("exp2(0)", apply(Fn::Exp2, zero));
+		add("exp2(maxpos)", apply(Fn::Exp2, maxv));
+		add("exp2(-maxpos)", apply(Fn::Exp2, T(-maxv)));
+		add("log2(1)", apply(Fn::Log2, one));
+		add("log2(0)", apply(Fn::Log2, zero));
+		add("log2(-1)", apply(Fn::Log2, minus1));
+		for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf }) {
+			add(std::string(fn_name(f)) + "(0)", apply(f, zero));
+			add(std::string(fn_name(f)) + "(maxpos)", apply(f, maxv));
+			add(std::string(fn_name(f)) + "(-maxpos)", apply(f, T(-maxv)));
+		}
 		if constexpr (L::has_infinity) {
 			const T inf = L::infinity();
 			add("sqrt(inf)", apply(Fn::Sqrt, inf));
 			add("exp(inf)", apply(Fn::Exp, inf));
 			add("exp(-inf)", apply(Fn::Exp, T(-inf)));
 			add("log(inf)", apply(Fn::Log, inf));
+			add("exp2(inf)", apply(Fn::Exp2, inf));
+			add("exp2(-inf)", apply(Fn::Exp2, T(-inf)));
+			add("log2(inf)", apply(Fn::Log2, inf));
+			for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf }) {
+				add(std::string(fn_name(f)) + "(inf)", apply(f, inf));
+				add(std::string(fn_name(f)) + "(-inf)", apply(f, T(-inf)));
+			}
 		}
 		if constexpr (L::has_quiet_NaN) {
 			const T nan = L::quiet_NaN();
-			add("sqrt(nan)", apply(Fn::Sqrt, nan));
-			add("exp(nan)", apply(Fn::Exp, nan));
-			add("log(nan)", apply(Fn::Log, nan));
+			for (Fn f : kAllFns) add(std::string(fn_name(f)) + "(nan)", apply(f, nan));
 		}
 		return s;
 	}
@@ -758,7 +907,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return buf;
 	}
 
-	// Every encoding of T, and for each of sqrt, exp and log the result, the exact value, and
+	// Every encoding of T, and for each function the result, the exact value, and
 	// whether no other finite encoding is closer, with "closer" as the Step says. For a type with
 	// an infinity, an infinite result is correctly rounded when the exact value is at least
 	// maxpos + ulp(maxpos) / 2, where round to nearest leaves the finite range, and a finite one
@@ -788,9 +937,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		// the smallest positive value: below it a logarithmic type has no midpoint to 0 in log2
 		O MINPOS = MAXV;
 		for (const auto& cand : candidates) if (cand.second.sign() > 0 && !cand.second.iszero() && cand.second < MINPOS) MINPOS = cand.second;
-		// a logarithmic value reaches the reference through double: log distances closer than
-		// this are a tie, as in measure(), where sqrt of an odd exponent lands on a midpoint
-		const O tie = O(std::ldexp(1.0, -(precision_bits<T>() + 16)));
+		// log distances closer than this are a tie, as in measure(), where sqrt of an odd
+		// exponent lands on a midpoint
+		const O tie = ldexp(O(1), -(precision_bits<T>() + 32));
 		auto distance_lin = [](const O& v, const O& ref) { return abs(v - ref); };
 		auto distance_log = [](const O& v, const O& ref) {
 			if (v.iszero() || ref.iszero() || v.sign() != ref.sign()) return O(-1);
@@ -804,11 +953,11 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			row.value = show_value(v);
 			O V;
 			const bool finite = is_finite_value(v) && to_oracle<O, kind>(v, V);
-			for (Fn fn : { Fn::Sqrt, Fn::Exp, Fn::Log }) {
+			for (Fn fn : kAllFns) {
 				ExhaustiveCell& c = row.cell[static_cast<int>(fn)];
 				if (!finite) continue;
 				if (fn == Fn::Sqrt && v < T(0)) continue;
-				if (fn == Fn::Log && !(v > T(0))) continue;
+				if (logarithmic(fn) && !(v > T(0))) continue;
 				c.defined = true;
 				const T y = apply(fn, v);
 				const O ref = apply_oracle(fn, V);
@@ -822,7 +971,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				}
 				O Y;
 				if (!to_oracle<O, kind>(y, Y)) continue;
-				// an exact zero (sqrt(0), log(1)) has one correct result: no distance in log2
+				// an exact zero (sqrt(0), log(1), atan(0)) has one correct result: no distance in log2
 				// exists to it, and the underflow rule below must not accept minpos for it
 				if (ref.iszero()) { c.correctly_rounded = Y.iszero(); continue; }
 				if constexpr (kind == Kind::Logarithmic) {
