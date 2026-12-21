@@ -625,13 +625,15 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				// near 0, where sin x ~ tan x ~ x and cos x ~ 1, and the encoding nearest a
 				// multiple k pi/2, where sin, cos or tan is next to 0 or a pole and the argument
 				// reduction cancels the most. k pi/2 is taken up to 2^(p - 3), past which an ulp
-				// of x spans pi/4 and no encoding lies near a multiple by design
+				// of x spans pi/4 and no encoding lies near a multiple by design, and below 2^1000:
+				// nearest_to() starts from a double, and a 2048-bit efloat (#2164) would otherwise
+				// draw multiples past double's range, which come back infinite and are dropped
 				if (coin(rng)) {
 					const int e = -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo)));
 					x = make_value<T>(mant(rng), e);
 				}
 				else {
-					const int e = uniform_int(0, std::max(0, std::min(ehi, p - 3)));
+					const int e = uniform_int(0, std::max(0, std::min({ ehi, p - 3, 1000 })));
 					const double m = mant(rng);
 					const O half_pi = atan(O(1)) * O(2);
 					O k = round(ldexp(O(m), e) / half_pi);
