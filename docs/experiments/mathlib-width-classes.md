@@ -108,8 +108,10 @@ A saturating function is +-1 (`tanh`, `erf`) or +-pi/2 (`atan`) to the last bit 
 magnitude, and the class domain, hundreds of decades wide, would be almost all limit. Its
 inputs stop one binade past that magnitude at the precision of the class width, which bounds
 every member's precision. At width n the limit is reached at 2^(n + 1) for `atan`,
-(n + 2) ln2 / 2 for `tanh` and sqrt((n + 1) ln2) for `erf`, so the inputs stop at 2^(n + 2),
-(n + 2) ln2 and 2 sqrt((n + 1) ln2). As for `log`, an input whose result falls out of range is a special
+(n + 2) ln2 / 2 for `tanh` and sqrt((n + 1) ln2) for `erf`, so 2^(n + 2), (n + 2) ln2 and
+2 sqrt((n + 1) ln2) are ceilings on |x|. The class domain, or the part of it a type holds, still
+applies, and the inputs stop at the smaller bound: at 8 bits `atan`'s ceiling is 2^10, and the
+class domain stops at 2^7.9. As for `log`, an input whose result falls out of range is a special
 value and is not scored.
 
 ### The measures
