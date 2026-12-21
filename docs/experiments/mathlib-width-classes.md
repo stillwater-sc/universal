@@ -132,7 +132,7 @@ result y of the type against the reference value ref,
     digits = -log10(|y - ref| / |ref|),  clamped to [0, cap],  cap = (precision bits + 1) * log10(2)
 
 The cap is what a result exact to the last bit scores, so an exact result does not count as
-infinitely accurate. The tables summarize these scores per function, over all 320 samples:
+infinitely accurate. The tables summarize these scores per function, over all its samples (320; 576 for `exp` and `exp2`, before the domain excludes any):
 *worst* is the minimum, set by a single bad input; *median* is the typical result, unmoved by
 the hard-case tail; *mean* falls below the median when the errors are concentrated in a few
 inputs. The figures sort the same samples into 24 bins across the class domain (on x for `exp`
@@ -152,7 +152,7 @@ And for each type, across its own range:
 ## How
 
 The harness is #2164's (`benchmark/accuracy/mathlib/mathlib_benchmark.hpp`): the same
-inputs (256 uniform in exponent and 64 near the hard cases), the same exact conversion to an
+inputs (256 uniform in exponent and 64 near the hard cases; `exp` and `exp2` add 256 uniform in x, below), the same exact conversion to an
 `efloat` reference at the type's precision plus at least 128 bits, the same correct-rounding
 check. The width-class benchmark adds:
 - **a class domain:** the inputs are drawn from the class domain intersected with the type's
