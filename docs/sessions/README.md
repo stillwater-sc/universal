@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-21**: [Mathlib Width Classes, Phase 2 Part 1 (issue #2282)](./2026-12-21_mathlib_width_phase2_part1.md)
+  - Status: Part 1 of 3 complete -- PR #2293 merged
 - **2026-12-20**: [takum and takum_log exp, log and pow Correctly Rounded (issues #2280, #2286)](./2026-12-20_takum_correctly_rounded_math.md)
   - Status: Complete -- PR #2287 merged
 - **2026-12-19**: [Mathlib Benchmark by Width Class (issue #2277)](./2026-12-19_mathlib_width_classes.md)
@@ -368,4 +370,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-20
+**Last Updated:** 2026-12-21
