@@ -332,10 +332,21 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	bool log_to_oracle(const T& x, O& out) {
 		bool negative = false;
 		O l(0);
+		// the value carries the reference's precision relative to itself, which leaves an error
+		// of |x| 2^-bits: for sin, cos and tan that error is in the phase, and past 2^(bits - p)
+		// it reaches the result's last bit. So the exponent is widened by the value's binary
+		// magnitude, and the value keeps every bit below 1 that the reference does (#2282)
+		auto widen = [](O& e, double log2_magnitude) {
+			if (!(log2_magnitude > 0.0)) return;
+			const O probe;   // a default-constructed efloat carries the reference's precision
+			e.set_precision(probe.get_precision() + static_cast<unsigned>(std::ceil(log2_magnitude)) + 32u);
+		};
 		if constexpr (requires { typename T::Codec; x.magnitude_bits(); }) {   // takum_log
 			const auto lv = to_log_value(x);
 			l = O(static_cast<long long>(lv.c)) + ldexp(O(static_cast<unsigned long long>(lv.N)), -static_cast<int>(lv.q));
-			out = exp(ldexp(l, -1));
+			O e = ldexp(l, -1);   // the value is e^e
+			widen(e, std::fabs(double(e)) * 1.4426950408889634);
+			out = exp(e);
 			negative = x.sign();
 		}
 		else if constexpr (requires { T::rbits; x.at(0u); x.sign(); }) {   // lns
@@ -345,7 +356,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				if (x.at(b)) l = l + O(1);
 			}
 			if (x.at(field - 1)) l = l - ldexp(O(1), static_cast<int>(field));   // two's complement
-			out = exp2(ldexp(l, -static_cast<int>(T::rbits)));
+			O e = ldexp(l, -static_cast<int>(T::rbits));   // the value is 2^e
+			widen(e, std::fabs(double(e)));
+			out = exp2(e);
 			negative = x.sign();
 		}
 		else {
