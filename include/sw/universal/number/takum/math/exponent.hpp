@@ -11,6 +11,7 @@
 #include <universal/number/takum/math/saturate.hpp>
 #include <universal/number/takum/math/takum_log_domain.hpp>
 #include <universal/number/takum/math/efloat_engine.hpp>
+#include <universal/number/takum/math/takum_log_engine.hpp>
 
 namespace sw { namespace universal {
 
@@ -64,36 +65,15 @@ takum<nbits, rbits, bt> expm1(const takum<nbits, rbits, bt>& x) {
 template<unsigned nbits, unsigned rbits, typename bt>
 takum_log<nbits, rbits, bt> exp(const takum_log<nbits, rbits, bt>& x) {
 	using TL = takum_log<nbits, rbits, bt>;
-	using Codec = typename TL::Codec;
+	namespace lm = takum_log_math;
 	TL result;
 	if (x.isnar()) { result.setnar(); return result; }
 	if (x.iszero()) return TL(1.0);                 // e^0 == 1
-
-	// The result's logarithmic value is 2x -- which scales with the VALUE of x, not
-	// with its logarithmic value, and so leaves the characteristic range almost
-	// immediately.  takum_log<16,3> already reaches 2.3e55, whose double is finite
-	// but nowhere near an int64_t.  Saturate BEFORE the conversion: an out-of-range
-	// double to integer cast is undefined behaviour, and letting it wrap inverted
-	// the answer, returning zero for exp(maxpos) and maxpos for exp(maxneg).
-	//
-	// The !isfinite guard covers wide rbits, where double(x) itself overflows.
-	const double l2 = 2.0 * double(x);
-	const double cmax = static_cast<double>(Codec::max_characteristic());
-	const double cmin = static_cast<double>(Codec::min_characteristic());
-	if (std::isnan(l2))     { result.setnar(); return result; }
-	if (l2 >= cmax + 1.0)   { result.maxpos();  return result; }   // includes +inf
-	if (l2 <  cmin)         { result.minpos();  return result; }   // includes -inf; e^x is never zero
-
-	int64_t c = static_cast<int64_t>(l2);
-	if (l2 < 0.0 && static_cast<double>(c) != l2) --c;
-	double m = l2 - static_cast<double>(c);
-	if (m < 0.0) m = 0.0;
-	if (m >= 1.0) { m = 0.0; ++c; }
-	auto enc = Codec::encode_rounded(c, m);
-	if (enc.overflowed())  { result.maxpos();  return result; }
-	if (enc.underflowed()) { result.minpos();  return result; }
-	result.setbits(enc.magnitude);                  // e^x is always positive
-	return result;
+	// the result's log value is 2x: the argument's value, e^(l/2), is the one transcendental (#2286)
+	const double s = x.sign() ? -2.0 : 2.0;
+	return lm::evaluate<TL>(false,
+		[&] { return s * std::exp(0.5 * lm::l_double(x)); },
+		[&](unsigned W) { takum_log_math::E m = lm::magnitude(x, W); return x.sign() ? -ldexp(m, 1) : ldexp(m, 1); });
 }
 
 // 2^x == sqrt(e)^(2 x ln2)
@@ -103,10 +83,15 @@ takum_log<nbits, rbits, bt> exp2(const takum_log<nbits, rbits, bt>& x) {
 		if (auto far = takum_wide_range::exp2(x)) return *far;
 	}
 	using TL = takum_log<nbits, rbits, bt>;
+	namespace lm = takum_log_math;
 	TL result;
 	if (x.isnar()) { result.setnar(); return result; }
 	if (x.iszero()) return TL(1.0);
-	return saturate_from_double<TL>(std::exp2(double(x)), true);
+	// 2^x == sqrt(e)^(2 x ln2): the result's log value is 2 ln2 times the argument's value (#2286)
+	const double s = x.sign() ? -2.0 : 2.0;
+	return lm::evaluate<TL>(false,
+		[&] { return s * 0.6931471805599453 * std::exp(0.5 * lm::l_double(x)); },
+		[&](unsigned W) { takum_log_math::E m = lm::magnitude(x, W); takum_log_math::E L = ldexp(m * lm::ln_of(2, m), 1); return x.sign() ? -L : L; });
 }
 
 // 10^x
@@ -116,10 +101,15 @@ takum_log<nbits, rbits, bt> exp10(const takum_log<nbits, rbits, bt>& x) {
 		if (auto far = takum_wide_range::exp10(x)) return *far;
 	}
 	using TL = takum_log<nbits, rbits, bt>;
+	namespace lm = takum_log_math;
 	TL result;
 	if (x.isnar()) { result.setnar(); return result; }
 	if (x.iszero()) return TL(1.0);
-	return saturate_from_double<TL>(std::pow(10.0, double(x)), true);
+	// 10^x == sqrt(e)^(2 x ln10): the result's log value is 2 ln10 times the argument's value (#2286)
+	const double s = x.sign() ? -2.0 : 2.0;
+	return lm::evaluate<TL>(false,
+		[&] { return s * 2.302585092994046 * std::exp(0.5 * lm::l_double(x)); },
+		[&](unsigned W) { takum_log_math::E m = lm::magnitude(x, W); takum_log_math::E L = ldexp(m * lm::ln_of(10, m), 1); return x.sign() ? -L : L; });
 }
 
 // exp(x) - 1: the subtraction is a linear-domain operation, so no shortcut.
@@ -128,7 +118,16 @@ takum_log<nbits, rbits, bt> expm1(const takum_log<nbits, rbits, bt>& x) {
 	if constexpr (!takum_log<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::expm1(x)) return *far;
 	}
-	return saturate_from_double<takum_log<nbits, rbits, bt>>(std::expm1(double(x)), !x.iszero());
+	using TL = takum_log<nbits, rbits, bt>;
+	namespace lm = takum_log_math;
+	TL result;
+	if (x.isnar()) { result.setnar(); return result; }
+	if (x.iszero()) return x;                       // e^0 - 1 == 0
+	// the result has the argument's sign, and its log value is 2 ln|e^v - 1| (#2286)
+	const bool negative = x.sign();
+	return lm::evaluate<TL>(negative,
+		[&] { const double v = std::exp(0.5 * lm::l_double(x)); return 2.0 * std::log(std::fabs(std::expm1(negative ? -v : v))); },
+		[&](unsigned W) { takum_log_math::E v = lm::magnitude(x, W); if (negative) v = -v; return ldexp(log(abs(expm1(v))), 1); });
 }
 
 }} // namespace sw::universal

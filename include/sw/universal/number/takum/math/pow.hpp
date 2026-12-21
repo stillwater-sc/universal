@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <universal/number/takum/math/takum_log_domain.hpp>
 #include <universal/number/takum/math/efloat_engine.hpp>
+#include <universal/number/takum/math/takum_log_engine.hpp>
 
 namespace sw { namespace universal {
 
@@ -96,25 +97,57 @@ inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, int
 	return from_log_value<TL>(scaled, negative);
 }
 
-// General real exponent: no shortcut exists, so this is the double round trip.
+// General real exponent: |x|^y = sqrt(e)^(y l), so the result's log value is y l, with the
+// exponent's value the one transcendental (#2286). A negative base has a real power only for an
+// integer exponent, and a takum_log value e^(l/2) is an integer only at +-1 (l == 0).
 template<unsigned nbits, unsigned rbits, typename bt>
 inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x,
                                        const takum_log<nbits, rbits, bt>& y) {
 	if constexpr (!takum_log<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::pow(x, y)) return *far;
 	}
+	using TL = takum_log<nbits, rbits, bt>;
+	namespace lm = takum_log_math;
+	TL result;
+	if (x.isnar() || y.isnar()) { result.setnar(); return result; }
 	// a zero base gives a genuine 0 or a genuine pole (0^-y), never a range limit
-	if (x.iszero()) return takum_log<nbits, rbits, bt>(std::pow(double(x), double(y)));
-	return saturate_from_double<takum_log<nbits, rbits, bt>>(std::pow(double(x), double(y)), true);
+	if (x.iszero()) return TL(std::pow(0.0, double(y)));
+	if (y.iszero()) return TL(1.0);
+	const takum_log_value ly = to_log_value(y);
+	const bool y_is_unit = (ly.c == 0 && ly.N == 0);  // y == +-1
+	if (x.sign()) {
+		if (!y_is_unit) { result.setnar(); return result; }
+		return y.sign() ? TL(1.0) / x : x;
+	}
+	if (y_is_unit) return y.sign() ? TL(1.0) / x : x;
+	const takum_log_value lx = to_log_value(x);
+	return lm::evaluate<TL>(false,
+		[&] { const double yv = std::exp(0.5 * to_double(ly)); return (y.sign() ? -yv : yv) * to_double(lx); },
+		[&](unsigned W) { lm::E yv = lm::magnitude(y, W); if (y.sign()) yv = -yv; return yv * lm::exact_l(lx, W); });
 }
 
+// A double exponent is dyadic, so y l is exact: one rounding, no Ziv test (#2286)
 template<unsigned nbits, unsigned rbits, typename bt>
 inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, double y) {
 	if constexpr (!takum_log<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::pow(x, y)) return *far;
 	}
-	if (x.iszero()) return takum_log<nbits, rbits, bt>(std::pow(double(x), y));
-	return saturate_from_double<takum_log<nbits, rbits, bt>>(std::pow(double(x), y), true);
+	using TL = takum_log<nbits, rbits, bt>;
+	namespace lm = takum_log_math;
+	TL result;
+	if (x.isnar() || std::isnan(y)) { result.setnar(); return result; }
+	if (x.iszero()) return TL(std::pow(0.0, y));
+	if (y == 0.0) return TL(1.0);
+	if (std::isinf(y)) return saturate_from_double<TL>(std::pow(double(x), y), true);
+	bool negative = false;
+	if (x.sign()) {
+		if (std::trunc(y) != y) { result.setnar(); return result; }   // no real value
+		negative = std::fmod(std::fabs(y), 2.0) == 1.0;              // an odd integer power
+	}
+	// y (53 bits) times l (at most 33 + 63 bits) fits 160 bits exactly
+	lm::E L(y); L.set_precision(160);
+	L = L * lm::exact_l(to_log_value(x), 160);
+	return lm::encode<TL>(L, negative);
 }
 
 // Exact integer power via repeated squaring; no double round-trip.
