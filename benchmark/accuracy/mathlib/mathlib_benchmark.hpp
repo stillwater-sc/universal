@@ -436,6 +436,10 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 		// is x inside the function's domain, by its exact value?
 		const double ln2 = 0.69314718055994530942;
+		// the smallest positive normal value of T, exactly: a result below it is an underflow,
+		// decided at the reference precision (a log2 rounded through double can round up onto it)
+		O tmin(0);
+		const bool has_tmin = to_oracle<O, kind>(std::numeric_limits<T>::min(), tmin);
 		auto inside = [&](const T& x) {
 			if (!is_finite_value(x) || is_zero_value(x)) return false;
 			O v;
@@ -450,7 +454,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				if (l < lo2 || l > hi2) return false;
 				// atan and tanh fall below x: next to the bottom of a narrow range the result can
 				// underflow, which, as for log, is a special value with no relative error to score
-				return log2_of(apply_oracle(fn, v)) >= lo2;
+				return !has_tmin || !(abs(apply_oracle(fn, v)) < tmin);
 			}
 			if (v.sign() < 0) return false;
 			const double l = log2_of(v);

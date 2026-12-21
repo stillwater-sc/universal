@@ -107,8 +107,9 @@ a domain of one of three shapes, and inputs near its hard cases:
 A saturating function is +-1 (`tanh`, `erf`) or +-pi/2 (`atan`) to the last bit past some
 magnitude, and the class domain, hundreds of decades wide, would be almost all limit. Its
 inputs stop one binade past that magnitude at the precision of the class width, which bounds
-every member's precision: 2^(n + 2) for `atan`, (n + 2) ln2 / 2 for `tanh`, sqrt((n + 1) ln2)
-for `erf`, at width n. As for `log`, an input whose result falls out of range is a special
+every member's precision. At width n the limit is reached at 2^(n + 1) for `atan`,
+(n + 2) ln2 / 2 for `tanh` and sqrt((n + 1) ln2) for `erf`, so the inputs stop at 2^(n + 2),
+(n + 2) ln2 and 2 sqrt((n + 1) ln2). As for `log`, an input whose result falls out of range is a special
 value and is not scored.
 
 ### The measures
@@ -287,15 +288,15 @@ in `baseline.txt`), on one core of the i7-12700K:
 
 | family | 8 to 16 bits | 20 to 32 bits | 40 and 48 bits | 64 bits | 128 bits | 256 bits |
 |---|---|---|---|---|---|---|
-| native, `bfloat16` | `bfloat16` 3.0e8 | `float` 9.0e8 | | `double` 5.0e8 | | |
-| `cfloat` | 6.6e7 to 7.3e7 | 6.5e7 to 7.0e7 | 3.6e7 to 4.0e7 | 8.2e7 | 5.3e5 | 2.9e5 |
-| `takum` | 5.3e7 to 5.5e7 | 2.2e7 to 5.3e7 | 1.8e7 to 2.2e7 | 2.5e6 | | |
-| `takum_log` | 4.8e7 to 6.2e7 | 4.9e7 to 6.4e7 | 4.4e6 to 4.3e7 | 4.5e6 | | |
-| `fixpnt` | 6.8e7 to 7.1e7 | 2.3e7 to 4.6e7 | 1.4e7 to 2.0e7 | 7.4e6 | 2.8e6 | 1.6e6 |
-| `lns` | 2.6e7 to 4.3e7 | 7.2e6 to 1.1e7 | 1.2e6 to 6.2e6 | 7.2e5 | | |
-| `bposit` | 2.5e7 to 2.9e7 | 1.3e7 to 2.0e7 | 6.7e6 to 7.7e6 | 2.3e5 | | |
-| posit | 5.2e6 to 6.9e6 | 5.2e6 to 5.5e6 | 4.7e6 to 4.8e6 | 4.5e6 | 2.6e6 | 1.7e6 |
-| multi-component | | | | | `dd` 1.9e6, `dd_cascade` 8.7e5 | `qd` 2.8e5, `qd_cascade` 1.6e5 |
+| native, `bfloat16` | `bfloat16` 3.1e8 | `float` 9.0e8 |  | `double` 5.0e8 |  |  |
+| `cfloat` | 6.7e7 to 7.3e7 | 6.5e7 to 7.0e7 | 3.7e7 to 4.0e7 | 8.2e7 | 5.3e5 | 2.9e5 |
+| `takum` | 5.3e7 to 5.5e7 | 2.2e7 to 5.3e7 | 1.8e7 to 2.3e7 | 2.5e6 |  |  |
+| `takum_log` | 4.9e7 to 6.3e7 | 4.9e7 to 6.4e7 | 4.4e6 to 4.3e7 | 4.5e6 |  |  |
+| `fixpnt` | 6.8e7 to 7.2e7 | 2.2e7 to 4.6e7 | 1.4e7 to 1.9e7 | 7.3e6 | 2.8e6 | 1.6e6 |
+| `lns` | 2.8e7 to 4.2e7 | 7.2e6 to 1.1e7 | 1.2e6 to 6.2e6 | 7.2e5 |  |  |
+| `bposit` | 2.4e7 to 2.9e7 | 1.3e7 to 2.0e7 | 6.8e6 to 7.8e6 | 2.3e5 |  |  |
+| posit | 5.3e6 to 7.0e6 | 5.3e6 to 5.5e6 | 4.8e6 to 4.9e6 | 4.5e6 | 2.6e6 | 1.8e6 |
+| multi-component |  |  |  |  | `dd` 1.9e6, `dd_cascade` 8.7e5 | `qd` 2.8e5, `qd_cascade` 1.6e5 |
 
 - The natives and `bfloat16` run in hardware or close to it: 4 to 14 times faster than the
   fastest emulated type of their width.
@@ -310,7 +311,7 @@ in `baseline.txt`), on one core of the i7-12700K:
   `efloat`: `takum<64>` at about half the posit's rate for 0.3 digits more, and `takum_log`
   from 48 bits, where a double has only a few bits to spare past its fraction (4.4e6 at 48 bits
   against 4.3e7 at 40).
-- `bposit<64,6,5>` is 29 to 33 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
+- `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
   a libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
   it evaluates every call in quad-double (#2281).
 - At 128 bits `dd` is 3.6 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
@@ -336,7 +337,7 @@ median digits, averaged over the five:
 | 48 | 11.4 | 12.7 | 12.6 | 13.2 | 13.2 | 11.4 | 7.5 | |
 | 64 | 16.3 | 17.5 | 17.4 | 17.9 | 17.9 | 15.0 | 9.8 | double 16.3 |
 | 128 | 34.3 | 35.1 | | | | | 15.9 | dd 32.2, dd_cascade 32.2 |
-| 256 | 71.6 | 71.9 | | | | | 19.8 | qd 64.1, qd_cascade 64.1 |
+| 256 | 71.6 | 71.9 | | | | | 19.9 | qd 64.1, qd_cascade 64.1 |
 
 - **`cfloat`, the natives, `bfloat16` and the multi-component types score what they did on
   `sqrt`, `exp` and `log`,** to the tenth of a digit: their precision is the same at every
@@ -351,7 +352,7 @@ median digits, averaged over the five:
   few bits, and `atan`, `tanh` and `erf` stay near 1.
 - **`takum_log` ties `takum`,** where it led it on phase 1: at 64 bits its `atan`, `tanh` and
   `erf` go through `double` (below), and it loses 0.3 digits.
-- **`fixpnt` loses 0.2 to 5.4 digits against phase 1:** the results of `atan`, `tanh` and `erf`
+- **`fixpnt` loses 0.2 to 5.3 digits against phase 1:** the results of `atan`, `tanh` and `erf`
   near 0 are small, where a fixed absolute resolution is a coarse relative one.
 
 The results that are not correctly rounded, or are past 0.5 ULP:
