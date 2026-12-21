@@ -8,7 +8,7 @@
 # A figure has a panel per function measured, plus three:
 #   precision: digits of v / (0.5 ulp(v)) at the powers of 2 of each type's range, over the
 #              class domain (shaded) and half its width on either side
-#   one per function (sqrt, exp, log, exp2, log2, atan, tanh, erf): the worst digits of accuracy
+#   one per function (sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos, tan): the worst digits of accuracy
 #              in each bin of the class domain; exp and exp2 are binned on x, the others on log2 |x|
 #   cost: median digits against evaluations per second, a marker per function
 #   the legend
@@ -43,8 +43,9 @@ FAMILIES = [
 ]
 STYLES = ["-", "--", ":", "-."]
 # the functions in the order of the benchmark, a marker each for the cost panel
-FUNCTIONS = ["sqrt", "exp", "log", "exp2", "log2", "atan", "tanh", "erf"]
-MARKERS = {"sqrt": "o", "exp": "s", "log": "^", "exp2": "D", "log2": "v", "atan": "P", "tanh": "X", "erf": "*"}
+FUNCTIONS = ["sqrt", "exp", "log", "exp2", "log2", "atan", "tanh", "erf", "sin", "cos", "tan"]
+MARKERS = {"sqrt": "o", "exp": "s", "log": "^", "exp2": "D", "log2": "v", "atan": "P", "tanh": "X", "erf": "*",
+           "sin": "<", "cos": ">", "tan": "h"}
 LINEAR = {"exp", "exp2"}   # binned on x; the others on log2 |x|
 UNDER = {"native", "bfloat16"}   # drawn first, wide and pale: a cfloat with the same results stays visible on top
 SPARSE = 5                       # a bin with fewer samples is drawn as a faint marker, off the line
@@ -183,7 +184,9 @@ def plot_class(width, types, summary, curves, precision, out):
     ax_cost.set_xscale("log")
     ax_cost.set_xlabel("evaluations per second (higher is faster)")
     ax_cost.set_ylabel("median digits of accuracy")
-    ax_cost.set_title("accuracy against cost (" + ", ".join(MARKERS[f] + " " + f for f in fns) + ")", fontsize=9)
+    marks = [MARKERS[f] + " " + f for f in fns]
+    half = (len(marks) + 1) // 2
+    ax_cost.set_title("accuracy against cost\n" + ", ".join(marks[:half]) + "\n" + ", ".join(marks[half:]), fontsize=9)
 
     for ax in [ax_prec, ax_cost] + list(ax_fn.values()):
         ax.grid(True, alpha=0.25)
@@ -202,7 +205,8 @@ def plot_class(width, types, summary, curves, precision, out):
     domain = summary[0]
     lo, hi = float(domain["domain_lo_log2"]), float(domain["domain_hi_log2"])
     fig.suptitle("%d-bit class: %s on the domain 2^%.1f .. 2^%.1f, every type spending %d bits" % (width, ", ".join(fns), lo, hi, width))
-    fig.tight_layout()
+    # the title above the panels: tight_layout lays the axes out under the rectangle given
+    fig.tight_layout(rect=(0, 0, 1, 1 - 0.35 / (4.75 * rows)))
     path = os.path.join(out, "mathlib-width-%d.png" % width)
     fig.savefig(path, dpi=80)
     plt.close(fig)

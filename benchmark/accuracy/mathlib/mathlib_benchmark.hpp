@@ -35,10 +35,13 @@
 
 namespace sw { namespace universal { namespace mathlib_benchmark {
 
-	// the functions measured: sqrt, exp and log (#2164), and exp2, log2, atan, tanh and erf (#2282)
-	enum class Fn { Sqrt, Exp, Log, Exp2, Log2, Atan, Tanh, Erf };
-	constexpr int kNrFns = 8;
-	inline constexpr Fn kAllFns[kNrFns] = { Fn::Sqrt, Fn::Exp, Fn::Log, Fn::Exp2, Fn::Log2, Fn::Atan, Fn::Tanh, Fn::Erf };
+	// the functions measured: sqrt, exp and log (#2164), and exp2, log2, atan, tanh, erf, sin, cos
+	// and tan (#2282). A function's inputs are seeded by its place here: a new one goes at the end,
+	// so the inputs of the others stay the same draws
+	enum class Fn { Sqrt, Exp, Log, Exp2, Log2, Atan, Tanh, Erf, Sin, Cos, Tan };
+	constexpr int kNrFns = 11;
+	inline constexpr Fn kAllFns[kNrFns] = { Fn::Sqrt, Fn::Exp, Fn::Log, Fn::Exp2, Fn::Log2, Fn::Atan, Fn::Tanh, Fn::Erf,
+	                                        Fn::Sin, Fn::Cos, Fn::Tan };
 	inline const char* fn_name(Fn f) {
 		switch (f) {
 		case Fn::Sqrt: return "sqrt";
@@ -49,6 +52,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Atan: return "atan";
 		case Fn::Tanh: return "tanh";
 		case Fn::Erf:  return "erf";
+		case Fn::Sin:  return "sin";
+		case Fn::Cos:  return "cos";
+		case Fn::Tan:  return "tan";
 		}
 		return "?";
 	}
@@ -62,14 +68,18 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return s;
 	}
 
-	// The three shapes of domain:
+	// The four shapes of domain:
 	//   exponential (exp, exp2): x of either sign, bounded so that the result stays in range
 	//   logarithmic (log, log2): x > 0, with the result in range
 	//   saturating (atan, tanh, erf): x of either sign, odd, and, past a magnitude that depends on
 	//     the precision, +-1 (tanh, erf) or +-pi/2 (atan) to the last bit: saturation_log2()
+	//   periodic (sin, cos, tan): x of either sign over the whole domain, so that the argument
+	//     reduction is measured where x is far larger than pi; the result must be in range (tan
+	//     next to a pole can pass maxpos, and sin next to a multiple of pi fall below min())
 	inline bool exponential(Fn f) { return f == Fn::Exp || f == Fn::Exp2; }
 	inline bool logarithmic(Fn f) { return f == Fn::Log || f == Fn::Log2; }
 	inline bool saturating(Fn f)  { return f == Fn::Atan || f == Fn::Tanh || f == Fn::Erf; }
+	inline bool periodic(Fn f)    { return f == Fn::Sin || f == Fn::Cos || f == Fn::Tan; }
 
 	// log2 |x| past which a saturating function is its limit to `bits` bits, plus one binade
 	// of the saturated region, so that returning the limit exactly is measured too:
@@ -420,6 +430,51 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return { lo, hi };
 	}
 
+	template<typename T>
+	T step_up(const T& y) {
+		if constexpr (std::is_floating_point_v<T>) return std::nextafter(y, std::numeric_limits<T>::infinity());
+		else { T v = y; ++v; return v; }
+	}
+	template<typename T>
+	T step_down(const T& y) {
+		if constexpr (std::is_floating_point_v<T>) return std::nextafter(y, -std::numeric_limits<T>::infinity());
+		else { T v = y; --v; return v; }
+	}
+
+	// the encoding of T nearest the reference value v: T(double(v)) refined by the residual, 53
+	// bits a step, through T's own addition, then the closer of its neighbours if one is. A
+	// value past T's range comes back as whatever T makes of it, and inside() drops it
+	template<typename T, Kind kind, typename O>
+	T nearest_to(const O& v) {
+		T x = T(double(v));
+		for (int i = 0; i < 8 && is_finite_value(x); ++i) {
+			O X;
+			if (!to_oracle<O, kind>(x, X)) break;
+			const O r = v - X;
+			if (r.iszero()) return x;
+			const T dx = T(double(r));
+			if (is_zero_value(dx)) break;
+			const T next = x + dx;
+			if (next == x) break;
+			x = next;
+		}
+		// elastic types (efloat, ereal) have no next encoding: the refinement is all there is
+		if constexpr (!std::is_floating_point_v<T> && !requires(T t) { ++t; --t; }) return x;
+		else {
+			if (!is_finite_value(x)) return x;
+			O X;
+			if (!to_oracle<O, kind>(x, X)) return x;
+			T best = x;
+			O dbest = abs(X - v);
+			for (const T& n : { step_up(x), step_down(x) }) {
+				O N;
+				if (!is_finite_value(n) || !to_oracle<O, kind>(n, N)) continue;
+				if (abs(N - v) < dbest) { best = n; dbest = abs(N - v); }
+			}
+			return best;
+		}
+	}
+
 	template<typename T, Kind kind>
 	std::vector<T> make_inputs(Fn fn, const Config& cfg) {
 		using O = oracle_t<T>;
@@ -441,8 +496,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		const double ln2 = 0.69314718055994530942;
 		// the smallest positive normal value of T, exactly: a result below it is an underflow,
 		// decided at the reference precision (a log2 rounded through double can round up onto it)
-		O tmin(0);
+		O tmin(0), tmax(0);
 		const bool has_tmin = to_oracle<O, kind>(std::numeric_limits<T>::min(), tmin);
+		const bool has_tmax = to_oracle<O, kind>(std::numeric_limits<T>::max(), tmax);
 		auto inside = [&](const T& x) {
 			if (!is_finite_value(x) || is_zero_value(x)) return false;
 			O v;
@@ -451,6 +507,16 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				const double xv = double(v);   // |x| < 2^19 here
 				const double scale = (fn == Fn::Exp) ? ln2 : 1.0;
 				return xv > lo2 * scale && xv < hi2 * scale;
+			}
+			if (periodic(fn)) {
+				const double l = log2_of(v);   // either sign
+				if (l < lo2 || l > hi2) return false;
+				// the result in T's range, decided at the reference precision: tan next to a pole
+				// can pass maxpos, and sin and tan next to a multiple of pi fall below min()
+				const O r = abs(apply_oracle(fn, v));
+				if (has_tmin && r < tmin) return false;
+				if (has_tmax && tmax < r) return false;
+				return true;
 			}
 			if (saturating(fn)) {
 				const double l = log2_of(v);   // odd: either sign
@@ -494,7 +560,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			else {
 				const int e = uniform_int(elo, ehi);
 				x = make_value<T>(mant(rng), e);
-				if (saturating(fn) && coin(rng)) x = -x;
+				if ((saturating(fn) || periodic(fn)) && coin(rng)) x = -x;
 			}
 			if (add(x)) ++i;
 		}
@@ -542,6 +608,26 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				if (coin(rng)) x = -x;
 				break;
 			}
+			case Fn::Sin: case Fn::Cos: case Fn::Tan: {
+				// near 0, where sin x ~ tan x ~ x and cos x ~ 1, and the encoding nearest a
+				// multiple k pi/2, where sin, cos or tan is next to 0 or a pole and the argument
+				// reduction cancels the most. k pi/2 is taken up to 2^(p - 3), past which an ulp
+				// of x spans pi/4 and no encoding lies near a multiple by design
+				if (coin(rng)) {
+					const int e = -uniform_int(std::min(8, -elo), std::max(std::min(8, -elo), std::min(p + 4, -elo)));
+					x = make_value<T>(mant(rng), e);
+				}
+				else {
+					const int e = uniform_int(0, std::max(0, std::min(ehi, p - 3)));
+					const double m = mant(rng);
+					const O half_pi = atan(O(1)) * O(2);
+					O k = round(ldexp(O(m), e) / half_pi);
+					if (k.iszero()) k = O(1);
+					x = nearest_to<T, kind>(k * half_pi);
+				}
+				if (coin(rng)) x = -x;
+				break;
+			}
 			case Fn::Sqrt: { // powers of the radix: exact results at even powers
 				const double r2 = std::log2(static_cast<double>(std::numeric_limits<T>::radix));
 				const int k = uniform_int(static_cast<int>(std::ceil(lo2 / r2)), static_cast<int>(std::floor(hi2 / r2)) - 1);
@@ -568,7 +654,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	template<typename T>
 	T apply(Fn fn, const T& x) {
 		using std::sqrt; using std::exp; using std::log; using std::exp2; using std::log2;
-		using std::atan; using std::tanh; using std::erf;
+		using std::atan; using std::tanh; using std::erf; using std::sin; using std::cos; using std::tan;
 		switch (fn) {
 		case Fn::Sqrt: return sqrt(x);
 		case Fn::Exp:  return exp(x);
@@ -578,6 +664,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Atan: return atan(x);
 		case Fn::Tanh: return tanh(x);
 		case Fn::Erf:  return erf(x);
+		case Fn::Sin:  return sin(x);
+		case Fn::Cos:  return cos(x);
+		case Fn::Tan:  return tan(x);
 		}
 		return x;
 	}
@@ -620,6 +709,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Atan: return atan(x);
 		case Fn::Tanh: return tanh(x);
 		case Fn::Erf:  return erf(x);
+		case Fn::Sin:  return sin(x);
+		case Fn::Cos:  return cos(x);
+		case Fn::Tan:  return tan(x);
 		}
 		return x;
 	}
@@ -632,17 +724,6 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		if (ref.iszero()) return 0.0;
 		const double d = -(log2_of(err) - log2_of(ref)) * 0.30102999566398120;
 		return std::clamp(d, 0.0, cap);
-	}
-
-	template<typename T>
-	T step_up(const T& y) {
-		if constexpr (std::is_floating_point_v<T>) return std::nextafter(y, std::numeric_limits<T>::infinity());
-		else { T v = y; ++v; return v; }
-	}
-	template<typename T>
-	T step_down(const T& y) {
-		if constexpr (std::is_floating_point_v<T>) return std::nextafter(y, -std::numeric_limits<T>::infinity());
-		else { T v = y; --v; return v; }
 	}
 
 	// the error of a result in units in the last place of T: |Y - ref| over the gap from y to its
@@ -821,7 +902,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		add("log2(1)", apply(Fn::Log2, one));
 		add("log2(0)", apply(Fn::Log2, zero));
 		add("log2(-1)", apply(Fn::Log2, minus1));
-		for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf }) {
+		for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf, Fn::Sin, Fn::Cos, Fn::Tan }) {
 			add(std::string(fn_name(f)) + "(0)", apply(f, zero));
 			add(std::string(fn_name(f)) + "(maxpos)", apply(f, maxv));
 			add(std::string(fn_name(f)) + "(-maxpos)", apply(f, T(-maxv)));
@@ -835,7 +916,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			add("exp2(inf)", apply(Fn::Exp2, inf));
 			add("exp2(-inf)", apply(Fn::Exp2, T(-inf)));
 			add("log2(inf)", apply(Fn::Log2, inf));
-			for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf }) {
+			for (Fn f : { Fn::Atan, Fn::Tanh, Fn::Erf, Fn::Sin, Fn::Cos, Fn::Tan }) {
 				add(std::string(fn_name(f)) + "(inf)", apply(f, inf));
 				add(std::string(fn_name(f)) + "(-inf)", apply(f, T(-inf)));
 			}
