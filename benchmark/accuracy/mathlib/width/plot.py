@@ -5,11 +5,13 @@
 #   reads baseline.csv, curves.csv and precision.csv from the input directory (default: this
 #   directory) and writes mathlib-width-<n>.png per class, except the tabulated 4-bit class
 #
-# A figure has five panels:
+# A figure has a panel per function measured, plus three:
 #   precision: digits of v / (0.5 ulp(v)) at the powers of 2 of each type's range, over the
 #              class domain (shaded) and half its width on either side
-#   sqrt, exp, log: the worst digits of accuracy in each bin of the class domain
-#   cost: median digits against evaluations per second
+#   one per function (sqrt, exp, log, exp2, log2, atan, tanh, erf): the worst digits of accuracy
+#              in each bin of the class domain; exp and exp2 are binned on x, the others on log2 |x|
+#   cost: median digits against evaluations per second, a marker per function
+#   the legend
 #
 # Copyright (C) 2017 Stillwater Supercomputing, Inc.
 # SPDX-License-Identifier: MIT
@@ -40,6 +42,10 @@ FAMILIES = [
     ("multi-component", "#ff7f0e"),
 ]
 STYLES = ["-", "--", ":", "-."]
+# the functions in the order of the benchmark, a marker each for the cost panel
+FUNCTIONS = ["sqrt", "exp", "log", "exp2", "log2", "atan", "tanh", "erf"]
+MARKERS = {"sqrt": "o", "exp": "s", "log": "^", "exp2": "D", "log2": "v", "atan": "P", "tanh": "X", "erf": "*"}
+LINEAR = {"exp", "exp2"}   # binned on x; the others on log2 |x|
 
 
 def read(path):
@@ -71,9 +77,18 @@ def shrink(path):
 
 def plot_class(width, types, summary, curves, precision, out):
     st = styles(types)
-    fig, axes = plt.subplots(2, 3, figsize=(16, 9.5))
-    ax_prec, ax_sqrt, ax_exp = axes[0]
-    ax_log, ax_cost, ax_legend = axes[1]
+    fns = [f for f in FUNCTIONS if any(r["function"] == f for r in summary)]
+    panels = len(fns) + 3
+    cols = 3
+    rows = (panels + cols - 1) // cols
+    fig, axes = plt.subplots(rows, cols, figsize=(16, 4.75 * rows), squeeze=False)
+    flat = [ax for row in axes for ax in row]
+    ax_prec = flat[0]
+    ax_fn = dict(zip(fns, flat[1:1 + len(fns)]))
+    ax_cost = flat[1 + len(fns)]
+    ax_legend = flat[2 + len(fns)]
+    for ax in flat[3 + len(fns):]:
+        ax.axis("off")
 
     # precision across the range
     prec = defaultdict(list)
@@ -98,13 +113,13 @@ def plot_class(width, types, summary, curves, precision, out):
     ax_prec.set_title("precision across the range")
 
     # accuracy against the input, per function
-    for ax, fn in ((ax_sqrt, "sqrt"), (ax_exp, "exp"), (ax_log, "log")):
+    for fn, ax in ax_fn.items():
         by_type = defaultdict(list)
         for r in curves:
             if r["function"] != fn:
                 continue
             mid = 0.5 * (float(r["bin_lo"]) + float(r["bin_hi"]))
-            if fn != "exp":   # sqrt and log are binned on log2 |x|
+            if fn not in LINEAR:   # binned on log2 |x|
                 mid *= LOG10_2
             by_type[r["type"]].append((mid, float(r["worst_digits"])))
         for _, name in types:
@@ -113,26 +128,25 @@ def plot_class(width, types, summary, curves, precision, out):
                 continue
             c, ls = st[name]
             ax.plot([x for x, _ in pts], [y for _, y in pts], color=c, linestyle=ls, linewidth=1.4, marker=".", markersize=3)
-        ax.set_xlabel("x" if fn == "exp" else "log10 x")
+        ax.set_xlabel("x" if fn in LINEAR else "log10 |x|")
         ax.set_ylabel("worst digits of accuracy in the bin")
         ax.set_title(fn + "(x) on the class domain")
 
     # cost: median digits against evaluations per second, one marker per function
-    markers = {"sqrt": "o", "exp": "s", "log": "^"}
     for r in summary:
         rate = float(r["evals_per_s"])
         if rate <= 0:
             continue
         c, _ = st.get(r["type"], ("#333333", "-"))
-        ax_cost.scatter([rate], [float(r["median_digits"])], color=c, marker=markers[r["function"]], s=26, zorder=3)
-        if r["function"] == "sqrt":
+        ax_cost.scatter([rate], [float(r["median_digits"])], color=c, marker=MARKERS.get(r["function"], "."), s=26, zorder=3)
+        if r["function"] == fns[0]:
             ax_cost.annotate(r["type"], (rate, float(r["median_digits"])), textcoords="offset points", xytext=(4, 3), fontsize=6.5, color="#333333")
     ax_cost.set_xscale("log")
     ax_cost.set_xlabel("evaluations per second (higher is faster)")
     ax_cost.set_ylabel("median digits of accuracy")
-    ax_cost.set_title("accuracy against cost (o sqrt, s exp, ^ log)")
+    ax_cost.set_title("accuracy against cost (" + ", ".join(MARKERS[f] + " " + f for f in fns) + ")", fontsize=9)
 
-    for ax in (ax_prec, ax_sqrt, ax_exp, ax_log, ax_cost):
+    for ax in [ax_prec, ax_cost] + list(ax_fn.values()):
         ax.grid(True, alpha=0.25)
 
     # the legend panel
@@ -146,7 +160,7 @@ def plot_class(width, types, summary, curves, precision, out):
 
     domain = summary[0]
     lo, hi = float(domain["domain_lo_log2"]), float(domain["domain_hi_log2"])
-    fig.suptitle("%d-bit class: sqrt, exp and log on the domain 2^%.1f .. 2^%.1f, every type spending %d bits" % (width, lo, hi, width))
+    fig.suptitle("%d-bit class: %s on the domain 2^%.1f .. 2^%.1f, every type spending %d bits" % (width, ", ".join(fns), lo, hi, width))
     fig.tight_layout()
     path = os.path.join(out, "mathlib-width-%d.png" % width)
     fig.savefig(path, dpi=80)

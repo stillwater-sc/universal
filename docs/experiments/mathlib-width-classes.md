@@ -1,4 +1,4 @@
-# Width, precision and accuracy: sqrt, exp and log at equal width
+# Width, precision and accuracy: the elementary functions at equal width
 
 The [mathlib benchmark](mathlib-benchmark.md) puts 56 number systems of every width on one
 chart to provide a researcher/developer with an overview of options with specific precision and/or
@@ -54,18 +54,15 @@ The rules were decided on #2277, and the type decisions of #2164 carry over:
 | IEEE-754 | `cfloat<n, es>` | with subnormals. es is IEEE's at the standard widths: 16 -> 5, 32 -> 8, 64 -> 11, 128 -> 15, 256 -> 19; at 8 bits es = 4, the e4m3 split. At an embedded width es is that of the nearest IEEE width at or above it: 10, 12, 14 -> 5; 20, 24, 28 -> 8; 40, 48 -> 11. The type keeps that format's range and gives up precision. At 4 bits the library's `fp4`. |
 | posit | `posit<n, 2>` | the 2022 posit standard, es = 2 at every width |
 | b-posit | `bposit<n, 6, 5>` | the bounded posit's standard rs = 6, es = 5; it needs n > 12 and stops at 64 |
-| takum | `takum<n, 3>`, `takum_log<n, 3>` | linear and logarithmic takums, rbits = 3. They need more than 5 bits; takum stops at 64, takum_log at 32 (see below) |
-| logarithmic | `lns<n, 3n/4>` | 3/4 of the bits are fraction bits; to 32 bits (see below) |
+| takum | `takum<n, 3>`, `takum_log<n, 3>` | linear and logarithmic takums, rbits = 3. They need more than 5 bits, and both stop at 64 |
+| logarithmic | `lns<n, 3n/4>` | 3/4 of the bits are fraction bits; to 64 bits (see below) |
 | fixed-point | `fixpnt<n, n/2>` | half the bits are fraction bits, saturating arithmetic |
 | fixed formats | `bfloat16` (16), `float` (32), `double` (64), `dd` and `dd_cascade` (128), `qd` and `qd_cascade` (256) | at their own width |
 
 Not measured, and listed as skipped by the benchmark with the reason:
 - `areal`, `dbns` and the microfloats (`e2m1`, `e4m3`, `e5m2`) have no `sqrt`, `exp` or `log`;
-- `takum_log` past 32 bits and `lns` past 32 bits. Both reach the reference through `double`
-  (as in #2164), which rounds an input to 2^-53 relative. Near 1 that becomes an absolute error
-  of 2^-53 in log(x), whose value is small: for `takum_log<48>` it reached 130 ULPs of the
-  result, for `lns<40,30>` 261 ULPs, both at inputs next to 1. That is an error of the
-  reference, not of the type, so the two families stop where #2164 validated them;
+- `lns` past 64 bits: lns needs rbits < 64, because its scaling factor 2^rbits is a 64-bit
+  integer, and 3n/4 is 96 at 128 bits;
 - elastic types (`efloat`, `ereal`) have no fixed width; `efloat` is the reference.
 
 ### The domain of a class
@@ -85,12 +82,34 @@ Each is sampled on the part of the domain it holds, and its curves cover only th
 | 28 | 2^-104 .. 2^104 | 62.6 | `posit<28,2>` |
 | 32 | 2^-120 .. 2^120 | 72.2 | `posit<32,2>` |
 | 40 | 2^-152 .. 2^152 | 91.5 | `posit<40,2>` |
-| 48 | 2^-184 .. 2^184 | 110.8 | `posit<48,2>` |
-| 64 | 2^-192 .. 2^192 | 115.6 | `bposit<64,6,5>` |
+| 48, 64 | 2^-183.9 .. 2^183.9 | 110.7 | `takum_log<n,3>` |
 | 128 | 2^-504 .. 2^504 | 303.4 | `posit<128,2>` |
 | 256 | 2^-863 .. 2^1016 | 565.6 | `qd` below, `posit<256,2>` above |
 
 The 4-bit class is tabulated instead: every encoding of every type, and every result.
+
+The 48- and 64-bit domains were 2^-184 .. 2^184 (`posit<48,2>`) and 2^-192 .. 2^192
+(`bposit<64,6,5>`) until `takum_log` joined those classes (#2282). Its range, 2^+-183.9, is a
+little narrower, so the inputs of every type of the two classes moved with it.
+
+### The functions
+
+`sqrt`, `exp` and `log` (#2277), and `exp2`, `log2`, `atan`, `tanh` and `erf` (#2282). Each has
+a domain of one of three shapes, and inputs near its hard cases:
+
+| shape | functions | inputs | hard cases |
+|---|---|---|---|
+| root | `sqrt` | x > 0 on the class domain | the powers of the radix, where the result is exact at even powers |
+| exponential | `exp`, `exp2` | x of either sign, as far as the result stays in the class domain | near 0; for `exp2` also the integers, where the result is exact |
+| logarithmic | `log`, `log2` | x > 0, with the result in the class domain | next to 1, where the result is small |
+| saturating | `atan`, `tanh`, `erf` | x of either sign, up to the magnitude where the result is its limit to the class width (below) | near 0, and the transition from 1/4 to 16, where neither asymptote holds |
+
+A saturating function is +-1 (`tanh`, `erf`) or +-pi/2 (`atan`) to the last bit past some
+magnitude, and the class domain, hundreds of decades wide, would be almost all limit. Its
+inputs stop one binade past that magnitude at the precision of the class width, which bounds
+every member's precision: 2^(n + 2) for `atan`, (n + 2) ln2 / 2 for `tanh`, sqrt((n + 1) ln2)
+for `erf`, at width n. As for `log`, an input whose result falls out of range is a special
+value and is not scored.
 
 ### The measures
 
@@ -113,10 +132,10 @@ The cap is what a result exact to the last bit scores, so an exact result does n
 infinitely accurate. The tables summarize these scores per function, over all 320 samples:
 *worst* is the minimum, set by a single bad input; *median* is the typical result, unmoved by
 the hard-case tail; *mean* falls below the median when the errors are concentrated in a few
-inputs. The figures sort the same samples into 24 bins across the class domain (on log2 |x| for
-`sqrt` and `log`, on x for `exp`) and plot the minimum score in each bin. A curve is therefore
+inputs. The figures sort the same samples into 24 bins across the class domain (on x for `exp`
+and `exp2`, on log2 |x| for the others) and plot the minimum score in each bin. A curve is therefore
 the table's worst digits spread across the inputs: its lowest point is exactly the table's
-worst (it is, for all 264 rows of the baseline), and its shape shows where a type loses
+worst (it is, for every row of the baseline), and its shape shows where a type loses
 digits, such as near 1 in `log`, at large |x| in `exp` or at the edges of a tapered type's
 range. The median appears in the figures only in the cost panel, against evaluations per
 second; the mean of each bin is in `curves.csv`.
@@ -141,8 +160,16 @@ check. The width-class benchmark adds:
   exact value;
 - **the precision curve:** the gap above v at the powers of 2 across the range;
 - **the curves:** each scored result is kept with its input, and the driver reports the worst
-  and mean digits in 24 bins over the class domain: on log2 |x| for `sqrt` and `log`, on x for
-  `exp`;
+  and mean digits in 24 bins over the class domain: on x for `exp` and `exp2`, on log2 |x| for
+  the others;
+- **an exact reference for the logarithmic types (#2282):** a value of `lns` is 2^l and of
+  `takum_log` sqrt(e)^l, with l a fixed-point number that no finite binary expansion of the
+  value holds. l is read exactly from the encoding, and the value computed by `efloat`'s `exp2`
+  or `exp` at the reference precision. #2164 converted them through `double`, which rounds to
+  2^-53 relative: next to 1 that reached the last bits of a `log` result past 32 bits
+  (`takum_log<48>`: 130 ULPs, `lns<40,30>`: 261 ULPs), an error of the reference, so the two
+  families stopped at 32 bits until then. With the exact reference, nearest in log for these
+  types is also decided at the reference precision;
 - **the exhaustive table:** at 4 bits every encoding is evaluated, and a result counts as
   correctly rounded when no other finite encoding is closer, with "closer" as #2164 defines it
   for the type. For a type with an infinity, inf is correct when the exact value is at least
@@ -159,7 +186,7 @@ cd benchmark/accuracy/mathlib/width
 python3 ../../../../../benchmark/accuracy/mathlib/width/plot.py . ../../../../../docs/img/experiments
 ```
 
-The whole run takes about 20 seconds. `--width`, `--type`, `--family` and `--fn` select what
+The whole run takes about a minute. `--width`, `--type`, `--family` and `--fn` select what
 runs; `--list` shows every class with its types, and the types skipped with the reason.
 Adding a type to every class is one line in `width/register_class.hpp`; a fixed format goes in
 the file of its class (`width/class_*.cpp`), with `add_width<T, Kind, Step>(width, family, name)`.
@@ -172,7 +199,8 @@ benchmark in `benchmark/accuracy/mathlib/width/`.
 
 ### Digits at equal width
 
-The median digits of accuracy, averaged over `sqrt`, `exp` and `log`, on the class domain.
+The median digits of accuracy, averaged over `sqrt`, `exp` and `log`, on the class domain. The
+five functions of #2282 are in [their own section](#the-functions-of-phase-2).
 `lns` and `fixpnt` are scored on the part of the domain they hold, which is narrower, so their
 numbers are not comparable with the rest of the row at the small widths: there `lns` holds only
 values near 1.
@@ -188,9 +216,9 @@ values near 1.
 | 24 | 5.1 | 6.2 | 5.4 | 5.9 | 6.2 | 6.0 | 4.6 | |
 | 28 | 6.3 | 7.2 | 6.6 | 7.1 | 7.4 | 6.9 | 5.2 | |
 | 32 | 7.5 | 8.4 | 7.8 | 8.3 | 8.6 | 7.8 | 5.9 | float 7.5 |
-| 40 | 9.0 | 10.6 | 10.2 | 10.7 | | | 7.1 | |
-| 48 | 11.4 | 12.9 | 12.6 | 13.0 | | | 8.3 | |
-| 64 | 16.3 | 17.5 | 17.5 | 17.8 | | | 10.9 | double 16.3 |
+| 40 | 9.0 | 10.6 | 10.2 | 10.7 | 11.0 | 9.6 | 7.1 | |
+| 48 | 11.4 | 12.8 | 12.6 | 13.0 | 13.4 | 11.4 | 8.3 | |
+| 64 | 16.3 | 17.5 | 17.5 | 17.8 | 18.2 | 15.1 | 10.9 | double 16.3 |
 | 128 | 34.3 | 35.3 | | | | | 17.7 | dd 32.2, dd_cascade 32.2 |
 | 256 | 71.6 | 71.1 | | | | | 25.2 | qd 64.1, qd_cascade 64.1 |
 
@@ -206,10 +234,15 @@ What the classes show:
   `takum_log` deliver 0.8 to 1.7 digits more than `cfloat`, whose `es = 8` (20 to 32 bits) or
   `es = 11` (40 and 48 bits) holds more range than the domain needs. b-posit closes in on the
   posit as the width grows: 0.8 digits behind at 20 bits, 0.3 at 48.
-- **64 bits.** `takum<64>` delivers 17.8 digits, posit and b-posit 17.5, `double` and
-  `cfloat<64,11>` 16.3. The first baseline measured `takum<64>` at 16.6, below the posit: its
-  `exp` and `log` went through `double`, which carries 7 bits fewer. They are correctly rounded
-  since #2287 (#2280).
+- **64 bits.** `takum_log<64>` delivers 18.2 digits, `takum<64>` 17.8, posit and b-posit 17.5,
+  `double` and `cfloat<64,11>` 16.3. The first baseline measured `takum<64>` at 16.6, below the
+  posit: its `exp` and `log` went through `double`, which carries 7 bits fewer. They are
+  correctly rounded since #2287 (#2280), and `takum_log`'s since #2290 (#2286).
+- **`takum_log` and `lns` past 32 bits** (#2282). `takum_log` keeps the lead it has from 28 bits
+  on, 0.3 to 0.4 digits over `takum`, to 64 bits. `lns<n, 3n/4>` keeps a quarter of its bits for
+  the integer part of its exponent: its 0.75 n fraction bits stay ahead of `cfloat` at 40 bits
+  (9.6 against 9.0), tie it at 48 (11.4) and fall behind at 64 (15.1 against 16.3), always on
+  the part of the domain it holds.
 - **128 and 256 bits.** The domain is several hundred decades, and the posit's precision falls
   off across it: its median stays ahead of `cfloat<128,15>` (35.3 against 34.3) and falls behind
   `cfloat<256,19>` (71.1 against 71.6), whose precision is flat across the whole domain.
@@ -224,10 +257,9 @@ What the classes show:
 
 ![64-bit class](../img/experiments/mathlib-width-64.png)
 
-The figure of every class, in bits: [8](../img/experiments/mathlib-width-8.png), [10](../img/experiments/mathlib-width-10.png), [12](../img/experiments/mathlib-width-12.png), [14](../img/experiments/mathlib-width-14.png), [16](../img/experiments/mathlib-width-16.png), [20](../img/experiments/mathlib-width-20.png), [24](../img/experiments/mathlib-width-24.png), [28](../img/experiments/mathlib-width-28.png), [32](../img/experiments/mathlib-width-32.png), [40](../img/experiments/mathlib-width-40.png), [48](../img/experiments/mathlib-width-48.png), [64](../img/experiments/mathlib-width-64.png), [128](../img/experiments/mathlib-width-128.png), [256](../img/experiments/mathlib-width-256.png). Each has five panels: the precision of each
-type across the class domain (shaded) and half its width on either side, the worst digits of
-`sqrt`, `exp` and `log` in each bin of the domain, and the median digits against evaluations
-per second.
+The figure of every class, in bits: [8](../img/experiments/mathlib-width-8.png), [10](../img/experiments/mathlib-width-10.png), [12](../img/experiments/mathlib-width-12.png), [14](../img/experiments/mathlib-width-14.png), [16](../img/experiments/mathlib-width-16.png), [20](../img/experiments/mathlib-width-20.png), [24](../img/experiments/mathlib-width-24.png), [28](../img/experiments/mathlib-width-28.png), [32](../img/experiments/mathlib-width-32.png), [40](../img/experiments/mathlib-width-40.png), [48](../img/experiments/mathlib-width-48.png), [64](../img/experiments/mathlib-width-64.png), [128](../img/experiments/mathlib-width-128.png), [256](../img/experiments/mathlib-width-256.png). Each has the precision of each type across the
+class domain (shaded) and half its width on either side, a panel per function with its worst
+digits in each bin of the domain, and the median digits against evaluations per second.
 
 ### Accuracy relative to precision
 
@@ -238,7 +270,7 @@ where the type defines no correct rounding. The exceptions:
 | type | function | worst ULPs | correctly rounded | cause |
 |---|---|---|---|---|
 | `float` | log | 0.62 | 98.4% | the platform's libm (glibc `logf`) is not correctly rounded |
-| `cfloat<40,11>`, `cfloat<48,11>` | log | 0.50 | 99.1% | results next to a midpoint, rounded to the farther neighbour |
+| `cfloat<40,11>`, `cfloat<48,11>` | log | 0.50 | 99.1%, 99.7% | results next to a midpoint, rounded to the farther neighbour |
 | `fixpnt<64,32>` | exp | 93 | 97.5% | evaluated in `double` (#2015) |
 | `fixpnt<128,64>`, `fixpnt<256,128>` | exp, log | up to 3.8e56 | 0% to 8% | evaluated in `double` (#2015) |
 | `dd` | sqrt | 0.61 | - | `dd` defines no correct rounding |
@@ -255,32 +287,94 @@ in `baseline.txt`), on one core of the i7-12700K:
 
 | family | 8 to 16 bits | 20 to 32 bits | 40 and 48 bits | 64 bits | 128 bits | 256 bits |
 |---|---|---|---|---|---|---|
-| native, `bfloat16` | `bfloat16` 3.0e8 | `float` 9.0e8 | | `double` 5.2e8 | | |
-| `cfloat` | 6.4e7 to 7.0e7 | 6.4e7 to 6.7e7 | 3.7e7 to 3.9e7 | 7.9e7 | 5.3e5 | 2.9e5 |
-| `takum` | 5.3e7 | 2.0e7 to 5.6e7 | 1.7e7 to 2.1e7 | 2.5e6 | | |
-| `takum_log` | 8.4e7 to 9.7e7 | 8.7e7 | | | | |
-| `fixpnt` | 6.5e7 to 7.4e7 | 2.3e7 to 4.5e7 | 1.3e7 to 2.0e7 | 7.1e6 | 2.8e6 | 1.6e6 |
-| `lns` | 2.8e7 to 4.6e7 | 7.0e6 to 1.1e7 | | | | |
-| `bposit` | 2.5e7 to 3.0e7 | 1.4e7 to 2.0e7 | 6.5e6 to 7.6e6 | 2.3e5 | | |
-| posit | 5.0e6 to 6.5e6 | 5.0e6 to 5.6e6 | 4.6e6 | 4.6e6 | 2.6e6 | 1.7e6 |
-| multi-component | | | | | `dd` 1.9e6, `dd_cascade` 9.0e5 | `qd` 2.8e5, `qd_cascade` 1.6e5 |
+| native, `bfloat16` | `bfloat16` 3.0e8 | `float` 9.0e8 | | `double` 5.0e8 | | |
+| `cfloat` | 6.6e7 to 7.3e7 | 6.5e7 to 7.0e7 | 3.6e7 to 4.0e7 | 8.2e7 | 5.3e5 | 2.9e5 |
+| `takum` | 5.3e7 to 5.5e7 | 2.2e7 to 5.3e7 | 1.8e7 to 2.2e7 | 2.5e6 | | |
+| `takum_log` | 4.8e7 to 6.2e7 | 4.9e7 to 6.4e7 | 4.4e6 to 4.3e7 | 4.5e6 | | |
+| `fixpnt` | 6.8e7 to 7.1e7 | 2.3e7 to 4.6e7 | 1.4e7 to 2.0e7 | 7.4e6 | 2.8e6 | 1.6e6 |
+| `lns` | 2.6e7 to 4.3e7 | 7.2e6 to 1.1e7 | 1.2e6 to 6.2e6 | 7.2e5 | | |
+| `bposit` | 2.5e7 to 2.9e7 | 1.3e7 to 2.0e7 | 6.7e6 to 7.7e6 | 2.3e5 | | |
+| posit | 5.2e6 to 6.9e6 | 5.2e6 to 5.5e6 | 4.7e6 to 4.8e6 | 4.5e6 | 2.6e6 | 1.7e6 |
+| multi-component | | | | | `dd` 1.9e6, `dd_cascade` 8.7e5 | `qd` 2.8e5, `qd_cascade` 1.6e5 |
 
-- The natives and `bfloat16` run in hardware or close to it: 3.6 to 10 times faster than the
+- The natives and `bfloat16` run in hardware or close to it: 4 to 14 times faster than the
   fastest emulated type of their width.
 - The posit buys its extra digits with its engine: its math library evaluates in `efloat` at
-  the posit's precision (#1855), which costs it a factor of 8 to 17 against `cfloat`, and up to
-  18 against `takum_log`, at every width to 64 bits. Past 64 bits the balance turns:
+  the posit's precision (#1855), which costs it a factor of 8 to 18 against `cfloat` at every
+  width to 64 bits. Past 64 bits the balance turns:
   `posit<128,2>` and `posit<256,2>` are 5 to 6 times faster than the `cfloat` of their width,
   which also delivers fewer digits at 128 bits.
-- `takum_log` is the fastest emulated type to 32 bits. `takum` pays for its correct rounding
-  (#2287): its libm result is checked by a second conversion at every width, and `takum<64>`,
-  whose significand a `double` cannot hold, evaluates in `efloat`, at about half the posit's
-  rate for 0.3 digits more.
-- `bposit<64,6,5>` is 28 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
+- `takum` and `takum_log` pay for their correct rounding (#2287, #2290): a libm result is
+  checked by a second conversion at every width, which brought `takum_log`'s `exp` from 6.8e7
+  to 2.9e7 at 16 bits. Where the double cannot hold the result's extra bits, they evaluate in
+  `efloat`: `takum<64>` at about half the posit's rate for 0.3 digits more, and `takum_log`
+  from 48 bits, where a double has only a few bits to spare past its fraction (4.4e6 at 48 bits
+  against 4.3e7 at 40).
+- `bposit<64,6,5>` is 29 to 33 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
   a libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
   it evaluates every call in quad-double (#2281).
 - At 128 bits `dd` is 3.6 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
   `qd` runs at the speed of `cfloat<256,19>` (2.8e5 against 2.9e5) and delivers 7.5 digits fewer.
+
+### The functions of phase 2
+
+`exp2`, `log2`, `atan`, `tanh` and `erf` (#2282), on the same classes, types and measures. The
+median digits, averaged over the five:
+
+| width | cfloat | posit | bposit | takum | takum_log | lns | fixpnt | fixed formats |
+|---|---|---|---|---|---|---|---|---|
+| 8 | 1.5 | 1.5 | | 1.4 | 1.5 | 2.4 | 1.8 | |
+| 10 | 1.8 | 2.1 | | 2.0 | 2.1 | 2.7 | 2.2 | |
+| 12 | 2.4 | 2.7 | | 2.6 | 2.6 | 3.3 | 2.4 | |
+| 14 | 3.0 | 3.3 | 2.4 | 3.2 | 3.1 | 3.6 | 2.7 | |
+| 16 | 3.6 | 3.9 | 3.0 | 3.8 | 3.8 | 4.2 | 3.0 | bfloat16 2.7 |
+| 20 | 3.9 | 4.8 | 4.2 | 4.8 | 4.8 | 5.1 | 3.6 | |
+| 24 | 5.1 | 6.0 | 5.4 | 6.0 | 6.0 | 6.0 | 4.3 | |
+| 28 | 6.3 | 7.1 | 6.6 | 7.2 | 7.2 | 6.9 | 4.8 | |
+| 32 | 7.5 | 8.2 | 7.8 | 8.4 | 8.4 | 7.8 | 5.3 | float 7.5 |
+| 40 | 9.0 | 10.5 | 10.2 | 10.8 | 10.8 | 9.6 | 6.4 | |
+| 48 | 11.4 | 12.7 | 12.6 | 13.2 | 13.2 | 11.4 | 7.5 | |
+| 64 | 16.3 | 17.5 | 17.4 | 17.9 | 17.9 | 15.0 | 9.8 | double 16.3 |
+| 128 | 34.3 | 35.1 | | | | | 15.9 | dd 32.2, dd_cascade 32.2 |
+| 256 | 71.6 | 71.9 | | | | | 19.8 | qd 64.1, qd_cascade 64.1 |
+
+- **`cfloat`, the natives, `bfloat16` and the multi-component types score what they did on
+  `sqrt`, `exp` and `log`,** to the tenth of a digit: their precision is the same at every
+  magnitude, so the inputs these functions draw do not matter to them.
+- **The tapered and logarithmic types move, by up to 0.3 digits either way,** because their
+  precision depends on the magnitude and these functions draw different magnitudes: `atan`,
+  `tanh` and `erf` stop where their result saturates, and return values below pi/2. `takum`
+  gains 0.1 to 0.2 digits from 20 bits on; posit loses 0.1 to 0.2 from 20 to 128 bits, and
+  `takum_log` 0.2 from 20 to 32. The exception is `posit<256,2>`, which gains 0.8 digits and
+  moves ahead of `cfloat<256,19>` (71.9 against 71.6; on `sqrt`, `exp` and `log`, 71.1 against
+  71.6): `sqrt`, `exp` and `log` sample the widest domain, most of which lies where the posit has
+  few bits, and `atan`, `tanh` and `erf` stay near 1.
+- **`takum_log` ties `takum`,** where it led it on phase 1: at 64 bits its `atan`, `tanh` and
+  `erf` go through `double` (below), and it loses 0.3 digits.
+- **`fixpnt` loses 0.2 to 5.4 digits against phase 1:** the results of `atan`, `tanh` and `erf`
+  near 0 are small, where a fixed absolute resolution is a coarse relative one.
+
+The results that are not correctly rounded, or are past 0.5 ULP:
+
+| type | function | worst ULPs | correctly rounded | cause |
+|---|---|---|---|---|
+| `takum<64>`, `takum_log<64>` | atan, tanh, erf | 63 to 119 | 38% to 71% | evaluated in `double`, which carries 7 bits fewer, as their `exp` and `log` were before #2287 and #2290 |
+| `lns<64,48>` | erf | 4.3 | 51% | evaluated in `double` |
+| `fixpnt<64,32>` | exp2 | 11 | 99.1% | evaluated in `double` (#2015) |
+| `fixpnt<128,64>`, `fixpnt<256,128>` | all five | up to 1.6e52 | 1% to 77% | evaluated in `double` (#2015) |
+| `float` | log2 | 0.63 | 97.2% | the platform's libm (glibc `log2f`) is not correctly rounded |
+| `double`, `cfloat<64,11>` | tanh | 1.34 | 91.3% | the platform's libm (glibc `tanh`), which `cfloat<64,11>` calls |
+| `dd`, `dd_cascade` | log2, atan, erf | up to 2.15 | - | `dd` defines no correct rounding; the error is in epsilon() relative |
+
+`takum_log<8>` and `takum_log<10>` `exp2` and `log2` (0.51 ULP) and `posit<24,2>` and
+`posit<28,2>` `exp2` (0.56 and 0.69 ULP) are past 0.5 ULP and correctly rounded: they round in
+log2, as the `sqrt` and `exp` rows above.
+
+The cost follows phase 1, with three differences. The posit's `efloat` engine is 3 to 5 times
+slower on these functions than on `sqrt`, `exp` and `log` (1.0e6 to 1.7e6 evaluations per second
+at every width). `takum`'s `atan`, `tanh` and `erf` are not checked, so it runs at 4.5e7 to 5.1e7
+to 48 bits, faster than on phase 1, and `takum<64>` at 1.4e7, through the `double` that costs it
+its last bits. `cfloat<128,15>` and `cfloat<256,19>` run 1.5 times faster than on phase 1.
 
 ### The 4-bit class
 
@@ -299,95 +393,95 @@ range and coverage:
 
 #### `fp4`
 
-correctly rounded: sqrt 7 of 7, exp 12 of 12, log 5 of 5
+correctly rounded: sqrt 7 of 7, exp 12 of 12, log 5 of 5, exp2 12 of 12, log2 5 of 5, atan 12 of 12, tanh 12 of 12, erf 12 of 12
 
-| encoding | value | sqrt | exp | log |
-|---|---|---|---|---|
-| `0000` | 0 | 0 (0) | 1 (1) |  |
-| `0001` | 0.5 | 0.5 (0.707107) | 1.5 (1.64872) | -0.5 (-0.693147) |
-| `0010` | 1 | 1 (1) | 3 (2.71828) | 0 (0) |
-| `0011` | 1.5 | 1 (1.22474) | inf (4.48169) | 0.5 (0.405465) |
-| `0100` | 2 | 1.5 (1.41421) | inf (7.38906) | 0.5 (0.693147) |
-| `0101` | 3 | 1.5 (1.73205) | inf (20.0855) | 1 (1.09861) |
-| `0110` | inf |  |  |  |
-| `0111` | nan |  |  |  |
-| `1000` | -0 | -0 (0) | 1 (1) |  |
-| `1001` | -0.5 |  | 0.5 (0.606531) |  |
-| `1010` | -1 |  | 0.5 (0.367879) |  |
-| `1011` | -1.5 |  | 0 (0.22313) |  |
-| `1100` | -2 |  | 0 (0.135335) |  |
-| `1101` | -3 |  | 0 (0.0497871) |  |
-| `1110` | -inf |  |  |  |
-| `1111` | nan |  |  |  |
+| encoding | value | sqrt | exp | log | exp2 | log2 | atan | tanh | erf |
+|---|---|---|---|---|---|---|---|---|---|
+| `0000` | 0 | 0 (0) | 1 (1) |  | 1 (1) |  | 0 (0) | 0 (0) | 0 (0) |
+| `0001` | 0.5 | 0.5 (0.707107) | 1.5 (1.64872) | -0.5 (-0.693147) | 1.5 (1.41421) | -1 (-1) | 0.5 (0.463648) | 0.5 (0.462117) | 0.5 (0.5205) |
+| `0010` | 1 | 1 (1) | 3 (2.71828) | 0 (0) | 2 (2) | 0 (0) | 1 (0.785398) | 1 (0.761594) | 1 (0.842701) |
+| `0011` | 1.5 | 1 (1.22474) | inf (4.48169) | 0.5 (0.405465) | 3 (2.82843) | 0.5 (0.584963) | 1 (0.982794) | 1 (0.905148) | 1 (0.966105) |
+| `0100` | 2 | 1.5 (1.41421) | inf (7.38906) | 0.5 (0.693147) | inf (4) | 1 (1) | 1 (1.10715) | 1 (0.964028) | 1 (0.995322) |
+| `0101` | 3 | 1.5 (1.73205) | inf (20.0855) | 1 (1.09861) | inf (8) | 1.5 (1.58496) | 1 (1.24905) | 1 (0.995055) | 1 (0.999978) |
+| `0110` | inf |  |  |  |  |  |  |  |  |
+| `0111` | nan |  |  |  |  |  |  |  |  |
+| `1000` | -0 | -0 (0) | 1 (1) |  | 1 (1) |  | -0 (0) | -0 (0) | -0 (0) |
+| `1001` | -0.5 |  | 0.5 (0.606531) |  | 0.5 (0.707107) |  | -0.5 (-0.463648) | -0.5 (-0.462117) | -0.5 (-0.5205) |
+| `1010` | -1 |  | 0.5 (0.367879) |  | 0.5 (0.5) |  | -1 (-0.785398) | -1 (-0.761594) | -1 (-0.842701) |
+| `1011` | -1.5 |  | 0 (0.22313) |  | 0.5 (0.353553) |  | -1 (-0.982794) | -1 (-0.905148) | -1 (-0.966105) |
+| `1100` | -2 |  | 0 (0.135335) |  | 0 (0.25) |  | -1 (-1.10715) | -1 (-0.964028) | -1 (-0.995322) |
+| `1101` | -3 |  | 0 (0.0497871) |  | 0 (0.125) |  | -1 (-1.24905) | -1 (-0.995055) | -1 (-0.999978) |
+| `1110` | -inf |  |  |  |  |  |  |  |  |
+| `1111` | nan |  |  |  |  |  |  |  |  |
 
 #### `posit<4,2>`
 
-correctly rounded: sqrt 8 of 8, exp 15 of 15, log 7 of 7
+correctly rounded: sqrt 8 of 8, exp 15 of 15, log 7 of 7, exp2 15 of 15, log2 7 of 7, atan 15 of 15, tanh 15 of 15, erf 15 of 15
 
-| encoding | value | sqrt | exp | log |
-|---|---|---|---|---|
-| `0000` | 0 | 0 (0) | 1 (1) |  |
-| `0001` | 0.00390625 | 0.0625 (0.0625) | 1 (1.00391) | -4 (-5.54518) |
-| `0010` | 0.0625 | 0.25 (0.25) | 1 (1.06449) | -4 (-2.77259) |
-| `0011` | 0.25 | 1 (0.5) | 1 (1.28403) | -1 (-1.38629) |
-| `0100` | 1 | 1 (1) | 4 (2.71828) | 0 (0) |
-| `0101` | 4 | 1 (2) | 16 (54.5982) | 1 (1.38629) |
-| `0110` | 16 | 4 (4) | 256 (8.88611e+06) | 4 (2.77259) |
-| `0111` | 256 | 16 (16) | 256 (1.51143e+111) | 4 (5.54518) |
-| `1000` | NaR |  |  |  |
-| `1001` | -256 |  | 0.00390625 (6.61626e-112) |  |
-| `1010` | -16 |  | 0.00390625 (1.12535e-07) |  |
-| `1011` | -4 |  | 0.0625 (0.0183156) |  |
-| `1100` | -1 |  | 0.25 (0.367879) |  |
-| `1101` | -0.25 |  | 1 (0.778801) |  |
-| `1110` | -0.0625 |  | 1 (0.939413) |  |
-| `1111` | -0.00390625 |  | 1 (0.996101) |  |
+| encoding | value | sqrt | exp | log | exp2 | log2 | atan | tanh | erf |
+|---|---|---|---|---|---|---|---|---|---|
+| `0000` | 0 | 0 (0) | 1 (1) |  | 1 (1) |  | 0 (0) | 0 (0) | 0 (0) |
+| `0001` | 0.00390625 | 0.0625 (0.0625) | 1 (1.00391) | -4 (-5.54518) | 1 (1.00271) | -16 (-8) | 0.00390625 (0.00390623) | 0.00390625 (0.00390623) | 0.00390625 (0.00440771) |
+| `0010` | 0.0625 | 0.25 (0.25) | 1 (1.06449) | -4 (-2.77259) | 1 (1.04427) | -4 (-4) | 0.0625 (0.0624188) | 0.0625 (0.0624187) | 0.0625 (0.070432) |
+| `0011` | 0.25 | 1 (0.5) | 1 (1.28403) | -1 (-1.38629) | 1 (1.18921) | -1 (-2) | 0.25 (0.244979) | 0.25 (0.244919) | 0.25 (0.276326) |
+| `0100` | 1 | 1 (1) | 4 (2.71828) | 0 (0) | 1 (2) | 0 (0) | 1 (0.785398) | 1 (0.761594) | 1 (0.842701) |
+| `0101` | 4 | 1 (2) | 16 (54.5982) | 1 (1.38629) | 16 (16) | 1 (2) | 1 (1.32582) | 1 (0.999329) | 1 (1) |
+| `0110` | 16 | 4 (4) | 256 (8.88611e+06) | 4 (2.77259) | 256 (65536) | 4 (4) | 1 (1.50838) | 1 (1) | 1 (1) |
+| `0111` | 256 | 16 (16) | 256 (1.51143e+111) | 4 (5.54518) | 256 (1.15792e+77) | 16 (8) | 1 (1.56689) | 1 (1) | 1 (1) |
+| `1000` | NaR |  |  |  |  |  |  |  |  |
+| `1001` | -256 |  | 0.00390625 (6.61626e-112) |  | 0.00390625 (8.63617e-78) |  | -1 (-1.56689) | -1 (-1) | -1 (-1) |
+| `1010` | -16 |  | 0.00390625 (1.12535e-07) |  | 0.00390625 (1.52588e-05) |  | -1 (-1.50838) | -1 (-1) | -1 (-1) |
+| `1011` | -4 |  | 0.0625 (0.0183156) |  | 0.0625 (0.0625) |  | -1 (-1.32582) | -1 (-0.999329) | -1 (-1) |
+| `1100` | -1 |  | 0.25 (0.367879) |  | 1 (0.5) |  | -1 (-0.785398) | -1 (-0.761594) | -1 (-0.842701) |
+| `1101` | -0.25 |  | 1 (0.778801) |  | 1 (0.840896) |  | -0.25 (-0.244979) | -0.25 (-0.244919) | -0.25 (-0.276326) |
+| `1110` | -0.0625 |  | 1 (0.939413) |  | 1 (0.957603) |  | -0.0625 (-0.0624188) | -0.0625 (-0.0624187) | -0.0625 (-0.070432) |
+| `1111` | -0.00390625 |  | 1 (0.996101) |  | 1 (0.997296) |  | -0.00390625 (-0.00390623) | -0.00390625 (-0.00390623) | -0.00390625 (-0.00440771) |
 
 #### `lns<4,3>`
 
-correctly rounded: sqrt 8 of 8, exp 15 of 15, log 7 of 7
+correctly rounded: sqrt 8 of 8, exp 15 of 15, log 7 of 7, exp2 15 of 15, log2 7 of 7, atan 15 of 15, tanh 15 of 15, erf 15 of 15
 
-| encoding | value | sqrt | exp | log |
-|---|---|---|---|---|
-| `0000` | 1 | 1 (1) | 1.29684 (2.71828) | 0 (0) |
-| `0001` | 1.09051 | 1 (1.04427) | 1.29684 (2.97578) | 0 (0.0866434) |
-| `0010` | 1.18921 | 1.09051 (1.09051) | 1.29684 (3.28448) | 0 (0.173287) |
-| `0011` | 1.29684 | 1.18921 (1.13879) | 1.29684 (3.65772) | 0 (0.25993) |
-| `0100` | 0 | 0 (0) | 1 (1) |  |
-| `0101` | 0.771105 | 0.840896 (0.878126) | 1.29684 (2.16216) | 0 (-0.25993) |
-| `0110` | 0.840896 | 0.917004 (0.917004) | 1.29684 (2.31844) | 0 (-0.173287) |
-| `0111` | 0.917004 | 1 (0.957603) | 1.29684 (2.50178) | 0 (-0.0866434) |
-| `1000` | -1 |  | 0 (0.367879) |  |
-| `1001` | -1.09051 |  | 0 (0.336046) |  |
-| `1010` | -1.18921 |  | 0 (0.304463) |  |
-| `1011` | -1.29684 |  | 0 (0.273394) |  |
-| `1100` | nan |  |  |  |
-| `1101` | -0.771105 |  | 0 (0.462502) |  |
-| `1110` | -0.840896 |  | 0 (0.431324) |  |
-| `1111` | -0.917004 |  | 0 (0.399715) |  |
+| encoding | value | sqrt | exp | log | exp2 | log2 | atan | tanh | erf |
+|---|---|---|---|---|---|---|---|---|---|
+| `0000` | 1 | 1 (1) | 1.29684 (2.71828) | 0 (0) | 1.29684 (2) | 0 (0) | 0.771105 (0.785398) | 0.771105 (0.761594) | 0.840896 (0.842701) |
+| `0001` | 1.09051 | 1 (1.04427) | 1.29684 (2.97578) | 0 (0.0866434) | 1.29684 (2.12949) | 0 (0.125) | 0.840896 (0.828666) | 0.771105 (0.797063) | 0.840896 (0.876978) |
+| `0010` | 1.18921 | 1.09051 (1.09051) | 1.29684 (3.28448) | 0 (0.173287) | 1.29684 (2.28027) | 0 (0.25) | 0.840896 (0.871611) | 0.840896 (0.830333) | 0.917004 (0.907391) |
+| `0011` | 1.29684 | 1.18921 (1.13879) | 1.29684 (3.65772) | 0 (0.25993) | 1.29684 (2.4569) | 0 (0.375) | 0.917004 (0.913924) | 0.840896 (0.860907) | 0.917004 (0.933347) |
+| `0100` | 0 | 0 (0) | 1 (1) |  | 1 (1) |  | 0 (0) | 0 (0) | 0 (0) |
+| `0101` | 0.771105 | 0.840896 (0.878126) | 1.29684 (2.16216) | 0 (-0.25993) | 1.29684 (1.70658) | 0 (-0.375) | 0 (0.656872) | 0 (0.647572) | 0 (0.72451) |
+| `0110` | 0.840896 | 0.917004 (0.917004) | 1.29684 (2.31844) | 0 (-0.173287) | 1.29684 (1.79116) | 0 (-0.25) | 0 (0.699185) | 0 (0.686284) | 0.771105 (0.765642) |
+| `0111` | 0.917004 | 1 (0.957603) | 1.29684 (2.50178) | 0 (-0.0866434) | 1.29684 (1.88819) | 0 (-0.125) | 0.771105 (0.742131) | 0 (0.724477) | 0.840896 (0.805314) |
+| `1000` | -1 |  | 0 (0.367879) |  | 0 (0.5) |  | -0.771105 (-0.785398) | -0.771105 (-0.761594) | -0.840896 (-0.842701) |
+| `1001` | -1.09051 |  | 0 (0.336046) |  | 0 (0.469596) |  | -0.840896 (-0.828666) | -0.771105 (-0.797063) | -0.840896 (-0.876978) |
+| `1010` | -1.18921 |  | 0 (0.304463) |  | 0 (0.438544) |  | -0.840896 (-0.871611) | -0.840896 (-0.830333) | -0.917004 (-0.907391) |
+| `1011` | -1.29684 |  | 0 (0.273394) |  | 0 (0.407017) |  | -0.917004 (-0.913924) | -0.840896 (-0.860907) | -0.917004 (-0.933347) |
+| `1100` | nan |  |  |  |  |  |  |  |  |
+| `1101` | -0.771105 |  | 0 (0.462502) |  | 0 (0.585968) |  | 0 (-0.656872) | 0 (-0.647572) | 0 (-0.72451) |
+| `1110` | -0.840896 |  | 0 (0.431324) |  | 0 (0.558297) |  | 0 (-0.699185) | 0 (-0.686284) | -0.771105 (-0.765642) |
+| `1111` | -0.917004 |  | 0 (0.399715) |  | 0 (0.529608) |  | -0.771105 (-0.742131) | 0 (-0.724477) | -0.840896 (-0.805314) |
 
 #### `fixpnt<4,2>`
 
-correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7
+correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 of 7, atan 16 of 16, tanh 16 of 16, erf 16 of 16
 
-| encoding | value | sqrt | exp | log |
-|---|---|---|---|---|
-| `0000` | 0 | 0 (0) | 1 (1) |  |
-| `0001` | 0.25 | 0.5 (0.5) | 1.25 (1.28403) | -1.5 (-1.38629) |
-| `0010` | 0.5 | 0.75 (0.707107) | 1.75 (1.64872) | -0.75 (-0.693147) |
-| `0011` | 0.75 | 0.75 (0.866025) | 1.75 (2.117) | -0.25 (-0.287682) |
-| `0100` | 1 | 1 (1) | 1.75 (2.71828) | 0 (0) |
-| `0101` | 1.25 | 1 (1.11803) | 1.75 (3.49034) | 0.25 (0.223144) |
-| `0110` | 1.5 | 1.25 (1.22474) | 1.75 (4.48169) | 0.5 (0.405465) |
-| `0111` | 1.75 | 1.25 (1.32288) | 1.75 (5.7546) | 0.5 (0.559616) |
-| `1000` | -2 |  | 0.25 (0.135335) |  |
-| `1001` | -1.75 |  | 0.25 (0.173774) |  |
-| `1010` | -1.5 |  | 0.25 (0.22313) |  |
-| `1011` | -1.25 |  | 0.25 (0.286505) |  |
-| `1100` | -1 |  | 0.25 (0.367879) |  |
-| `1101` | -0.75 |  | 0.5 (0.472367) |  |
-| `1110` | -0.5 |  | 0.5 (0.606531) |  |
-| `1111` | -0.25 |  | 0.75 (0.778801) |  |
+| encoding | value | sqrt | exp | log | exp2 | log2 | atan | tanh | erf |
+|---|---|---|---|---|---|---|---|---|---|
+| `0000` | 0 | 0 (0) | 1 (1) |  | 1 (1) |  | 0 (0) | 0 (0) | 0 (0) |
+| `0001` | 0.25 | 0.5 (0.5) | 1.25 (1.28403) | -1.5 (-1.38629) | 1.25 (1.18921) | -2 (-2) | 0.25 (0.244979) | 0.25 (0.244919) | 0.25 (0.276326) |
+| `0010` | 0.5 | 0.75 (0.707107) | 1.75 (1.64872) | -0.75 (-0.693147) | 1.5 (1.41421) | -1 (-1) | 0.5 (0.463648) | 0.5 (0.462117) | 0.5 (0.5205) |
+| `0011` | 0.75 | 0.75 (0.866025) | 1.75 (2.117) | -0.25 (-0.287682) | 1.75 (1.68179) | -0.5 (-0.415037) | 0.75 (0.643501) | 0.75 (0.635149) | 0.75 (0.711156) |
+| `0100` | 1 | 1 (1) | 1.75 (2.71828) | 0 (0) | 1.75 (2) | 0 (0) | 0.75 (0.785398) | 0.75 (0.761594) | 0.75 (0.842701) |
+| `0101` | 1.25 | 1 (1.11803) | 1.75 (3.49034) | 0.25 (0.223144) | 1.75 (2.37841) | 0.25 (0.321928) | 1 (0.896055) | 0.75 (0.848284) | 1 (0.9229) |
+| `0110` | 1.5 | 1.25 (1.22474) | 1.75 (4.48169) | 0.5 (0.405465) | 1.75 (2.82843) | 0.5 (0.584963) | 1 (0.982794) | 1 (0.905148) | 1 (0.966105) |
+| `0111` | 1.75 | 1.25 (1.32288) | 1.75 (5.7546) | 0.5 (0.559616) | 1.75 (3.36359) | 0.75 (0.807355) | 1 (1.05165) | 1 (0.941376) | 1 (0.986672) |
+| `1000` | -2 |  | 0.25 (0.135335) |  | 0.25 (0.25) |  | -1 (-1.10715) | -1 (-0.964028) | -1 (-0.995322) |
+| `1001` | -1.75 |  | 0.25 (0.173774) |  | 0.25 (0.297302) |  | -1 (-1.05165) | -1 (-0.941376) | -1 (-0.986672) |
+| `1010` | -1.5 |  | 0.25 (0.22313) |  | 0.25 (0.353553) |  | -1 (-0.982794) | -1 (-0.905148) | -1 (-0.966105) |
+| `1011` | -1.25 |  | 0.25 (0.286505) |  | 0.5 (0.420448) |  | -1 (-0.896055) | -0.75 (-0.848284) | -1 (-0.9229) |
+| `1100` | -1 |  | 0.25 (0.367879) |  | 0.5 (0.5) |  | -0.75 (-0.785398) | -0.75 (-0.761594) | -0.75 (-0.842701) |
+| `1101` | -0.75 |  | 0.5 (0.472367) |  | 0.5 (0.594604) |  | -0.75 (-0.643501) | -0.75 (-0.635149) | -0.75 (-0.711156) |
+| `1110` | -0.5 |  | 0.5 (0.606531) |  | 0.75 (0.707107) |  | -0.5 (-0.463648) | -0.5 (-0.462117) | -0.5 (-0.5205) |
+| `1111` | -0.25 |  | 0.75 (0.778801) |  | 0.75 (0.840896) |  | -0.25 (-0.244979) | -0.25 (-0.244919) | -0.25 (-0.276326) |
 
 ## History
 
@@ -404,14 +498,20 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7
   rounded at every width, with a checked libm fast path and efloat behind it. The baseline was
   retaken on main after it; only `takum<64>` `exp` and `log` changed in accuracy (now 0.50 ULP,
   100% correctly rounded, 17.8 digits). The machine was quieter than for the first baseline, so
-  every type's evaluations per second rose; the cost table is from the new run. `takum_log` is
-  next (#2286).
+  every type's evaluations per second rose; the cost table is from the new run.
+- **#2290**, 2026-12-20, fixed #2286: `takum_log`'s `exp`, `log` and `pow` families are correctly
+  rounded in the log domain.
+- **#2282**, 2026-12-21, phase 2 in three parts (the user's decision). This first part adds
+  `exp2`, `log2`, `atan`, `tanh` and `erf`, and the exact reference that lets `takum_log` and
+  `lns` into the classes past 32 bits. The 48- and 64-bit domains narrowed to `takum_log`'s
+  range with it, and every table was recomputed from the new baseline. Next: `sin`, `cos` and
+  `tan` on the full class domain, with inputs next to the multiples of pi/2, so that a type
+  whose argument reduction is wrong shows it; then `pow`, with x next to 1 and |y| large.
 
 ## Next steps
 
-- Phase 2 (#2282): more functions (`exp2`, `log2`, `pow`, `sin`, `cos`, `tan`, `atan`, `tanh`, `erf`).
-- An exact reference for the logarithmic types, which would let `lns` and `takum_log` join the
-  classes past 32 bits: their value is 2^l or sqrt(e)^l with l a fixed-point number, which an
-  `efloat` `exp` at the reference precision computes without going through `double`.
+- Phase 2 (#2282), parts 2 and 3: `sin`, `cos` and `tan` on the full class domain, then `pow`.
+- `takum<64>` and `takum_log<64>` `atan`, `tanh` and `erf`, and `lns<64,48>` `erf`, through
+  `double`.
 - `areal` and `dbns` math libraries, so that the classes include them.
 - A faster path for `bposit<64,6,5>` past 53 bits of significand (#2281).

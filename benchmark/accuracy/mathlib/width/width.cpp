@@ -1,11 +1,11 @@
-// width.cpp: sqrt, exp and log across number systems of equal width (#2277)
+// width.cpp: sqrt, exp, log, exp2, log2, atan, tanh and erf across number systems of equal width (#2277, #2282)
 //
 // Usage: accuracy_mathlib_width [options]
 //   --width <n>        only the class of n bits (repeatable); the classes are
 //                      4, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 64, 128, 256
 //   --type <text>      only the types whose name contains <text> (repeatable)
 //   --family <text>    only the families whose name contains <text> (repeatable)
-//   --fn <name>        only sqrt, exp or log (repeatable)
+//   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh or erf (repeatable)
 //   --samples <n>      inputs drawn uniformly in exponent (default 256)
 //   --hard <n>         inputs drawn near the hard cases (default 64)
 //   --reps <n>         timing repeats, the median is reported (default 5)
@@ -20,7 +20,9 @@
 // A width class is the set of types that encode a value in the same number of bits. Within a
 // class every type is sampled on one domain: the magnitudes all of its floating-point types
 // represent, the intersection of their ranges, so the results of a class describe the same
-// inputs. The fixed-range types, lns and fixpnt, are sampled on the part of it they hold. The
+// inputs. The fixed-range types, lns and fixpnt, are sampled on the part of it they hold, and
+// atan, tanh and erf on the part below the magnitude where their result is its limit to the
+// class width's precision (saturation_log2 in mathlib_benchmark.hpp). The
 // width/precision/accuracy triad of a class is then
 //   width:     the class;
 //   precision: the digits of v / (0.5 ulp(v)) across each type's own range (--precision);
@@ -136,7 +138,7 @@ namespace {
 	}
 
 	int usage(const char* argv0) {
-		std::cerr << "usage: " << argv0 << " [--width n]... [--type t]... [--family f]... [--fn sqrt|exp|log]..."
+		std::cerr << "usage: " << argv0 << " [--width n]... [--type t]... [--family f]... [--fn " << fn_list() << "]..."
 		          << " [--samples n] [--hard n] [--reps n] [--bins n] [--points n] [--csv file] [--curves file]"
 		          << " [--precision file] [--table file] [--list]\n";
 		return EXIT_FAILURE;
@@ -183,11 +185,9 @@ try {
 		else if (a == "--type") types.push_back(next());
 		else if (a == "--family") families.push_back(next());
 		else if (a == "--fn") {
-			const std::string f = next();
-			if (f == "sqrt") fns.push_back(Fn::Sqrt);
-			else if (f == "exp") fns.push_back(Fn::Exp);
-			else if (f == "log") fns.push_back(Fn::Log);
-			else return usage(argv[0]);
+			Fn f;
+			if (!parse_fn(next(), f)) return usage(argv[0]);
+			fns.push_back(f);
 		}
 		else if (a == "--samples") cfg.uniform = count(a, next());
 		else if (a == "--hard") cfg.hard = count(a, next());
@@ -201,7 +201,7 @@ try {
 		else if (a == "--list") list = true;
 		else return usage(argv[0]);
 	}
-	if (fns.empty()) fns = { Fn::Sqrt, Fn::Exp, Fn::Log };
+	if (fns.empty()) fns.assign(std::begin(kAllFns), std::end(kAllFns));
 	auto wanted_width = [&](unsigned w) { return widths.empty() || std::find(widths.begin(), widths.end(), w) != widths.end(); };
 
 	if (list) {
@@ -219,7 +219,9 @@ try {
 	}
 
 	const std::string cc = compiler(), flags = MATHLIB_BENCHMARK_FLAGS, mach = machine();
-	std::cout << "mathlib width-class benchmark (#2277): sqrt, exp, log across types of equal width\n"
+	std::string fn_names;
+	for (Fn f : fns) fn_names += (fn_names.empty() ? "" : ", ") + std::string(fn_name(f));
+	std::cout << "mathlib width-class benchmark (#2277, #2282): " << fn_names << " across types of equal width\n"
 	          << "compiler : " << cc << '\n'
 	          << "flags    : " << flags << '\n'
 	          << "machine  : " << mach << '\n'
@@ -239,7 +241,7 @@ try {
 	}
 	if (!curves.empty()) {
 		out_curves = open_out(curves);
-		// a bin spans x for exp and log2 |x| for sqrt and log
+		// a bin spans x for exp and exp2, log2 |x| for the others
 		out_curves << "width,type,function,bin_lo,bin_hi,samples,worst_digits,mean_digits,worst_ulps\n";
 	}
 	if (!precision.empty()) {
@@ -274,6 +276,7 @@ try {
 		cfg.has_domain = true;
 		cfg.domain_lo = lo;
 		cfg.domain_hi = hi;
+		cfg.saturation_bits = static_cast<int>(w);   // the class width bounds every member's precision
 
 		std::cout << "\n==== " << w << "-bit class: domain 2^" << fmt("%.2f", lo) << " .. 2^" << fmt("%.2f", hi)
 		          << " (" << fmt("%.1f", (hi - lo) * kLog10_2) << " decades)\n";
@@ -295,9 +298,9 @@ try {
 			if (!e->table) continue;
 			tabulated = true;
 			const auto rows = e->table();
-			unsigned cr[3] = { 0, 0, 0 }, defined[3] = { 0, 0, 0 };
+			unsigned cr[kNrFns] = {}, defined[kNrFns] = {};
 			for (const auto& r : rows) {
-				for (int f = 0; f < 3; ++f) if (r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
+				for (int f = 0; f < kNrFns; ++f) if (r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
 			}
 			// only the functions --fn selected, in the order given
 			std::string counts, of, header = "| encoding | value |", rule = "|---|---|";
@@ -351,9 +354,12 @@ try {
 					        << csv_field(mach) << '\n';
 				}
 				if (out_curves && !r.points.empty()) {
-					// exp is binned on x over its domain, sqrt and log on log2 |x|
-					const bool linear = (fn == Fn::Exp);
-					const double a = linear ? lo * kLn2 : lo, b = linear ? hi * kLn2 : hi;
+					// exp and exp2 are binned on x over their domain, the others on log2 |x|, which
+					// for atan, tanh and erf stops where the result saturates at the class width
+					const bool linear = exponential(fn);
+					const double scale = (fn == Fn::Exp) ? kLn2 : 1.0;
+					const double top = saturating(fn) ? std::min(hi, saturation_log2(fn, static_cast<int>(w))) : hi;
+					const double a = linear ? lo * scale : lo, b = linear ? hi * scale : top;
 					struct Bin { unsigned n{ 0 }; double worst{ std::numeric_limits<double>::infinity() }, sum{ 0 }, worst_ulps{ 0 }; };
 					std::vector<Bin> bin(bins);
 					for (const auto& p : r.points) {
