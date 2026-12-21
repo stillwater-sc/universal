@@ -114,6 +114,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	struct Config {
 		unsigned uniform     = 256;      // inputs drawn uniformly in exponent over the domain
 		unsigned hard        = 64;       // inputs drawn near the function's hard cases
+		// exp and exp2 only: inputs drawn uniformly in x over the domain, on top of the draws
+		// uniform in exponent, which crowd next to 0 and leave the far x of the domain to a few
+		unsigned linear      = 0;
 		unsigned reps        = 5;        // timing repeats; the median is reported
 		double   rep_seconds = 0.02;     // each timed repeat runs the input set until it takes this long
 		std::uint64_t seed   = 2164;
@@ -432,7 +435,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		if (saturating(fn)) hi2 = std::min(hi2, saturation_log2(fn, cfg.saturation_bits > 0 ? cfg.saturation_bits : p));
 		std::vector<T> xs;
 		if (!(lo2 < hi2)) return xs;
-		xs.reserve(cfg.uniform + cfg.hard);
+		xs.reserve(cfg.uniform + cfg.hard + (exponential(fn) ? cfg.linear : 0u));
 
 		// is x inside the function's domain, by its exact value?
 		const double ln2 = 0.69314718055994530942;
@@ -547,6 +550,14 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			}
 			}
 			if (add(x)) ++i;
+		}
+		// exp and exp2: uniform in x, drawn last so that the draws above do not depend on it
+		if (exponential(fn)) {
+			const double scale = (fn == Fn::Exp) ? ln2 : 1.0;
+			std::uniform_real_distribution<double> lin(lo2 * scale, hi2 * scale);
+			for (unsigned i = 0, tries = 0; i < cfg.linear && tries < 64 * cfg.linear; ++tries) {
+				if (add(T(lin(rng)))) ++i;
+			}
 		}
 		return xs;
 	}
@@ -677,7 +688,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 
 		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg);
 		row.samples = static_cast<unsigned>(xs.size());
-		row.requested = cfg.uniform + cfg.hard;
+		row.requested = cfg.uniform + cfg.hard + (exponential(fn) ? cfg.linear : 0u);
 
 		std::vector<double> digits, ulps;
 		digits.reserve(xs.size());

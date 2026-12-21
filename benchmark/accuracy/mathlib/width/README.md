@@ -35,6 +35,7 @@ cmake --build . --target accuracy_mathlib_width
 | `--type <text>`, `--family <text>` | only the types or families whose name contains the text (repeatable) |
 | `--fn <name>` | only that function: `sqrt`, `exp`, `log`, `exp2`, `log2`, `atan`, `tanh` or `erf` (repeatable; default all) |
 | `--samples <n>`, `--hard <n>` | inputs uniform in exponent (256) and near the hard cases (64) |
+| `--linear <n>` | `exp` and `exp2` only: inputs uniform in x (256), so the far bins of their curves are not one or two samples |
 | `--reps <n>` | timing repeats; the median is reported (5) |
 | `--bins <n>`, `--points <n>` | bins of the accuracy curves (24) and points of the precision curves (48) |
 | `--csv <file>` | the summary rows |

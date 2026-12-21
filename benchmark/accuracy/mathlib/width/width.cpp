@@ -8,6 +8,8 @@
 //   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh or erf (repeatable)
 //   --samples <n>      inputs drawn uniformly in exponent (default 256)
 //   --hard <n>         inputs drawn near the hard cases (default 64)
+//   --linear <n>       exp and exp2 only: inputs drawn uniformly in x, to fill the far bins
+//                      of their curves (default 256)
 //   --reps <n>         timing repeats, the median is reported (default 5)
 //   --bins <n>         bins of the accuracy curves (default 24)
 //   --points <n>       points of the precision curves (default 48)
@@ -139,7 +141,7 @@ namespace {
 
 	int usage(const char* argv0) {
 		std::cerr << "usage: " << argv0 << " [--width n]... [--type t]... [--family f]... [--fn " << fn_list() << "]..."
-		          << " [--samples n] [--hard n] [--reps n] [--bins n] [--points n] [--csv file] [--curves file]"
+		          << " [--samples n] [--hard n] [--linear n] [--reps n] [--bins n] [--points n] [--csv file] [--curves file]"
 		          << " [--precision file] [--table file] [--list]\n";
 		return EXIT_FAILURE;
 	}
@@ -168,6 +170,7 @@ try {
 	wc::register_256();
 
 	Config cfg;
+	cfg.linear = 256;   // the far bins of exp and exp2
 	std::vector<std::string> types, families;
 	std::vector<unsigned> widths;
 	std::vector<Fn> fns;
@@ -191,6 +194,7 @@ try {
 		}
 		else if (a == "--samples") cfg.uniform = count(a, next());
 		else if (a == "--hard") cfg.hard = count(a, next());
+		else if (a == "--linear") cfg.linear = count(a, next());
 		else if (a == "--reps") cfg.reps = count(a, next());
 		else if (a == "--bins") bins = std::max(1u, count(a, next()));
 		else if (a == "--points") points = std::max(2u, count(a, next()));
@@ -225,7 +229,7 @@ try {
 	          << "compiler : " << cc << '\n'
 	          << "flags    : " << flags << '\n'
 	          << "machine  : " << mach << '\n'
-	          << "inputs   : " << cfg.uniform << " uniform in exponent + " << cfg.hard << " near the hard cases, seed " << cfg.seed
+	          << "inputs   : " << cfg.uniform << " uniform in exponent + " << cfg.hard << " near the hard cases (exp, exp2: + " << cfg.linear << " uniform in x), seed " << cfg.seed
 	          << ", on the domain every type of the class represents\n"
 	          << "digits   : -log10(relative error) against efloat at precision + 128 bits or more; cap = (precision + 1) * log10(2)\n"
 	          << "ULPs     : |y - ref| over the gap from y to its neighbour toward ref (epsilon() relative for the multi-component types)\n"
