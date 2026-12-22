@@ -9,7 +9,8 @@
 #   precision: digits of v / (0.5 ulp(v)) at the powers of 2 of each type's range, over the
 #              class domain (shaded) and half its width on either side
 #   one per function (sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos, tan): the worst digits of accuracy
-#              in each bin of the class domain; exp and exp2 are binned on x, the others on log2 |x|
+#              in each bin of the class domain; exp and exp2 are binned on x, pow on log2 x^y, the
+#              others on log2 |x|
 #   cost: median digits against evaluations per second, a marker per function
 #   the legend
 #
@@ -43,10 +44,10 @@ FAMILIES = [
 ]
 STYLES = ["-", "--", ":", "-."]
 # the functions in the order of the benchmark, a marker each for the cost panel
-FUNCTIONS = ["sqrt", "exp", "log", "exp2", "log2", "atan", "tanh", "erf", "sin", "cos", "tan"]
+FUNCTIONS = ["sqrt", "exp", "log", "exp2", "log2", "atan", "tanh", "erf", "sin", "cos", "tan", "pow"]
 MARKERS = {"sqrt": "o", "exp": "s", "log": "^", "exp2": "D", "log2": "v", "atan": "P", "tanh": "X", "erf": "*",
-           "sin": "<", "cos": ">", "tan": "h"}
-LINEAR = {"exp", "exp2"}   # binned on x; the others on log2 |x|
+           "sin": "<", "cos": ">", "tan": "h", "pow": "p"}
+LINEAR = {"exp", "exp2"}   # binned on x; pow on log2 x^y; the others on log2 |x|
 UNDER = {"native", "bfloat16"}   # drawn first, wide and pale: a cfloat with the same results stays visible on top
 SPARSE = 5                       # a bin with fewer samples is drawn as a faint marker, off the line
 
@@ -167,9 +168,9 @@ def plot_class(width, types, summary, curves, precision, out):
             ax.plot([x for x, _ in dense], [y for _, y in dense], color=c, linestyle=ls, marker=".", markersize=3, **line_kw(fam))
             if sparse:
                 ax.plot([x for x, _ in sparse], [y for _, y in sparse], color=c, linestyle="none", marker="o", markersize=3, alpha=0.3)
-        ax.set_xlabel("x" if fn in LINEAR else "log10 |x|")
+        ax.set_xlabel("x" if fn in LINEAR else ("log10 x^y" if fn == "pow" else "log10 |x|"))
         ax.set_ylabel("worst digits of accuracy in the bin")
-        ax.set_title(fn + "(x) on the class domain")
+        ax.set_title(fn + ("(x, y)" if fn == "pow" else "(x)") + " on the class domain")
         ax.text(0.98, 0.03, "faint: a bin of fewer than %d samples" % SPARSE, transform=ax.transAxes, ha="right", va="bottom", fontsize=6.5, color="#777777")
 
     # cost: median digits against evaluations per second, one marker per function

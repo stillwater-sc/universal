@@ -94,8 +94,8 @@ little narrower, so the inputs of every type of the two classes moved with it.
 
 ### The functions
 
-`sqrt`, `exp` and `log` (#2277), and `exp2`, `log2`, `atan`, `tanh`, `erf`, `sin`, `cos` and
-`tan` (#2282). Each has a domain of one of five shapes, and inputs near its hard cases:
+`sqrt`, `exp` and `log` (#2277), and `exp2`, `log2`, `atan`, `tanh`, `erf`, `sin`, `cos`, `tan`
+and `pow` (#2282). Each has a domain of one of six shapes, and inputs near its hard cases:
 
 | shape | functions | inputs | hard cases |
 |---|---|---|---|
@@ -104,6 +104,7 @@ little narrower, so the inputs of every type of the two classes moved with it.
 | logarithmic | `log`, `log2` | x > 0, with the result in the class domain | next to 1, where the result is small |
 | saturating | `atan`, `tanh`, `erf` | x of either sign, up to the magnitude where the result is its limit to the class width (below) | near 0, and the transition from 1/4 to 16, where neither asymptote holds |
 | periodic | `sin`, `cos`, `tan` | x of either sign over the whole class domain, with the result in the type's range | near 0, and the encoding nearest k pi/2 for k up to 2^(p - 3), where the result is next to 0 or a pole and the argument reduction cancels the most |
+| power | `pow` | x > 0 uniform in exponent, with y each of 0.5, 2.5, -1.75 and 1/3; x, \|y\| and x^y in the class domain | x next to 1 and \|y\| large, with \|y log2 x\| up to the domain's edge, where the result carries the error of log x times \|y log x\| |
 
 A saturating function is +-1 (`tanh`, `erf`) or +-pi/2 (`atan`) to the last bit past some
 magnitude, and the class domain, hundreds of decades wide, would be almost all limit. Its
@@ -208,8 +209,8 @@ benchmark in `benchmark/accuracy/mathlib/width/`.
 ### Digits at equal width
 
 The median digits of accuracy, averaged over `sqrt`, `exp` and `log`, on the class domain. The
-functions of #2282 are in their own sections: [`exp2` to `erf`](#the-functions-of-phase-2) and
-[`sin`, `cos` and `tan`](#sin-cos-and-tan).
+functions of #2282 are in their own sections: [`exp2` to `erf`](#the-functions-of-phase-2),
+[`sin`, `cos` and `tan`](#sin-cos-and-tan) and [`pow`](#pow).
 `lns` and `fixpnt` are scored on the part of the domain they hold, which is narrower, so their
 numbers are not comparable with the rest of the row at the small widths: there `lns` holds only
 values near 1.
@@ -304,20 +305,20 @@ in `baseline.txt`), on one core of the i7-12700K:
 
 | family | 8 to 16 bits | 20 to 32 bits | 40 and 48 bits | 64 bits | 128 bits | 256 bits |
 |---|---|---|---|---|---|---|
-| native, `bfloat16` | `bfloat16` 2.5e8 | `float` 8.9e8 |  | `double` 4.8e8 |  |  |
-| `cfloat` | 6.2e7 to 6.9e7 | 6.2e7 to 6.6e7 | 3.5e7 to 3.8e7 | 8.0e7 | 5.2e5 | 2.9e5 |
-| `takum` | 5.2e7 to 5.4e7 | 2.2e7 to 5.1e7 | 1.8e7 to 2.2e7 | 2.5e6 |  |  |
-| `takum_log` | 4.6e7 to 5.4e7 | 4.6e7 to 4.7e7 | 4.2e6 to 4.1e7 | 4.5e6 |  |  |
-| `fixpnt` | 6.2e7 to 7.2e7 | 1.8e7 to 4.5e7 | 1.1e7 to 1.7e7 | 6.2e6 | 2.6e6 | 1.5e6 |
-| `lns` | 2.4e7 to 4.2e7 | 7.8e6 to 1.1e7 | 1.0e6 to 6.1e6 | 7.1e5 |  |  |
-| `bposit` | 2.2e7 to 2.6e7 | 1.3e7 to 1.9e7 | 6.7e6 to 7.4e6 | 2.2e5 |  |  |
-| posit | 5.1e6 to 6.8e6 | 4.9e6 to 5.2e6 | 4.4e6 | 4.3e6 | 2.5e6 | 1.6e6 |
-| multi-component |  |  |  |  | `dd` 1.7e6, `dd_cascade` 8.3e5 | `qd` 2.7e5, `qd_cascade` 1.5e5 |
+| native, `bfloat16` | `bfloat16` 2.2e8 | `float` 7.5e8 |  | `double` 4.6e8 |  |  |
+| `cfloat` | 5.4e7 to 6.5e7 | 5.8e7 to 6.2e7 | 3.4e7 to 3.6e7 | 7.5e7 | 5.1e5 | 2.9e5 |
+| `takum` | 5.0e7 to 5.2e7 | 2.2e7 to 5.0e7 | 1.8e7 to 1.9e7 | 2.4e6 |  |  |
+| `takum_log` | 4.6e7 to 5.6e7 | 4.6e7 to 4.7e7 | 4.4e6 to 4.2e7 | 4.3e6 |  |  |
+| `fixpnt` | 6.2e7 to 6.7e7 | 1.6e7 to 4.3e7 | 1.1e7 to 1.7e7 | 6.3e6 | 2.6e6 | 1.6e6 |
+| `lns` | 2.5e7 to 4.0e7 | 7.8e6 to 1.1e7 | 1.0e6 to 6.1e6 | 7.1e5 |  |  |
+| `bposit` | 2.2e7 to 2.5e7 | 1.4e7 to 1.8e7 | 7.1e6 to 7.2e6 | 2.2e5 |  |  |
+| posit | 5.0e6 to 6.6e6 | 4.8e6 to 5.0e6 | 4.4e6 | 4.3e6 | 2.5e6 | 1.7e6 |
+| multi-component |  |  |  |  | `dd` 1.8e6, `dd_cascade` 8.3e5 | `qd` 2.7e5, `qd_cascade` 1.6e5 |
 
-- The natives and `bfloat16` run in hardware or close to it: 3.7 to 13 times faster than the
+- The natives and `bfloat16` run in hardware or close to it: 3.4 to 12 times faster than the
   fastest emulated type of their width.
 - The posit buys its extra digits with its engine: its math library evaluates in `efloat` at
-  the posit's precision (#1855), which costs it a factor of 8 to 19 against `cfloat` at every
+  the posit's precision (#1855), which costs it a factor of 8 to 18 against `cfloat` at every
   width to 64 bits. Past 64 bits the balance turns:
   `posit<128,2>` and `posit<256,2>` are 5 to 6 times faster than the `cfloat` of their width,
   which also delivers fewer digits at 128 bits.
@@ -325,12 +326,12 @@ in `baseline.txt`), on one core of the i7-12700K:
   checked by a second conversion at every width, which brought `takum_log`'s `exp` from 6.8e7
   to 2.9e7 at 16 bits. Where the double cannot hold the result's extra bits, they evaluate in
   `efloat`: `takum<64>` at about half the posit's rate for 0.3 digits more, and `takum_log`
-  from 48 bits, where a double has only a few bits to spare past its fraction (4.2e6 at 48 bits
-  against 4.1e7 at 40).
+  from 48 bits, where a double has only a few bits to spare past its fraction (4.4e6 at 48 bits
+  against 4.2e7 at 40).
 - `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
   a libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
   it evaluates every call in quad-double (#2281).
-- At 128 bits `dd` is 3.3 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
+- At 128 bits `dd` is 3.5 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
   `qd` runs at the speed of `cfloat<256,19>` (2.7e5 against 2.9e5) and delivers 7.5 digits fewer.
 
 ### The functions of phase 2
@@ -387,11 +388,11 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 to 128 bits (0.53 to 0.79 ULP) are past 0.5 ULP and correctly rounded: they round in log2, as
 the `sqrt` and `exp` rows above.
 
-The cost follows phase 1, with three differences. The posit's `efloat` engine is 1.7 to 5.4 times
+The cost follows phase 1, with three differences. The posit's `efloat` engine is 1.7 to 5.3 times
 slower on these functions than on `sqrt`, `exp` and `log` (1.0e6 to 1.6e6 evaluations per second
-at every width). `takum`'s `atan`, `tanh` and `erf` are not checked, so it runs at 4.4e7 to 4.9e7
-to 48 bits, faster than on phase 1, and `takum<64>` at 1.4e7, through the `double` that costs it
-its last bits. `cfloat<128,15>` and `cfloat<256,19>` run 1.5 and 1.8 times faster than on phase 1.
+at every width). `takum`'s `atan`, `tanh` and `erf` are not checked, so it runs at 4.3e7 to 4.8e7
+to 48 bits, faster than on phase 1, and `takum<64>` at 1.3e7, through the `double` that costs it
+its last bits. `cfloat<128,15>` and `cfloat<256,19>` run 1.5 and 1.7 times faster than on phase 1.
 
 ### sin, cos and tan
 
@@ -449,11 +450,68 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 `takum_log<8>` `sin` (0.51 ULP) is past 0.5 ULP and correctly rounded, in log2.
 
 The cost differs from phase 1 where the reduction runs long: `double` evaluates `sin`, `cos`
-and `tan` at 9.3e7 a second, 5 times slower than its `sqrt`, `exp` and `log`, because most
-inputs need glibc's large-argument reduction; posit runs at 3.7e5 to 1.3e6, 3.6 to 5.8 times
+and `tan` at 9.1e7 a second, 5 times slower than its `sqrt`, `exp` and `log`, because most
+inputs need glibc's large-argument reduction; posit runs at 3.7e5 to 1.3e6, 3.7 to 5.6 times
 slower than on phase 1. `lns` from 28 bits falls back to `efloat` on many inputs, 11 to 38
 times slower than on phase 1, and `takum_log` through its conversion to `double`, 5 to 10
 times slower to 40 bits.
+
+### pow
+
+`pow` (#2282, part 3) takes two arguments, x > 0 and y, with x, |y| and the result inside the
+class domain. 256 inputs draw x uniform in exponent, with y each of 0.5, 2.5, -1.75 and 1/3 (as
+the type rounds it) in equal shares. The other 64 put x next to 1, x = 1 +- d, and |y| large:
+y is the encoding nearest L / log2 x, for a result near 2^L with |L| up to the domain's edge.
+There the result inherits the error of log x times |y log x|, up to 700 at 256 bits, so a `pow`
+that forms y log x at the type's own precision loses those bits. The curves are binned on
+log2 of the result, where that error grows. The median digits:
+
+| width | cfloat | posit | bposit | takum | takum_log | lns | fixpnt | fixed formats |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 | 1.5 | 1.5 |  | 1.4 | 1.3 | 2.4 | 1.8 |  |
+| 10 | 1.8 | 2.1 |  | 1.8 | 1.8 | 2.7 | 2.1 |  |
+| 12 | 2.4 | 2.7 |  | 2.4 | 2.4 | 3.3 | 2.3 |  |
+| 14 | 3.0 | 3.3 | 2.4 | 3.0 | 3.0 | 3.6 | 2.8 |  |
+| 16 | 3.6 | 3.9 | 3.0 | 3.6 | 3.5 | 4.2 | 3.0 | bfloat16 2.7 |
+| 20 | 3.9 | 4.1 | 4.2 | 4.2 | 4.4 | 5.1 | 3.6 |  |
+| 24 | 5.1 | 5.0 | 5.4 | 5.3 | 5.3 | 6.0 | 4.3 |  |
+| 28 | 6.3 | 6.0 | 6.6 | 6.5 | 6.7 | 6.9 | 4.7 |  |
+| 32 | 7.5 | 7.0 | 7.8 | 7.6 | 7.6 | 7.8 | 5.4 | float 7.5 |
+| 40 | 9.0 | 8.6 | 10.1 | 9.9 | 9.9 | 9.6 | 6.6 |  |
+| 48 | 11.4 | 10.6 | 12.5 | 12.2 | 12.2 | 11.4 | 7.8 |  |
+| 64 | 16.3 | 15.2 | 17.3 | 17.1 | 17.0 | 15.1 | 10.3 | double 16.3 |
+| 128 | 34.3 | 28.1 |  |  |  |  | 16.0 | dd 31.0, dd_cascade 31.0 |
+| 256 | 71.6 | 58.5 |  |  |  |  | 16.3 | qd 63.6, qd_cascade 63.6 |
+
+- **`pow` is the posit's weakest function from 24 bits:** its results spread over the whole
+  class domain, as `exp`'s do, and the posit's fraction bits sit near 1. It trails `cfloat` by
+  0.1 digits at 24 bits, 0.5 at 32, 1.1 at 64, 6.2 at 128 and 13.1 at 256, where on `sin`, `cos`
+  and `tan`, whose results stay near 1, it led by up to 4.6. Every one of its results is still
+  correctly rounded.
+- **b-posit and the takums lead `cfloat` from 20 bits,** by 0.1 to 1.1 digits: their precision
+  falls off more slowly away from 1 than the posit's (the precision panel of each figure).
+- **`lns` leads to 28 bits:** its 3n/4 fraction bits hold at every magnitude it reaches.
+- **The multi-component types lose the bits of y log x:** `dd` evaluates `exp(y * log(x))` in
+  `dd`, so its error grows with |y log x|, to 103 ULPs (31.0 digits, against 32.2 on phase 1);
+  `qd` reaches 10.2 ULPs.
+
+The results that are not correctly rounded, or are past 0.5 ULP:
+
+| type | function | worst ULPs | correctly rounded | cause |
+|---|---|---|---|---|
+| `bposit<64,6,5>` | pow | 9.0e15 | 99.7% | before its quad-double evaluation, `pow` screens the range with y log2 `double(x)`: x = 1 + 9 2^-56 rounds to 1 + 2^-52, the screen sees a result of 2^208 for 2^117, past its 2^192, and returns maxpos |
+| `lns<32,24>`, `lns<40,30>` | pow | 2.06, 294 | 98.4%, 92.5% | x through `double` before the fallback to `efloat`, its rounding multiplied by \|y\| |
+| `fixpnt<64,32>` to `fixpnt<256,128>` | pow | 108 to 6.1e73 | 12% to 94% | evaluated in `double` (#2015) |
+| `float` | pow | 0.53 | 99.7% | the platform's libm (glibc `powf`) |
+| `dd`, `dd_cascade`, `qd`, `qd_cascade` | pow | 103, 10.2 | - | `exp(y * log(x))` at the type's own precision; no correct rounding defined |
+
+The posit from 20 to 256 bits (0.51 to 0.72 ULP), and `takum_log<8>` and `takum_log<10>` (0.53
+and 0.52), are past 0.5 ULP and correctly rounded, in log2.
+
+`pow` costs `double` 3.4 times its `sqrt`, `exp` and `log` (1.3e8 a second), and the posit 3.9
+to 6.8 times (4.2e5 to 1.2e6). `takum_log` from 48 bits and `takum<64>` are 3.7 to 5.5 times
+slower than on phase 1, and `lns<48,36>` and `lns<64,48>` 28 to 40 times (2.5e4 a second).
+`cfloat<128,15>` and `cfloat<256,19>` run at about their phase 1 speed.
 
 ### The 4-bit class
 
@@ -461,7 +519,8 @@ Four types have 16 encodings each: `fp4` (the library's 4-bit IEEE-style format 
 subnormals; unlike OCP's e2m1, whose largest value is 6, its all-ones exponent holds only inf
 and NaN, so its largest value is 3), `posit<4,2>`, `lns<4,3>` and
 `fixpnt<4,2>`. Each cell is the result, starred when another encoding is closer, and the exact
-value in parentheses. Every result of every type is correctly rounded. What the tables show is
+value in parentheses. `pow`, a function of two arguments, has no table. Every result of every
+type is correctly rounded. What the tables show is
 range and coverage:
 - `fp4` holds 0, 0.5, 1, 1.5, 2 and 3: `exp` overflows to inf from 1.5 up;
 - `posit<4,2>` holds 1/256 to 256, so `exp(4)` = 54.6 is held as 16, and `exp(256)` saturates at
@@ -599,11 +658,17 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   are the same draws: their accuracy is unchanged, and only their evaluations per second moved,
   by the noise of a run. Found: `takum_log` from 20 bits, `takum<64>` and `lns` past 32 bits
   reach `std::sin` through an inexact `double(x)` (#2294).
+- **#2282 part 3**, 2026-12-21: `pow`, the first function of two arguments, with x next to 1
+  and |y| large. It comes last in the list, so the other functions keep their inputs: their
+  accuracy is unchanged, and the cost tables were refreshed from the new run, which moved them
+  by its noise. Found: `bposit<64,6,5>` screens `pow`'s range through `double(x)`, and the
+  multi-component types lose the bits of |y log x|.
 
 ## Next steps
 
-- Phase 2 (#2282), part 3: `pow`, with x next to 1 and |y| large.
 - #2294: `takum<64>` and `takum_log<64>` `atan`, `tanh` and `erf`, `lns<64,48>` `erf`, and the
   trig functions of `takum_log`, `takum<64>` and `lns`, through `double`.
+- `bposit<64,6,5>` `pow`'s range screen, and `lns` `pow` from 32 bits, through `double` (the
+  `pow` section).
 - `areal` and `dbns` math libraries, so that the classes include them.
 - A faster path for `bposit<64,6,5>` past 53 bits of significand (#2281).

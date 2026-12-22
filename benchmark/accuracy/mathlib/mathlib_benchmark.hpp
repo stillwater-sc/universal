@@ -35,13 +35,13 @@
 
 namespace sw { namespace universal { namespace mathlib_benchmark {
 
-	// the functions measured: sqrt, exp and log (#2164), and exp2, log2, atan, tanh, erf, sin, cos
-	// and tan (#2282). A function's inputs are seeded by its place here: a new one goes at the end,
-	// so the inputs of the others stay the same draws
-	enum class Fn { Sqrt, Exp, Log, Exp2, Log2, Atan, Tanh, Erf, Sin, Cos, Tan };
-	constexpr int kNrFns = 11;
+	// the functions measured: sqrt, exp and log (#2164), and exp2, log2, atan, tanh, erf, sin, cos,
+	// tan and pow (#2282). A function's inputs are seeded by its place here: a new one goes at the
+	// end, so the inputs of the others stay the same draws
+	enum class Fn { Sqrt, Exp, Log, Exp2, Log2, Atan, Tanh, Erf, Sin, Cos, Tan, Pow };
+	constexpr int kNrFns = 12;
 	inline constexpr Fn kAllFns[kNrFns] = { Fn::Sqrt, Fn::Exp, Fn::Log, Fn::Exp2, Fn::Log2, Fn::Atan, Fn::Tanh, Fn::Erf,
-	                                        Fn::Sin, Fn::Cos, Fn::Tan };
+	                                        Fn::Sin, Fn::Cos, Fn::Tan, Fn::Pow };
 	inline const char* fn_name(Fn f) {
 		switch (f) {
 		case Fn::Sqrt: return "sqrt";
@@ -55,6 +55,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Sin:  return "sin";
 		case Fn::Cos:  return "cos";
 		case Fn::Tan:  return "tan";
+		case Fn::Pow:  return "pow";
 		}
 		return "?";
 	}
@@ -68,7 +69,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return s;
 	}
 
-	// The four shapes of domain:
+	// The five shapes of domain:
 	//   exponential (exp, exp2): x of either sign, bounded so that the result stays in range
 	//   logarithmic (log, log2): x > 0, with the result in range
 	//   saturating (atan, tanh, erf): x of either sign, odd, and, past a magnitude that depends on
@@ -76,10 +77,13 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	//   periodic (sin, cos, tan): x of either sign over the whole domain, so that the argument
 	//     reduction is measured where x is far larger than pi; the result must be in range (tan
 	//     next to a pole can pass maxpos, and sin next to a multiple of pi fall below min())
+	//   power (pow): two arguments, x > 0 and y, with x, |y| and the result in the domain:
+	//     make_pow_inputs()
 	inline bool exponential(Fn f) { return f == Fn::Exp || f == Fn::Exp2; }
 	inline bool logarithmic(Fn f) { return f == Fn::Log || f == Fn::Log2; }
 	inline bool saturating(Fn f)  { return f == Fn::Atan || f == Fn::Tanh || f == Fn::Erf; }
 	inline bool periodic(Fn f)    { return f == Fn::Sin || f == Fn::Cos || f == Fn::Tan; }
+	inline bool binary(Fn f)      { return f == Fn::Pow; }
 
 	// log2 |x| past which a saturating function is its limit to `bits` bits, plus one binade
 	// of the saturated region, so that returning the limit exactly is measured too:
@@ -144,6 +148,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		double log2x{ 0 };    // log2 |input|, also where the input is past double's range
 		double digits{ 0 };
 		double ulps{ 0 };     // |y - ref| over the gap from y to its neighbour toward ref; inf for a NaN or inf result
+		double y{ 0 };        // pow: the second argument, as a double
+		double log2r{ 0 };    // log2 |reference result|
 	};
 
 	struct Row {
@@ -496,8 +502,16 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	}
 
 	template<typename T, Kind kind>
-	std::vector<T> make_inputs(Fn fn, const Config& cfg) {
+	std::vector<T> make_pow_inputs(const Config& cfg, std::vector<T>& ys);
+
+	// the inputs of fn, and, for a function of two arguments, the second ones in ys
+	template<typename T, Kind kind>
+	std::vector<T> make_inputs(Fn fn, const Config& cfg, std::vector<T>* ys = nullptr) {
 		using O = oracle_t<T>;
+		if (binary(fn)) {
+			std::vector<T> unused;
+			return make_pow_inputs<T, kind>(cfg, ys ? *ys : unused);
+		}
 		std::mt19937_64 rng(cfg.seed ^ (static_cast<std::uint64_t>(fn) * 0x9E3779B97F4A7C15ull));
 		std::uniform_real_distribution<double> mant(1.0, 2.0);
 		std::bernoulli_distribution coin(0.5);
@@ -650,6 +664,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 				if (coin(rng)) x = -x;
 				break;
 			}
+			case Fn::Pow: break;   // make_pow_inputs()
 			case Fn::Sqrt: { // powers of the radix: exact results at even powers
 				const double r2 = std::log2(static_cast<double>(std::numeric_limits<T>::radix));
 				const int k = uniform_int(static_cast<int>(std::ceil(lo2 / r2)), static_cast<int>(std::floor(hi2 / r2)) - 1);
@@ -670,13 +685,97 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return xs;
 	}
 
+	// pow: x > 0 and y, with x, |y| and the result inside the domain [2^lo2, 2^hi2] and the result
+	// inside T's normal range, decided at the reference precision. Two sets (#2282):
+	//   uniform: x uniform in exponent, with y each of 0.5, 2.5, -1.75 and 1/3 (as T rounds it) in
+	//     equal shares; x's exponent is drawn where y log2 x stays inside the domain
+	//   hard: x next to 1 and |y| large. x = 1 +- d, d = m 2^-e, and y is the encoding nearest
+	//     L / log2 x for a result near 2^L. The result inherits the error of log x times
+	//     |y log x| = |L| ln 2: a pow that forms y log x at T's own precision loses about log2 |L|
+	//     bits, and more where log x is formed from a rounded 1 - x
+	template<typename T, Kind kind>
+	std::vector<T> make_pow_inputs(const Config& cfg, std::vector<T>& ys) {
+		using O = oracle_t<T>;
+		std::mt19937_64 rng(cfg.seed ^ (static_cast<std::uint64_t>(Fn::Pow) * 0x9E3779B97F4A7C15ull));
+		std::uniform_real_distribution<double> mant(1.0, 2.0);
+		std::bernoulli_distribution coin(0.5);
+		auto [lo2, hi2] = log2_range<T, kind>();
+		if (cfg.has_domain) {
+			lo2 = std::max(lo2, cfg.domain_lo);
+			hi2 = std::min(hi2, cfg.domain_hi);
+		}
+		const int p = precision_bits<T>();
+		std::vector<T> xs;
+		ys.clear();
+		if (!(lo2 < hi2)) return xs;
+		xs.reserve(cfg.uniform + cfg.hard);
+		ys.reserve(cfg.uniform + cfg.hard);
+		const double ln2 = 0.69314718055994530942;
+		O tmin(0), tmax(0);
+		const bool has_tmin = to_oracle<O, kind>(std::numeric_limits<T>::min(), tmin);
+		const bool has_tmax = to_oracle<O, kind>(std::numeric_limits<T>::max(), tmax);
+		auto in_domain = [&](const O& v) { const double l = log2_of(v); return l >= lo2 && l <= hi2; };
+		auto add = [&](const T& x, const T& y) {
+			if (!is_finite_value(x) || is_zero_value(x) || !is_finite_value(y) || is_zero_value(y)) return false;
+			O X, Y;
+			if (!to_oracle<O, kind>(x, X) || !to_oracle<O, kind>(y, Y)) return false;
+			if (X.sign() < 0 || !in_domain(X) || !in_domain(Y)) return false;
+			const O r = pow(X, Y);
+			if (r.iszero() || (has_tmin && r < tmin) || (has_tmax && tmax < r) || !in_domain(r)) return false;
+			xs.push_back(x);
+			ys.push_back(y);
+			return true;
+		};
+		auto uniform_int = [&](int a, int b) { return std::uniform_int_distribution<int>(a, std::max(a, b))(rng); };
+
+		// uniform in the exponent of x, for each fixed y in turn
+		const double fixed_y[4] = { 0.5, 2.5, -1.75, 1.0 / 3.0 };
+		for (unsigned j = 0; j < 4; ++j) {
+			const unsigned share = cfg.uniform / 4 + (j < cfg.uniform % 4 ? 1u : 0u);
+			const T y = T(fixed_y[j]);
+			if (!is_finite_value(y) || is_zero_value(y)) continue;
+			const double yv = double(y);
+			double a = lo2 / yv, b = hi2 / yv;   // y log2 x inside [lo2, hi2]
+			if (a > b) std::swap(a, b);
+			a = std::max(a, lo2);
+			b = std::min(b, hi2);
+			if (!(a < b)) continue;
+			for (unsigned i = 0, tries = 0; i < share && tries < 64 * share; ++tries) {
+				const int e = uniform_int(static_cast<int>(std::ceil(a)), static_cast<int>(std::floor(b)) - 1);
+				const T x = make_value<T>(mant(rng), e);
+				if (add(x, y)) ++i;
+			}
+		}
+		// x next to 1, y large
+		const double lmax = std::max(-lo2, hi2);
+		const int ktop = std::max(0, static_cast<int>(std::floor(std::log2(lmax))));
+		for (unsigned i = 0, tries = 0; i < cfg.hard && tries < 64 * cfg.hard; ++tries) {
+			// the result's binary exponent L: |L| = m 2^k, uniform in k up to the domain's edge
+			const int k = uniform_int(0, ktop);
+			double L = std::ldexp(mant(rng), k);
+			if (coin(rng)) L = -L;
+			// |y| ~ |L| ln2 / d = |L| ln2 2^e / m stays inside the domain, and d inside T's precision
+			const int emax = std::min(p + 2, static_cast<int>(std::floor(hi2 - std::log2(std::fabs(L) * ln2))) - 1);
+			const int e = uniform_int(1, std::max(1, emax));
+			const T d = make_value<T>(mant(rng), -e);
+			const T x = coin(rng) ? T(1) + d : T(1) - d;
+			if (L < lo2 || L > hi2 || emax < 1) continue;
+			O X;
+			if (!is_finite_value(x) || is_zero_value(x) || !to_oracle<O, kind>(x, X) || X.sign() < 0 || X == O(1)) continue;
+			const T y = nearest_to<T, kind>(O(L) / log2(X));
+			if (add(x, y)) ++i;
+		}
+		return xs;
+	}
+
 	///////////////////////////////////////////////////////////////////////////////////
 	// the functions
 
+	// y is pow's second argument; the functions of one argument ignore it
 	template<typename T>
-	T apply(Fn fn, const T& x) {
+	T apply(Fn fn, const T& x, const T& y = T(0)) {
 		using std::sqrt; using std::exp; using std::log; using std::exp2; using std::log2;
-		using std::atan; using std::tanh; using std::erf; using std::sin; using std::cos; using std::tan;
+		using std::atan; using std::tanh; using std::erf; using std::sin; using std::cos; using std::tan; using std::pow;
 		switch (fn) {
 		case Fn::Sqrt: return sqrt(x);
 		case Fn::Exp:  return exp(x);
@@ -689,6 +788,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Sin:  return sin(x);
 		case Fn::Cos:  return cos(x);
 		case Fn::Tan:  return tan(x);
+		case Fn::Pow:  return T(pow(x, y));
 		}
 		return x;
 	}
@@ -701,10 +801,13 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	}
 
 	template<typename T>
-	double evals_per_second(Fn fn, const std::vector<T>& xs, const Config& cfg) {
+	double evals_per_second(Fn fn, const std::vector<T>& xs, const Config& cfg, const std::vector<T>& ys = {}) {
 		if (xs.empty()) return 0.0;
 		using clock = std::chrono::steady_clock;
-		auto pass = [&]() { for (const T& x : xs) { T y = apply(fn, x); keep(y); } };
+		const bool two = binary(fn) && ys.size() == xs.size();
+		auto pass = [&]() {
+			for (std::size_t i = 0; i < xs.size(); ++i) { T r = apply(fn, xs[i], two ? ys[i] : T(0)); keep(r); }
+		};
 		// warm up, and size a repeat so it runs at least rep_seconds
 		auto t0 = clock::now();
 		pass();
@@ -721,7 +824,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	}
 
 	template<typename O>
-	O apply_oracle(Fn fn, const O& x) {
+	O apply_oracle(Fn fn, const O& x, const O& y = O(0)) {
 		switch (fn) {
 		case Fn::Sqrt: return sqrt(x);
 		case Fn::Exp:  return exp(x);
@@ -734,6 +837,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		case Fn::Sin:  return sin(x);
 		case Fn::Cos:  return cos(x);
 		case Fn::Tan:  return tan(x);
+		case Fn::Pow:  return pow(x, y);
 		}
 		return x;
 	}
@@ -789,7 +893,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			row.range_hi = hi2;
 		}
 
-		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg);
+		std::vector<T> ys;   // pow's second arguments
+		const std::vector<T> xs = make_inputs<T, kind>(fn, cfg, &ys);
+		const bool two = binary(fn);
 		row.samples = static_cast<unsigned>(xs.size());
 		row.requested = cfg.uniform + cfg.hard + (exponential(fn) ? cfg.linear : 0u);
 
@@ -797,21 +903,24 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		digits.reserve(xs.size());
 		ulps.reserve(xs.size());
 		if (cfg.keep_points) row.points.reserve(xs.size());
-		auto keep_point = [&](const O& X, double d, double u) {
+		auto keep_point = [&](const O& X, const O& YARG, const O& REF, double d, double u) {
 			if (!cfg.keep_points) return;
-			row.points.push_back(Point{ double(X), log2_of(X), d, u });
+			row.points.push_back(Point{ double(X), log2_of(X), d, u, two ? double(YARG) : 0.0, REF.iszero() ? 0.0 : log2_of(REF) });
 		};
 		unsigned cr = 0, cr_checked = 0;
-		for (const T& x : xs) {
-			O X;
+		for (std::size_t i = 0; i < xs.size(); ++i) {
+			const T& x = xs[i];
+			const T xarg2 = two ? ys[i] : T(0);
+			O X, X2(0);
 			if (!to_oracle<O, kind>(x, X)) { ++row.inexact_inputs; continue; }
-			const O ref = apply_oracle(fn, X);
-			const T y = apply(fn, x);
+			if (two && !to_oracle<O, kind>(xarg2, X2)) { ++row.inexact_inputs; continue; }
+			const O ref = apply_oracle(fn, X, X2);
+			const T y = apply(fn, x, xarg2);
 			if (!is_finite_value(y)) {
 				// a NaN or infinity for a finite reference is a result, and not a correctly rounded one
 				++row.nonfinite;
 				digits.push_back(0.0);
-				keep_point(X, 0.0, std::numeric_limits<double>::infinity());
+				keep_point(X, X2, ref, 0.0, std::numeric_limits<double>::infinity());
 				if constexpr (step != Step::None) ++cr_checked;
 				continue;
 			}
@@ -819,7 +928,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			if (!to_oracle<O, kind>(y, Y)) ++row.inexact_inputs;
 			digits.push_back(digits_of(Y, ref, row.cap));
 			ulps.push_back(ulps_of<T, kind, step>(y, Y, ref));
-			keep_point(X, digits.back(), ulps.back());
+			keep_point(X, X2, ref, digits.back(), ulps.back());
 			if constexpr (step != Step::None) {
 				// correctly rounded: no neighbour of y is closer to the reference, with "closer"
 				// as the Step says. Zero is not a candidate: the domains keep every reference
@@ -876,7 +985,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		if constexpr (step != Step::None) {
 			row.correctly_rounded = cr_checked ? static_cast<double>(cr) / static_cast<double>(cr_checked) : 0.0;
 		}
-		row.evals_per_s = evals_per_second(fn, xs, cfg);
+		row.evals_per_s = evals_per_second(fn, xs, cfg, ys);
 		return row;
 	}
 
@@ -929,8 +1038,20 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			add(std::string(fn_name(f)) + "(maxpos)", apply(f, maxv));
 			add(std::string(fn_name(f)) + "(-maxpos)", apply(f, T(-maxv)));
 		}
+		const T two = T(2), half = T(0.5);
+		add("pow(0,2)", apply(Fn::Pow, zero, two));
+		add("pow(0,-1)", apply(Fn::Pow, zero, minus1));
+		add("pow(maxpos,0)", apply(Fn::Pow, maxv, zero));
+		add("pow(1,maxpos)", apply(Fn::Pow, one, maxv));
+		add("pow(2,maxpos)", apply(Fn::Pow, two, maxv));
+		add("pow(0.5,maxpos)", apply(Fn::Pow, half, maxv));
+		add("pow(-1,0.5)", apply(Fn::Pow, minus1, half));
+		add("pow(-2,2)", apply(Fn::Pow, T(-2), two));
 		if constexpr (L::has_infinity) {
 			const T inf = L::infinity();
+			add("pow(inf,-1)", apply(Fn::Pow, inf, minus1));
+			add("pow(1,inf)", apply(Fn::Pow, one, inf));
+			add("pow(0.5,inf)", apply(Fn::Pow, half, inf));
 			add("sqrt(inf)", apply(Fn::Sqrt, inf));
 			add("exp(inf)", apply(Fn::Exp, inf));
 			add("exp(-inf)", apply(Fn::Exp, T(-inf)));
@@ -945,7 +1066,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		}
 		if constexpr (L::has_quiet_NaN) {
 			const T nan = L::quiet_NaN();
-			for (Fn f : kAllFns) add(std::string(fn_name(f)) + "(nan)", apply(f, nan));
+			for (Fn f : kAllFns) if (!binary(f)) add(std::string(fn_name(f)) + "(nan)", apply(f, nan));
+			add("pow(nan,0)", apply(Fn::Pow, nan, zero));
+			add("pow(1,nan)", apply(Fn::Pow, one, nan));
 		}
 		return s;
 	}
@@ -1010,7 +1133,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return buf;
 	}
 
-	// Every encoding of T, and for each function the result, the exact value, and
+	// Every encoding of T, and for each function of one argument the result, the exact value, and
 	// whether no other finite encoding is closer, with "closer" as the Step says. For a type with
 	// an infinity, an infinite result is correctly rounded when the exact value is at least
 	// maxpos + ulp(maxpos) / 2, where round to nearest leaves the finite range, and a finite one
@@ -1058,7 +1181,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			const bool finite = is_finite_value(v) && to_oracle<O, kind>(v, V);
 			for (Fn fn : kAllFns) {
 				ExhaustiveCell& c = row.cell[static_cast<int>(fn)];
-				if (!finite) continue;
+				if (!finite || binary(fn)) continue;   // a table row holds one argument
 				if (fn == Fn::Sqrt && v < T(0)) continue;
 				if (logarithmic(fn) && !(v > T(0))) continue;
 				c.defined = true;
