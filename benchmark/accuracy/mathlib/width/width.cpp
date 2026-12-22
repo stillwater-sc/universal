@@ -1,12 +1,12 @@
-// width.cpp: sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos and tan across number systems of equal
-// width (#2277, #2282)
+// width.cpp: sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos, tan and pow across number systems of
+// equal width (#2277, #2282)
 //
 // Usage: accuracy_mathlib_width [options]
 //   --width <n>        only the class of n bits (repeatable); the classes are
 //                      4, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 64, 128, 256
 //   --type <text>      only the types whose name contains <text> (repeatable)
 //   --family <text>    only the families whose name contains <text> (repeatable)
-//   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos or tan (repeatable)
+//   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos, tan or pow (repeatable)
 //   --samples <n>      inputs drawn uniformly in exponent (default 256)
 //   --hard <n>         inputs drawn near the hard cases (default 64)
 //   --linear <n>       exp and exp2 only: inputs drawn uniformly in x, to fill the far bins
@@ -26,14 +26,17 @@
 // inputs. The fixed-range types, lns and fixpnt, are sampled on the part of it they hold, and
 // atan, tanh and erf on the part below the magnitude where their result is its limit to the
 // class width's precision (saturation_log2 in mathlib_benchmark.hpp). sin, cos and tan take the
-// whole domain, to its largest x, so a type's argument reduction is measured there too. The
+// whole domain, to its largest x, so a type's argument reduction is measured there too. pow
+// takes x > 0 and y with x, |y| and x^y all in the domain, and its curve is binned on log2 x^y,
+// since its error grows with |y log x|. The
 // width/precision/accuracy triad of a class is then
 //   width:     the class;
 //   precision: the digits of v / (0.5 ulp(v)) across each type's own range (--precision);
 //   accuracy:  the digits of each result against an efloat reference, and its error in ULPs of
 //              the type, so a type accurate for its precision shows as such;
 // and the cost of an evaluation, in evaluations per second. The 4-bit class has 16 encodings
-// per type: it is tabulated, every encoding and every result, instead of sampled.
+// per type: it is tabulated, every encoding and every result, instead of sampled; pow, a
+// function of two arguments, over every pair of encodings.
 // See mathlib_benchmark.hpp for how inputs are drawn and how values reach the reference.
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
@@ -305,16 +308,20 @@ try {
 			tabulated = true;
 			const auto rows = e->table();
 			unsigned cr[kNrFns] = {}, defined[kNrFns] = {};
+			const int fpow = static_cast<int>(Fn::Pow);
 			for (const auto& r : rows) {
-				for (int f = 0; f < kNrFns; ++f) if (r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
+				for (int f = 0; f < kNrFns; ++f) if (f != fpow && r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
+				for (const auto& c : r.pow) if (c.defined) { ++defined[fpow]; if (c.correctly_rounded) ++cr[fpow]; }
 			}
 			// only the functions --fn selected, in the order given
 			std::string counts, of, header = "| encoding | value |", rule = "|---|---|";
+			bool with_pow = false;
 			for (Fn fn : fns) {
 				const int f = static_cast<int>(fn);
 				const std::string sep = counts.empty() ? "" : ", ";
 				counts += sep + fn_name(fn) + " " + std::to_string(cr[f]) + "/" + std::to_string(defined[f]);
 				of += sep + fn_name(fn) + " " + std::to_string(cr[f]) + " of " + std::to_string(defined[f]);
+				if (binary(fn)) { with_pow = true; continue; }   // pow has a table of its own, below
 				header += std::string(" ") + fn_name(fn) + " |";
 				rule += "---|";
 			}
@@ -323,8 +330,30 @@ try {
 				out_table << "\n#### `" << e->name << "`\n\n" << "correctly rounded: " << of << "\n\n" << header << '\n' << rule << '\n';
 				for (const auto& r : rows) {
 					out_table << "| `" << r.bits << "` | " << r.value << " |";
-					for (Fn fn : fns) out_table << ' ' << table_cell(r.cell[static_cast<int>(fn)]) << " |";
+					for (Fn fn : fns) if (!binary(fn)) out_table << ' ' << table_cell(r.cell[static_cast<int>(fn)]) << " |";
 					out_table << '\n';
+				}
+				if (with_pow) {
+					// x > 0 a row, each finite y a column: the encodings that hold neither are left out
+					std::vector<std::size_t> cols;
+					for (std::size_t j = 0; j < rows.size(); ++j) {
+						bool any = false;
+						for (const auto& r : rows) if (r.pow.size() > j && r.pow[j].defined) any = true;
+						if (any) cols.push_back(j);
+					}
+					out_table << "\n`pow(x, y)`, x the row and y the column:\n\n| x \\ y |";
+					for (std::size_t j : cols) out_table << ' ' << rows[j].value << " |";
+					out_table << "\n|---|";
+					for (std::size_t k = 0; k < cols.size(); ++k) out_table << "---|";
+					out_table << '\n';
+					for (const auto& r : rows) {
+						bool any = false;
+						for (const auto& c : r.pow) if (c.defined) any = true;
+						if (!any) continue;
+						out_table << "| " << r.value << " |";
+						for (std::size_t j : cols) out_table << ' ' << table_cell(r.pow[j]) << " |";
+						out_table << '\n';
+					}
 				}
 			}
 		}
@@ -360,8 +389,9 @@ try {
 					        << csv_field(mach) << '\n';
 				}
 				if (out_curves && !r.points.empty()) {
-					// exp and exp2 are binned on x over their domain, the others on log2 |x|, which
-					// for atan, tanh and erf stops where the result saturates at the class width
+					// exp and exp2 are binned on x over their domain, pow on log2 x^y, the others on
+					// log2 |x|, which for atan, tanh and erf stops where the result saturates at the
+					// class width
 					const bool linear = exponential(fn);
 					const double scale = (fn == Fn::Exp) ? kLn2 : 1.0;
 					const double top = saturating(fn) ? std::min(hi, saturation_log2(fn, static_cast<int>(w))) : hi;
@@ -369,7 +399,7 @@ try {
 					struct Bin { unsigned n{ 0 }; double worst{ std::numeric_limits<double>::infinity() }, sum{ 0 }, worst_ulps{ 0 }; };
 					std::vector<Bin> bin(bins);
 					for (const auto& p : r.points) {
-						const double c = linear ? p.x : p.log2x;
+						const double c = linear ? p.x : (binary(fn) ? p.log2r : p.log2x);
 						long k = static_cast<long>(std::floor((c - a) / (b - a) * bins));
 						k = std::clamp(k, 0L, static_cast<long>(bins) - 1);
 						Bin& bk = bin[static_cast<std::size_t>(k)];

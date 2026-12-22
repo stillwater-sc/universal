@@ -9,7 +9,7 @@ For each class it reports three things, plus what each costs:
 - **precision:** the digits of v / (0.5 ulp(v)) across each type's own range;
 - **accuracy:** the digits of each result against an `efloat` reference, and the error in ULPs
   of the type itself, for `sqrt`, `exp` and `log` (#2277) and `exp2`, `log2`, `atan`, `tanh`,
-  `erf`, `sin`, `cos` and `tan` (#2282);
+  `erf`, `sin`, `cos`, `tan` and `pow` (#2282);
 - **cost:** evaluations per second.
 
 The write-up, with the method, the figures and what they show, is
@@ -33,7 +33,7 @@ cmake --build . --target accuracy_mathlib_width
 |---|---|
 | `--width <n>` | only the class of n bits (repeatable) |
 | `--type <text>`, `--family <text>` | only the types or families whose name contains the text (repeatable) |
-| `--fn <name>` | only that function: `sqrt`, `exp`, `log`, `exp2`, `log2`, `atan`, `tanh`, `erf`, `sin`, `cos` or `tan` (repeatable; default all) |
+| `--fn <name>` | only that function: `sqrt`, `exp`, `log`, `exp2`, `log2`, `atan`, `tanh`, `erf`, `sin`, `cos`, `tan` or `pow` (repeatable; default all) |
 | `--samples <n>`, `--hard <n>` | inputs uniform in exponent (256) and near the hard cases (64) |
 | `--linear <n>` | `exp` and `exp2` only: inputs uniform in x (256), so the far bins of their curves are not one or two samples |
 | `--reps <n>` | timing repeats; the median is reported (5) |
