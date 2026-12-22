@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <universal/number/takum/math/efloat_engine.hpp>
 #include <universal/number/takum/math/takum_log_domain.hpp>
 
@@ -169,6 +170,124 @@ namespace sw { namespace universal { namespace takum_log_math {
 			}
 		}
 		return detail::evaluate_efloat<TakumLog>(negative, slow);
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// Functions of the real line (#2294): sin, cos, tan, their inverses and reciprocals, the
+	// hyperbolic functions, erf and erfc. They have no log-domain form: f is applied to the
+	// argument's value v = +-e^(l/2), which is irrational, so v itself is rounded. An error of
+	// |v| 2^-W in v moves f(v) by |v f'(v)| 2^-W, a relative error of kappa 2^-W, with
+	// kappa = |v f'(v) / f(v)| the condition number. For sin, cos and tan that is |v| 2^-W in the phase:
+	// takum_log<32> lost digits from |x| near 10^8, and had none left past 2^53, where the rounding of
+	// double(x) exceeds pi. Each function returns the result's log value L = 2 ln|f(v)|, its sign and
+	// kappa, and the margins below carry kappa:
+	//
+	//   1. Where l is exact in a double, v = exp(l/2) is within 2^-52 relative, and f(v) within a few
+	//      ulps. L is accepted when L +- (3 eps + 2^-50 max(1, |L|)) encode alike, where
+	//      eps = libmUlps 2^-52 + kappa 2^-50 bounds f(v)'s relative error: L = 2 ln|f(v)| carries
+	//      twice that, and the logarithm and its rounding add a few ulps of max(1, |L|). (exp and log
+	//      above keep 2^-44, with room for their formulas; at 2^-44 every takum_log<48> result here,
+	//      whose l steps by 2^-43 near 0, fell to efloat.)
+	//   2. Otherwise v is formed at Wv = W bits, plus log2|v| for a periodic f, so that the phase
+	//      keeps W bits, and f at Wv. The margin is 2^(8 - W) max(1, |L|) + kappa 2^(6 - Wv). A
+	//      periodic argument that needs more than 2048 bits has no correct bits within reach: NaR,
+	//      as for lns.
+
+	struct real_double { double L; bool negative; double kappa; };
+	struct real_efloat { E L; bool negative; E kappa; };
+
+	// L, the sign and kappa of y = f(v), with dy = f'(v); y = 0 gives L = -inf, a NaN y a NaN L
+	inline real_double from_value(double v, double y, double dy) {
+		if (std::isnan(y)) return { y, false, 0.0 };
+		if (y == 0.0) return { -std::numeric_limits<double>::infinity(), std::signbit(y), 0.0 };
+		return { 2.0 * std::log(std::fabs(y)), y < 0.0, std::fabs(v * dy / y) };
+	}
+	inline real_efloat from_value(const E& v, const E& y, const E& dy) {
+		if (y.isnan()) return { y, false, E(0) };
+		if (y.iszero()) { E L(0); L.setinf(true); return { L, y.sign() < 0, E(0) }; }
+		return { ldexp(log(abs(y)), 1), y.sign() < 0, abs(v * dy / y) };
+	}
+
+	// 1 / v at v's precision
+	inline E reciprocal(const E& v) { return takum_math::reciprocal(v); }
+
+	// 2 / sqrt(pi) at the precision of p
+	inline E two_over_sqrt_pi(const E& p) {
+		E one(1); one.set_precision(p.get_precision());
+		return reciprocal(sqrt(atan(one))); // 2 / sqrt(4 atan 1) = 1 / sqrt(atan 1)
+	}
+
+	namespace detail {
+		template<typename TakumLog, typename Slow>
+#if defined(__GNUC__) || defined(__clang__)
+		__attribute__((noinline))
+#elif defined(_MSC_VER)
+		__declspec(noinline)
+#endif
+		TakumLog evaluate_real_efloat(const TakumLog& x, Slow& slow, bool periodic) {
+			const takum_math::efloat_environment_guard environment;
+			unsigned W = TakumLog::maxCharBits + 1u + 30u;
+			// a periodic f's argument carries log2|v| more bits: its error is a phase error
+			unsigned extra = 0;
+			if (periodic && !x.iszero()) {
+				const double lg = 0.5 * l_double(x) / 0.6931471805599453;   // log2|v|
+				if (lg > 0.0) {
+					if (lg + static_cast<double>(W) + 64.0 > 2048.0) { TakumLog t; t.setnar(); return t; }
+					extra = static_cast<unsigned>(std::ceil(lg));
+				}
+			}
+			TakumLog t;
+			for (int attempt = 0; ; ++attempt) {
+				const unsigned Wv = W + extra;
+				E v(0);
+				if (x.iszero()) v.set_precision(Wv);
+				else {
+					v = magnitude(x, Wv);
+					if (x.sign()) v = -v;
+				}
+				const real_efloat r = slow(v);
+				if (r.L.isnan()) { t.setnar(); return t; }
+				if (r.L.isinf()) {
+					if (r.L.sign() > 0) { t.setnar(); return t; }   // a pole
+					if (x.iszero()) { t.setzero(); return t; }      // f(0) = 0
+					return saturate<TakumLog>(false, r.negative);  // past the range toward 0
+				}
+				t = encode<TakumLog>(r.L, r.negative);
+				if (attempt == 3) break;
+				E margin = abs(r.L);
+				if (margin < E(1)) margin = E(1);
+				margin = ldexp(margin, 8 - static_cast<int>(W)) + ldexp(r.kappa, 6 - static_cast<int>(Wv));
+				if (encode<TakumLog>(r.L - margin, r.negative) == t && encode<TakumLog>(r.L + margin, r.negative) == t) break;
+				W *= 2u;
+			}
+			return t;
+		}
+	}
+
+	// the takum_log nearest f(v), v = x's value: fast(v) gives L, the sign and kappa in double from
+	// a double v, slow(v) in efloat from an efloat v; periodic marks sin, cos, tan and their
+	// reciprocals. libmUlps bounds fast()'s relative error in f(v), in ulps.
+	template<typename TakumLog, typename Fast, typename Slow>
+	inline TakumLog evaluate_real(const TakumLog& x, Fast&& fast, Slow&& slow, bool periodic, int libmUlps = takum_math::kLibmUlps) {
+		if (x.isnar()) return x;
+		if constexpr (double_fast_path<TakumLog>) {
+			const double l = x.iszero() ? 0.0 : l_double(x);
+			if (std::fabs(l) < 1400.0) {                              // v is a normal double
+				double v = x.iszero() ? 0.0 : std::exp(0.5 * l);
+				if (x.sign()) v = -v;
+				const real_double r = fast(v);
+				if (x.iszero() && r.L == -std::numeric_limits<double>::infinity()) return x;   // f(0) = 0
+				if (std::isfinite(r.L) && std::isfinite(r.kappa)) {
+					const double eps = static_cast<double>(libmUlps) * 0x1p-52 + r.kappa * 0x1p-50;
+					if (eps < 0x1p-24) {
+						const double margin = 3.0 * eps + std::ldexp(std::max(1.0, std::fabs(r.L)), -50);
+						const TakumLog lo = encode<TakumLog>(r.L - margin, r.negative), hi = encode<TakumLog>(r.L + margin, r.negative);
+						if (lo == hi && !lo.isnar()) return lo;
+					}
+				}
+			}
+		}
+		return detail::evaluate_real_efloat<TakumLog>(x, slow, periodic);
 	}
 
 }}} // namespace sw::universal::takum_log_math
