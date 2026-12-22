@@ -18,8 +18,9 @@
 //   erf(tiny)    ln = ln|x| + ln(2/sqrt(pi))
 //   log family, asinh, hypot: ordinary-sized results, judged against dd_cascade directly
 // fmod and remainder are exact, so they are checked exactly with 1024-bit integers.
-// The deliberate limits are asserted too: sin of a huge argument and takum_log fmod
-// with a huge quotient stay NaR.
+// The deliberate limits are asserted too: takum_log's sin of a huge argument and takum_log
+// fmod with a huge quotient stay NaR. A takum's sin of a huge argument is reduced exactly in
+// efloat since #2294, and checked against an efloat reference.
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -241,10 +242,20 @@ int VerifyTinyAndIntegral(const std::string& tag, bool report) {
 		expect_bits(t, trunc(x), x, "trunc(huge)"); expect_bits(t, floor(-x), -x, "floor(-huge)");
 		expect_bits(t, frac(x), zero, "frac(huge)");
 	}
-	// Past double's range sin stays NaR: no exact reduction modulo pi.  (Below 2^1024
-	// the argument is an exact double, and libm reduces that exactly.)
+	// Past double's range a takum's sin is reduced exactly in efloat (#2294): the takum nearest
+	// sin(2^2000), from a 2400-bit reference. takum_log's sin stays NaR: no exact reduction of an
+	// irrational argument there. (Below 2^1024 the argument is an exact double, and libm reduces
+	// that exactly.)
 	++t.checked;
-	if (!sin(pow2<T>(2000)).isnar()) t.fail("sin(2^2000) stays NaR (no exact reduction modulo pi)");
+	if constexpr (requires(const T& v) { v.to_wide_operand(); }) {
+		const T x = pow2<T>(2000);
+		T expected;
+		sw::universal::takum_math::from_efloat(expected, sin(sw::universal::takum_math::argument(x, 2400)));
+		if (!(sin(x) == expected) || expected.isnar()) t.fail("sin(2^2000) is the takum nearest its exact value");
+	}
+	else {
+		if (!sin(pow2<T>(2000)).isnar()) t.fail("sin(2^2000) stays NaR (no exact reduction modulo pi)");
+	}
 	// hypot and atan2 across the range
 	const T a = pow2<T>(2000) * T(1.375), b = pow2<T>(2000) * T(1.125);
 	const dd_cascade La = ln_of(a), Lb = ln_of(b);

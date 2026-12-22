@@ -1,5 +1,9 @@
 // trigonometric.hpp: trigonometric functions for takums
 //
+// takum: libm where a double holds the argument, checked against libm's error, and efloat past it
+// (takum_math::evaluate, #2294). takum<64,3> carries 60 bits near 1: double(x) rounded them, and
+// the rounding of a large x is an error in the phase.
+//
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
 //
@@ -7,7 +11,7 @@
 #pragma once
 #include <cmath>
 #include <universal/number/takum/math/wide_range.hpp>
-#include <math/constants/double_constants.hpp>  // for d_pi_2
+#include <universal/number/takum/math/efloat_engine.hpp>
 
 namespace sw { namespace universal {
 
@@ -16,7 +20,8 @@ takum<nbits, rbits, bt> sin(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::sin(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::sin(double(x)); },
+		[&](unsigned W) { return sin(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -24,7 +29,8 @@ takum<nbits, rbits, bt> cos(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::one_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::cos(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::cos(double(x)); },
+		[&](unsigned W) { return cos(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -32,7 +38,8 @@ takum<nbits, rbits, bt> tan(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::tan(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::tan(double(x)); },
+		[&](unsigned W) { return tan(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -40,7 +47,8 @@ takum<nbits, rbits, bt> atan(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::atan(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atan(double(x)); },
+		[&](unsigned W) { return atan(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -48,7 +56,9 @@ takum<nbits, rbits, bt> atan2(const takum<nbits, rbits, bt>& y, const takum<nbit
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::atan2(y, x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::atan2(double(y), double(x)));
+	if (y.iszero() && x.iszero()) return takum<nbits, rbits, bt>(std::atan2(double(y), double(x)));   // +-0 or +-pi, by the signs
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atan2(double(y), double(x)); },
+		[&](unsigned W) { return atan2(takum_math::argument(y, W), takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -56,21 +66,25 @@ takum<nbits, rbits, bt> asin(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::asin(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::asin(double(x)); },
+		[&](unsigned W) { return asin(takum_math::argument(x, W)); });
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> acos(const takum<nbits, rbits, bt>& x) {
-    return takum<nbits, rbits, bt>(std::acos(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::acos(double(x)); },
+		[&](unsigned W) { return acos(takum_math::argument(x, W)); });
 }
 
-// cot(x) = tan(pi/2 - x)
+// cot(x) = 1 / tan(x): tan(pi/2 - x) in double lost x's low bits to the subtraction, and gave a
+// finite cot(0) where the pole is (#2294)
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> cot(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::reciprocal_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(std::tan(sw::universal::d_pi_2 - double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return 1.0 / std::tan(double(x)); },
+		[&](unsigned W) { return takum_math::reciprocal(tan(takum_math::argument(x, W))); }, takum_math::Saturation::none, takum_math::kLibmUlps + 1);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -78,7 +92,8 @@ takum<nbits, rbits, bt> sec(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::one_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(1.0 / std::cos(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return 1.0 / std::cos(double(x)); },
+		[&](unsigned W) { return takum_math::reciprocal(cos(takum_math::argument(x, W))); }, takum_math::Saturation::none, takum_math::kLibmUlps + 1);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
@@ -86,7 +101,8 @@ takum<nbits, rbits, bt> csc(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::reciprocal_if_tiny(x)) return *far;
 	}
-    return takum<nbits, rbits, bt>(1.0 / std::sin(double(x)));
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return 1.0 / std::sin(double(x)); },
+		[&](unsigned W) { return takum_math::reciprocal(sin(takum_math::argument(x, W))); }, takum_math::Saturation::none, takum_math::kLibmUlps + 1);
 }
 
 // ---------------------------------------------------------------------------

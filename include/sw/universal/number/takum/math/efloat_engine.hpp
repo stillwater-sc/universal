@@ -6,7 +6,8 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
-// A takum's exp, log and pow families evaluated in double and converted the result: correct only while
+// A takum's exp, log and pow families, and its trigonometric, hyperbolic and error functions (#2294),
+// evaluated in double and converted the result: correct only while
 // the takum's significand is well inside double's 53 bits, and never correctly rounded with certainty.
 // A takum significand has 1 + p bits, and p reaches maxCharBits (nbits - 5 for rbits = 3).
 // takum<64,3> carries 60 bits near 1, 7 more than a double, so its exp lost the low bits of the
@@ -93,6 +94,14 @@ namespace sw { namespace universal { namespace takum_math {
 		return e;
 	}
 
+	// 1 / v at v's precision: efloat's 1 would carry its default precision into the quotient
+	template<unsigned nlimbs>
+	inline efloat<nlimbs> reciprocal(const efloat<nlimbs>& v) {
+		efloat<nlimbs> one(1);
+		one.set_precision(v.get_precision());
+		return one / v;
+	}
+
 	// v rounded once to the takum; NaN and inf become NaR
 	template<typename Takum, unsigned nlimbs>
 	inline Takum& from_efloat(Takum& t, const efloat<nlimbs>& v) {
@@ -141,18 +150,19 @@ namespace sw { namespace universal { namespace takum_math {
 	}
 
 	// the takum nearest the function value: fast() is its libm evaluation in double, slow(W) its
-	// efloat evaluation correctly rounded at W bits
+	// efloat evaluation correctly rounded at W bits. libmUlps bounds fast()'s error in double ulps:
+	// kLibmUlps for a single libm call, more for one whose documented bound is wider (erfc)
 	template<typename Takum, typename Fast, typename Slow>
-	inline Takum evaluate(Fast&& fast, Slow&& slow, Saturation saturation = Saturation::none) {
+	inline Takum evaluate(Fast&& fast, Slow&& slow, Saturation saturation = Saturation::none, int libmUlps = kLibmUlps) {
 		if constexpr (double_fast_path<Takum>) {
 			const double r = fast();
 			// a result at a range limit of double (inf, 0, subnormal) or a NaN goes to efloat, which
 			// decides the saturation, the genuine zeros and the poles
 			if (std::isnormal(r)) {
-				// 2 kLibmUlps + 1 ulps of r, exactly (a power of 2 times an odd integer below 2^53);
+				// 2 libmUlps + 1 ulps of r, exactly (a power of 2 times an odd integer below 2^53);
 				// r - margin and r + margin each round by at most an ulp, so the interval they bound
-				// still reaches more than kLibmUlps ulps of r on either side
-				const double margin = std::ldexp(static_cast<double>(2 * kLibmUlps + 1), std::ilogb(r) - 52);
+				// still reaches more than libmUlps ulps of r on either side
+				const double margin = std::ldexp(static_cast<double>(2 * libmUlps + 1), std::ilogb(r) - 52);
 				const Takum lo(r - margin), hi(r + margin);
 				if (lo == hi && !lo.isnar()) return lo;
 			}
