@@ -499,7 +499,7 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 
 | type | function | worst ULPs | correctly rounded | cause |
 |---|---|---|---|---|
-| `bposit<64,6,5>` | pow | 9.0e15 | 99.7% | before its quad-double evaluation, `pow` screens the range with y log2 `double(x)`: x = 1 + 9 2^-56 rounds to 1 + 2^-52, the screen sees a result of 2^208 for 2^117, past its 2^192, and returns maxpos |
+| `bposit<64,6,5>` | pow | 9.0e15 | 99.7% | before its quad-double evaluation, `pow` screens the range with y log2 `double(x)`: x = 1 + 9 2^-56 rounds to 1 + 2^-52, the screen sees a result of 2^208 for 2^117, past its 2^192, and returns maxpos (#2299) |
 | `lns<32,24>`, `lns<40,30>` | pow | 1.14, 914 | 99.7%, 95.3% | x through `double` before the fallback to `efloat`, its rounding multiplied by \|y\| |
 | `fixpnt<64,32>` to `fixpnt<256,128>` | pow | 236 to 6.1e73 | 12% to 93% | evaluated in `double` (#2015) |
 | `dd`, `dd_cascade`, `qd`, `qd_cascade` | pow | 103, 7.9 | - | `exp(y * log(x))` at the type's own precision; no correct rounding defined |
@@ -706,14 +706,14 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
 - **#2282 part 3**, 2026-12-21: `pow`, the first function of two arguments, with x next to 1
   and |y| large. It comes last in the list, so the other functions keep their inputs: their
   accuracy is unchanged, and the cost tables were refreshed from the new run, which moved them
-  by its noise. Found: `bposit<64,6,5>` screens `pow`'s range through `double(x)`, and the
+  by its noise. Found: `bposit<64,6,5>` screens `pow`'s range through `double(x)` (#2299), and the
   multi-component types lose the bits of |y log x|.
 
 ## Next steps
 
 - #2294: `takum<64>` and `takum_log<64>` `atan`, `tanh` and `erf`, `lns<64,48>` `erf`, and the
   trig functions of `takum_log`, `takum<64>` and `lns`, through `double`.
-- `bposit<64,6,5>` `pow`'s range screen, and `lns` `pow` from 32 bits, through `double` (the
-  `pow` section).
+- #2299: `bposit<64,6,5>` `pow`'s range screen, through `double`.
+- `lns` `pow` from 32 bits, through `double` (the `pow` section).
 - `areal` and `dbns` math libraries, so that the classes include them.
 - A faster path for `bposit<64,6,5>` past 53 bits of significand (#2281).

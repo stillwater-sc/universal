@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-21**: [Mathlib Width Classes, Phase 2 Part 3 (issue #2282)](./2026-12-21_mathlib_width_phase2_part3.md)
+  - Status: #2282 complete -- PR #2298 merged; #2299 filed
 - **2026-12-21**: [Mathlib Width Classes, Phase 2 Part 2 (issue #2282)](./2026-12-21_mathlib_width_phase2_part2.md)
 - **2026-12-21**: [Mathlib Width Classes, Phase 2 Part 1 (issue #2282)](./2026-12-21_mathlib_width_phase2_part1.md)
   - Status: Part 1 of 3 complete -- PR #2293 merged
