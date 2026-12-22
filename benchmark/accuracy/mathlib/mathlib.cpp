@@ -3,7 +3,7 @@
 // Usage: accuracy_mathlib [options]
 //   --type <text>     only the types whose name contains <text> (repeatable)
 //   --family <text>   only the families whose name contains <text> (repeatable)
-//   --fn <name>       only that function: sqrt, exp or log by default, or exp2, log2, atan, tanh, erf (repeatable)
+//   --fn <name>       only that function: sqrt, exp or log by default, or exp2, log2, atan, tanh, erf, sin, cos, tan (repeatable)
 //   --samples <n>     inputs drawn uniformly in exponent (default 256)
 //   --hard <n>        inputs drawn near the hard cases (default 64)
 //   --reps <n>        timing repeats, the median is reported (default 5)

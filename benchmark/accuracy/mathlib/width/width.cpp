@@ -1,11 +1,12 @@
-// width.cpp: sqrt, exp, log, exp2, log2, atan, tanh and erf across number systems of equal width (#2277, #2282)
+// width.cpp: sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos and tan across number systems of equal
+// width (#2277, #2282)
 //
 // Usage: accuracy_mathlib_width [options]
 //   --width <n>        only the class of n bits (repeatable); the classes are
 //                      4, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 64, 128, 256
 //   --type <text>      only the types whose name contains <text> (repeatable)
 //   --family <text>    only the families whose name contains <text> (repeatable)
-//   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh or erf (repeatable)
+//   --fn <name>        only sqrt, exp, log, exp2, log2, atan, tanh, erf, sin, cos or tan (repeatable)
 //   --samples <n>      inputs drawn uniformly in exponent (default 256)
 //   --hard <n>         inputs drawn near the hard cases (default 64)
 //   --linear <n>       exp and exp2 only: inputs drawn uniformly in x, to fill the far bins
@@ -24,7 +25,8 @@
 // represent, the intersection of their ranges, so the results of a class describe the same
 // inputs. The fixed-range types, lns and fixpnt, are sampled on the part of it they hold, and
 // atan, tanh and erf on the part below the magnitude where their result is its limit to the
-// class width's precision (saturation_log2 in mathlib_benchmark.hpp). The
+// class width's precision (saturation_log2 in mathlib_benchmark.hpp). sin, cos and tan take the
+// whole domain, to its largest x, so a type's argument reduction is measured there too. The
 // width/precision/accuracy triad of a class is then
 //   width:     the class;
 //   precision: the digits of v / (0.5 ulp(v)) across each type's own range (--precision);
