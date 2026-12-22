@@ -468,48 +468,47 @@ log2 of the result, where that error grows. The median digits:
 
 | width | cfloat | posit | bposit | takum | takum_log | lns | fixpnt | fixed formats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 8 | 1.5 | 1.5 |  | 1.4 | 1.3 | 2.4 | 1.8 |  |
-| 10 | 1.8 | 2.1 |  | 1.8 | 1.8 | 2.7 | 2.1 |  |
-| 12 | 2.4 | 2.7 |  | 2.4 | 2.4 | 3.3 | 2.3 |  |
-| 14 | 3.0 | 3.3 | 2.4 | 3.0 | 3.0 | 3.6 | 2.8 |  |
-| 16 | 3.6 | 3.9 | 3.0 | 3.6 | 3.5 | 4.2 | 3.0 | bfloat16 2.7 |
-| 20 | 3.9 | 4.1 | 4.2 | 4.2 | 4.4 | 5.1 | 3.6 |  |
-| 24 | 5.1 | 5.0 | 5.4 | 5.3 | 5.3 | 6.0 | 4.3 |  |
-| 28 | 6.3 | 6.0 | 6.6 | 6.5 | 6.7 | 6.9 | 4.7 |  |
-| 32 | 7.5 | 7.0 | 7.8 | 7.6 | 7.6 | 7.8 | 5.4 | float 7.5 |
-| 40 | 9.0 | 8.6 | 10.1 | 9.9 | 9.9 | 9.6 | 6.6 |  |
-| 48 | 11.4 | 10.6 | 12.5 | 12.2 | 12.2 | 11.4 | 7.8 |  |
+| 8 | 1.5 | 1.5 |  | 1.4 | 1.3 | 2.4 | 1.9 |  |
+| 10 | 1.8 | 2.1 |  | 1.8 | 1.8 | 2.7 | 2.2 |  |
+| 12 | 2.4 | 2.7 |  | 2.4 | 2.3 | 3.3 | 2.6 |  |
+| 14 | 3.0 | 3.3 | 2.4 | 3.0 | 3.0 | 3.6 | 2.9 |  |
+| 16 | 3.6 | 3.9 | 3.0 | 3.6 | 3.5 | 4.2 | 3.1 | bfloat16 2.7 |
+| 20 | 3.9 | 4.2 | 4.2 | 4.2 | 4.5 | 5.1 | 3.7 |  |
+| 24 | 5.1 | 5.1 | 5.4 | 5.3 | 5.3 | 6.0 | 4.2 |  |
+| 28 | 6.3 | 6.0 | 6.6 | 6.4 | 6.7 | 6.9 | 4.7 |  |
+| 32 | 7.5 | 7.0 | 7.8 | 7.6 | 7.5 | 7.8 | 5.6 | float 7.5 |
+| 40 | 9.0 | 8.5 | 10.2 | 10.0 | 9.9 | 9.6 | 6.6 |  |
+| 48 | 11.4 | 10.4 | 12.5 | 12.3 | 12.2 | 11.4 | 7.9 |  |
 | 64 | 16.3 | 15.2 | 17.3 | 17.1 | 17.0 | 15.1 | 10.3 | double 16.3 |
-| 128 | 34.3 | 28.1 |  |  |  |  | 16.0 | dd 31.0, dd_cascade 31.0 |
+| 128 | 34.3 | 28.0 |  |  |  |  | 15.7 | dd 30.9, dd_cascade 30.9 |
 | 256 | 71.6 | 58.5 |  |  |  |  | 16.3 | qd 63.6, qd_cascade 63.6 |
 
-- **`pow` is the posit's weakest function from 24 bits:** its results spread over the whole
+- **`pow` is the posit's weakest function from 28 bits:** its results spread over the whole
   class domain, as `exp`'s do, and the posit's fraction bits sit near 1. It trails `cfloat` by
-  0.1 digits at 24 bits, 0.5 at 32, 1.1 at 64, 6.2 at 128 and 13.1 at 256, where on `sin`, `cos`
+  0.3 digits at 28 bits, 0.5 at 32, 1.1 at 64, 6.3 at 128 and 13.1 at 256, where on `sin`, `cos`
   and `tan`, whose results stay near 1, it led by up to 4.6. Every one of its results is still
   correctly rounded.
-- **b-posit and the takums lead `cfloat` from 20 bits,** by 0.1 to 1.1 digits: their precision
+- **b-posit and the takums match or lead `cfloat` from 20 bits,** by up to 1.2 digits: their precision
   falls off more slowly away from 1 than the posit's (the precision panel of each figure).
 - **`lns` leads to 28 bits:** its 3n/4 fraction bits hold at every magnitude it reaches.
 - **The multi-component types lose the bits of y log x:** `dd` evaluates `exp(y * log(x))` in
-  `dd`, so its error grows with |y log x|, to 103 ULPs (31.0 digits, against 32.2 on phase 1);
-  `qd` reaches 10.2 ULPs.
+  `dd`, so its error grows with |y log x|, to 103 ULPs (30.9 digits, against 32.2 on phase 1);
+  `qd` reaches 7.9 ULPs.
 
 The results that are not correctly rounded, or are past 0.5 ULP:
 
 | type | function | worst ULPs | correctly rounded | cause |
 |---|---|---|---|---|
 | `bposit<64,6,5>` | pow | 9.0e15 | 99.7% | before its quad-double evaluation, `pow` screens the range with y log2 `double(x)`: x = 1 + 9 2^-56 rounds to 1 + 2^-52, the screen sees a result of 2^208 for 2^117, past its 2^192, and returns maxpos |
-| `lns<32,24>`, `lns<40,30>` | pow | 2.06, 294 | 98.4%, 92.5% | x through `double` before the fallback to `efloat`, its rounding multiplied by \|y\| |
-| `fixpnt<64,32>` to `fixpnt<256,128>` | pow | 108 to 6.1e73 | 12% to 94% | evaluated in `double` (#2015) |
-| `float` | pow | 0.53 | 99.7% | the platform's libm (glibc `powf`) |
-| `dd`, `dd_cascade`, `qd`, `qd_cascade` | pow | 103, 10.2 | - | `exp(y * log(x))` at the type's own precision; no correct rounding defined |
+| `lns<32,24>`, `lns<40,30>` | pow | 1.14, 914 | 99.7%, 95.3% | x through `double` before the fallback to `efloat`, its rounding multiplied by \|y\| |
+| `fixpnt<64,32>` to `fixpnt<256,128>` | pow | 236 to 6.1e73 | 12% to 93% | evaluated in `double` (#2015) |
+| `dd`, `dd_cascade`, `qd`, `qd_cascade` | pow | 103, 7.9 | - | `exp(y * log(x))` at the type's own precision; no correct rounding defined |
 
-The posit from 20 to 256 bits (0.51 to 0.72 ULP), and `takum_log<8>` and `takum_log<10>` (0.53
-and 0.52), are past 0.5 ULP and correctly rounded, in log2.
+The posit from 20 to 48 bits and at 256 (0.56 to 0.79 ULP), and `takum_log<8>` and
+`takum_log<10>` (0.53 and 0.52), are past 0.5 ULP and correctly rounded, in log2.
 
-`pow` costs `double` 3.4 times its `sqrt`, `exp` and `log` (1.3e8 a second), and the posit 3.9
-to 6.8 times (4.2e5 to 1.2e6). `takum_log` from 48 bits and `takum<64>` are 3.7 to 5.5 times
+`pow` costs `double` 3.4 times its `sqrt`, `exp` and `log` (1.4e8 a second), and the posit 4.0
+to 6.7 times (4.2e5 to 1.3e6). `takum_log` from 48 bits and `takum<64>` are 3.7 to 5.4 times
 slower than on phase 1, and `lns<48,36>` and `lns<64,48>` 28 to 40 times (2.5e4 a second).
 `cfloat<128,15>` and `cfloat<256,19>` run at about their phase 1 speed.
 
@@ -589,13 +588,13 @@ correctly rounded: sqrt 8 of 8, exp 15 of 15, log 7 of 7, exp2 15 of 15, log2 7 
 
 | x \ y | 0 | 0.00390625 | 0.0625 | 0.25 | 1 | 4 | 16 | 256 | -256 | -16 | -4 | -1 | -0.25 | -0.0625 | -0.00390625 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 0.00390625 | 1 (1) | 1 (0.978572) | 1 (0.707107) | 0.25 (0.25) | 0.00390625 (0.00390625) | 0.00390625 (2.32831e-10) | 0.00390625 (2.93874e-39) | 0.00390625 (0) | 256 (inf) | 256 (3.40282e+38) | 256 (4.29497e+09) | 256 (256) | 4 (4) | 1 (1.41421) | 1 (1.0219) |
-| 0.0625 | 1 (1) | 1 (0.989228) | 1 (0.840896) | 1 (0.5) | 0.0625 (0.0625) | 0.00390625 (1.52588e-05) | 0.00390625 (5.42101e-20) | 0.00390625 (5.56268e-309) | 256 (inf) | 256 (1.84467e+19) | 256 (65536) | 16 (16) | 1 (2) | 1 (1.18921) | 1 (1.01089) |
+| 0.00390625 | 1 (1) | 1 (0.978572) | 1 (0.707107) | 0.25 (0.25) | 0.00390625 (0.00390625) | 0.00390625 (2.32831e-10) | 0.00390625 (2.93874e-39) | 0.00390625 (2^-2048) | 256 (2^2048) | 256 (3.40282e+38) | 256 (4.29497e+09) | 256 (256) | 4 (4) | 1 (1.41421) | 1 (1.0219) |
+| 0.0625 | 1 (1) | 1 (0.989228) | 1 (0.840896) | 1 (0.5) | 0.0625 (0.0625) | 0.00390625 (1.52588e-05) | 0.00390625 (5.42101e-20) | 0.00390625 (2^-1024) | 256 (2^1024) | 256 (1.84467e+19) | 256 (65536) | 16 (16) | 1 (2) | 1 (1.18921) | 1 (1.01089) |
 | 0.25 | 1 (1) | 1 (0.994599) | 1 (0.917004) | 1 (0.707107) | 0.25 (0.25) | 0.00390625 (0.00390625) | 0.00390625 (2.32831e-10) | 0.00390625 (7.45834e-155) | 256 (1.34078e+154) | 256 (4.29497e+09) | 256 (256) | 4 (4) | 1 (1.41421) | 1 (1.09051) | 1 (1.00543) |
 | 1 | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) | 1 (1) |
 | 4 | 1 (1) | 1 (1.00543) | 1 (1.09051) | 1 (1.41421) | 4 (4) | 256 (256) | 256 (4.29497e+09) | 256 (1.34078e+154) | 0.00390625 (7.45834e-155) | 0.00390625 (2.32831e-10) | 0.00390625 (0.00390625) | 0.25 (0.25) | 1 (0.707107) | 1 (0.917004) | 1 (0.994599) |
-| 16 | 1 (1) | 1 (1.01089) | 1 (1.18921) | 1 (2) | 16 (16) | 256 (65536) | 256 (1.84467e+19) | 256 (inf) | 0.00390625 (5.56268e-309) | 0.00390625 (5.42101e-20) | 0.00390625 (1.52588e-05) | 0.0625 (0.0625) | 1 (0.5) | 1 (0.840896) | 1 (0.989228) |
-| 256 | 1 (1) | 1 (1.0219) | 1 (1.41421) | 4 (4) | 256 (256) | 256 (4.29497e+09) | 256 (3.40282e+38) | 256 (inf) | 0.00390625 (0) | 0.00390625 (2.93874e-39) | 0.00390625 (2.32831e-10) | 0.00390625 (0.00390625) | 0.25 (0.25) | 1 (0.707107) | 1 (0.978572) |
+| 16 | 1 (1) | 1 (1.01089) | 1 (1.18921) | 1 (2) | 16 (16) | 256 (65536) | 256 (1.84467e+19) | 256 (2^1024) | 0.00390625 (2^-1024) | 0.00390625 (5.42101e-20) | 0.00390625 (1.52588e-05) | 0.0625 (0.0625) | 1 (0.5) | 1 (0.840896) | 1 (0.989228) |
+| 256 | 1 (1) | 1 (1.0219) | 1 (1.41421) | 4 (4) | 256 (256) | 256 (4.29497e+09) | 256 (3.40282e+38) | 256 (2^2048) | 0.00390625 (2^-2048) | 0.00390625 (2.93874e-39) | 0.00390625 (2.32831e-10) | 0.00390625 (0.00390625) | 0.25 (0.25) | 1 (0.707107) | 1 (0.978572) |
 
 #### `lns<4,3>`
 

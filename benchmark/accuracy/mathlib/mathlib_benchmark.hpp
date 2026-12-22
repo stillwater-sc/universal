@@ -461,25 +461,33 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		else { T v = y; --v; return v; }
 	}
 
-	// the encoding of T nearest the reference value v: T(double(v)) refined by the residual, 53
+	// v to T through its leading 53 bits: T(double(v)) inside double's range, and past it the
+	// significand and the exponent apart, by make_value(), so that neither overflows nor
+	// underflows a double on the way
+	template<typename T, typename O>
+	T leading_to(const O& v) {
+		if (v.iszero()) return T(0);
+		const double l = log2_of(v);
+		if (l > -1000.0 && l < 1000.0) return T(double(v));
+		const int e = static_cast<int>(std::floor(l));
+		const T x = make_value<T>(double(ldexp(abs(v), -e)), e);
+		return v.sign() < 0 ? T(-x) : x;
+	}
+
+	// the encoding of T nearest the reference value v: leading_to(v) refined by the residual, 53
 	// bits a step, through T's own addition, then the closer of its neighbours if one is. The
-	// steps are as many as T's precision needs (a 2048-bit efloat takes up to 43), and a residual
-	// below double's range is scaled into it and back by exact powers of 2 in T. A value past
+	// steps are as many as T's precision needs (a 2048-bit efloat takes up to 43). A value past
 	// T's range comes back as whatever T makes of it, and inside() drops it
 	template<typename T, Kind kind, typename O>
 	T nearest_to(const O& v) {
 		constexpr int steps = precision_bits<T>() / 50 + 3;
-		T x = T(double(v));
+		T x = leading_to<T>(v);
 		for (int i = 0; i < steps && is_finite_value(x); ++i) {
 			O X;
 			if (!to_oracle<O, kind>(x, X)) break;
 			const O r = v - X;
 			if (r.iszero()) return x;
-			O rs = r;
-			int down = 0;   // r = rs 2^(-900 down)
-			while (log2_of(rs) < -900.0 && down < 8) { rs = ldexp(rs, 900); ++down; }
-			T dx = T(double(rs));
-			for (int k = 0; k < down; ++k) dx = dx * T(std::ldexp(1.0, -900));
+			const T dx = leading_to<T>(r);
 			if (is_zero_value(dx)) break;
 			const T next = x + dx;
 			if (next == x) break;
@@ -689,7 +697,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	// pow: x > 0 and y, with x, |y| and the result inside the domain [2^lo2, 2^hi2] and the result
 	// inside T's normal range, decided at the reference precision. Two sets (#2282):
 	//   uniform: x uniform in exponent, with y each of 0.5, 2.5, -1.75 and 1/3 (as T rounds it) in
-	//     equal shares; x's exponent is drawn where y log2 x stays inside the domain
+	//     equal shares; x's exponent is drawn over the binades where y log2 x meets the domain
 	//   hard: x next to 1 and |y| large. x = 1 +- d, d = m 2^-e, and y is the encoding nearest
 	//     L / log2 x for a result near 2^L. The result inherits the error of log x times
 	//     |y log x| = |L| ln 2: a pow that forms y log x at T's own precision loses about log2 |L|
@@ -742,7 +750,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			b = std::min(b, hi2);
 			if (!(a < b)) continue;
 			for (unsigned i = 0, tries = 0; i < share && tries < 64 * share; ++tries) {
-				const int e = uniform_int(static_cast<int>(std::ceil(a)), static_cast<int>(std::floor(b)) - 1);
+				// every binade [2^e, 2^(e+1)) that meets [a, b]; add() drops the part outside it
+				const int e = uniform_int(static_cast<int>(std::floor(a)), static_cast<int>(std::floor(b)));
 				const T x = make_value<T>(mant(rng), e);
 				if (add(x, y)) ++i;
 			}
@@ -1134,6 +1143,25 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return buf;
 	}
 
+	// a reference value, to 6 digits: %g inside double's range, and m*2^e past it, where a double
+	// would show 0 or inf (pow(1/256, 256) = 2^-2048 at 4 bits)
+	template<typename O>
+	std::string show_exact(const O& v) {
+		char buf[64];
+		if (v.iszero()) return "0";
+		const double l = log2_of(v);
+		if (l > -1000.0 && l < 1000.0) {
+			std::snprintf(buf, sizeof(buf), "%.6g", double(v));
+			return buf;
+		}
+		const int e = static_cast<int>(std::floor(l));
+		const double m = double(ldexp(abs(v), -e));
+		const char* sign = v.sign() < 0 ? "-" : "";
+		if (m == 1.0) std::snprintf(buf, sizeof(buf), "%s2^%d", sign, e);
+		else std::snprintf(buf, sizeof(buf), "%s%.6g*2^%d", sign, m, e);
+		return buf;
+	}
+
 	// Every encoding of T, and for each function the result, the exact value, and
 	// whether no other finite encoding is closer, with "closer" as the Step says. For a type with
 	// an infinity, an infinite result is correctly rounded when the exact value is at least
@@ -1177,9 +1205,7 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		auto judge = [&](ExhaustiveCell& c, const T& y, const O& ref) {
 			c.defined = true;
 			c.result = show_value(y);
-			char buf[48];
-			std::snprintf(buf, sizeof(buf), "%.6g", double(ref));
-			c.exact = buf;
+			c.exact = show_exact(ref);
 			if (!is_finite_value(y)) {
 				c.correctly_rounded = has_inf && !(abs(ref) < overflow_at);
 				return;
