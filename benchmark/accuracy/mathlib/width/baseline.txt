@@ -15,10 +15,10 @@ skipped  : takum<4>: takum needs more than 5 bits
 skipped  : takum_log<4>: takum needs more than 5 bits
 skipped  : areal<4>: areal has no sqrt, exp or log
 skipped  : dbns<4>: dbns has no sqrt, exp or log
-fp4: correctly rounded sqrt 7/7, exp 12/12, log 5/5, exp2 12/12, log2 5/5, atan 12/12, tanh 12/12, erf 12/12, sin 12/12, cos 12/12, tan 12/12
-posit<4,2>: correctly rounded sqrt 8/8, exp 15/15, log 7/7, exp2 15/15, log2 7/7, atan 15/15, tanh 15/15, erf 15/15, sin 15/15, cos 15/15, tan 15/15
-lns<4,3>: correctly rounded sqrt 8/8, exp 15/15, log 7/7, exp2 15/15, log2 7/7, atan 15/15, tanh 15/15, erf 15/15, sin 15/15, cos 15/15, tan 15/15
-fixpnt<4,2>: correctly rounded sqrt 8/8, exp 16/16, log 7/7, exp2 16/16, log2 7/7, atan 16/16, tanh 16/16, erf 16/16, sin 16/16, cos 16/16, tan 16/16
+fp4: correctly rounded sqrt 7/7, exp 12/12, log 5/5, exp2 12/12, log2 5/5, atan 12/12, tanh 12/12, erf 12/12, sin 12/12, cos 12/12, tan 12/12, pow 60/60
+posit<4,2>: correctly rounded sqrt 8/8, exp 15/15, log 7/7, exp2 15/15, log2 7/7, atan 15/15, tanh 15/15, erf 15/15, sin 15/15, cos 15/15, tan 15/15, pow 105/105
+lns<4,3>: correctly rounded sqrt 8/8, exp 15/15, log 7/7, exp2 15/15, log2 7/7, atan 15/15, tanh 15/15, erf 15/15, sin 15/15, cos 15/15, tan 15/15, pow 105/105
+fixpnt<4,2>: correctly rounded sqrt 8/8, exp 16/16, log 7/7, exp2 16/16, log2 7/7, atan 16/16, tanh 16/16, erf 16/16, sin 16/16, cos 16/16, tan 16/16, pow 112/112
 
 ==== 8-bit class: domain 2^-6.00 .. 2^7.91 (4.2 decades)
 skipped  : bposit<8,6,5>: bposit<n,6,5> needs n > 1 + rs + es = 12

@@ -191,7 +191,8 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 	};
 	struct ExhaustiveRow {
 		std::string bits, value;
-		ExhaustiveCell cell[kNrFns];   // indexed by Fn
+		ExhaustiveCell cell[kNrFns];      // indexed by Fn; pow's is unused
+		std::vector<ExhaustiveCell> pow;  // pow(this value, y) for every encoding y, in encoding order
 	};
 
 	using Runner          = std::function<Row(Fn, const Config&)>;
@@ -1133,13 +1134,14 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		return buf;
 	}
 
-	// Every encoding of T, and for each function of one argument the result, the exact value, and
+	// Every encoding of T, and for each function the result, the exact value, and
 	// whether no other finite encoding is closer, with "closer" as the Step says. For a type with
 	// an infinity, an infinite result is correctly rounded when the exact value is at least
 	// maxpos + ulp(maxpos) / 2, where round to nearest leaves the finite range, and a finite one
 	// is not; a type without one saturates at maxpos. Zero is a candidate except for a tapered
 	// type, which never rounds a nonzero value to 0. Below minpos a logarithmic type has no
-	// midpoint to 0 in log2, so 0 and minpos both count there.
+	// midpoint to 0 in log2, so 0 and minpos both count there. pow, a function of two arguments,
+	// is tabulated over every pair: x > 0 a row, and each finite y a column.
 	template<typename T, Kind kind, Step step>
 	std::vector<ExhaustiveRow> exhaustive() {
 		using O = oracle_t<T>;
@@ -1171,6 +1173,41 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			if (v.iszero() || ref.iszero() || v.sign() != ref.sign()) return O(-1);
 			return abs(log(v / ref));
 		};
+		// the result y of f at an input, against the exact value ref, scored into c
+		auto judge = [&](ExhaustiveCell& c, const T& y, const O& ref) {
+			c.defined = true;
+			c.result = show_value(y);
+			char buf[48];
+			std::snprintf(buf, sizeof(buf), "%.6g", double(ref));
+			c.exact = buf;
+			if (!is_finite_value(y)) {
+				c.correctly_rounded = has_inf && !(abs(ref) < overflow_at);
+				return;
+			}
+			O Y;
+			if (!to_oracle<O, kind>(y, Y)) return;
+			// an exact zero (sqrt(0), log(1), atan(0)) has one correct result: no distance in log2
+			// exists to it, and the underflow rule below must not accept minpos for it
+			if (ref.iszero()) { c.correctly_rounded = Y.iszero(); return; }
+			if constexpr (kind == Kind::Logarithmic) {
+				// an underflow: flushing to 0 and holding minpos are both the type's rounding
+				if (abs(ref) < MINPOS) { c.correctly_rounded = Y.iszero() || abs(Y) == MINPOS; return; }
+			}
+			// nearest in value, and nearest in log2, as measure() decides them
+			bool nearest_lin = true, nearest_log = true;
+			const O dy_lin = distance_lin(Y, ref), dy_log = distance_log(Y, ref);
+			for (const auto& cand : candidates) {
+				if (cand.first == y) continue;
+				if (distance_lin(cand.second, ref) < dy_lin) nearest_lin = false;
+				const O dc = distance_log(cand.second, ref);
+				const O margin = (kind == Kind::Logarithmic) ? tie : O(0);
+				if (!(dc < O(0)) && (dy_log < O(0) || dc < dy_log - margin)) nearest_log = false;
+			}
+			bool ok = nearest_lin;
+			if constexpr (kind == Kind::Logarithmic) ok = nearest_log;
+			else if constexpr (step == Step::Tapered) ok = nearest_lin || nearest_log;
+			c.correctly_rounded = ok && !(has_inf && overflow_at <= abs(ref));
+		};
 		std::vector<ExhaustiveRow> rows;
 		for (unsigned i = 0; i < values.size(); ++i) {
 			const T& v = values[i];
@@ -1181,43 +1218,20 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 			const bool finite = is_finite_value(v) && to_oracle<O, kind>(v, V);
 			for (Fn fn : kAllFns) {
 				ExhaustiveCell& c = row.cell[static_cast<int>(fn)];
-				if (!finite || binary(fn)) continue;   // a table row holds one argument
+				if (!finite || binary(fn)) continue;   // pow has a table of its own
 				if (fn == Fn::Sqrt && v < T(0)) continue;
 				if (logarithmic(fn) && !(v > T(0))) continue;
-				c.defined = true;
-				const T y = apply(fn, v);
-				const O ref = apply_oracle(fn, V);
-				c.result = show_value(y);
-				char buf[48];
-				std::snprintf(buf, sizeof(buf), "%.6g", double(ref));
-				c.exact = buf;
-				if (!is_finite_value(y)) {
-					c.correctly_rounded = has_inf && !(abs(ref) < overflow_at);
-					continue;
+				judge(c, apply(fn, v), apply_oracle(fn, V));
+			}
+			// pow(v, y): defined, as in measure(), for v > 0 and every finite y
+			row.pow.resize(values.size());
+			if (finite && v > T(0)) {
+				for (unsigned j = 0; j < values.size(); ++j) {
+					const T& w = values[j];
+					O W;
+					if (!is_finite_value(w) || !to_oracle<O, kind>(w, W)) continue;
+					judge(row.pow[j], apply(Fn::Pow, v, w), apply_oracle(Fn::Pow, V, W));
 				}
-				O Y;
-				if (!to_oracle<O, kind>(y, Y)) continue;
-				// an exact zero (sqrt(0), log(1), atan(0)) has one correct result: no distance in log2
-				// exists to it, and the underflow rule below must not accept minpos for it
-				if (ref.iszero()) { c.correctly_rounded = Y.iszero(); continue; }
-				if constexpr (kind == Kind::Logarithmic) {
-					// an underflow: flushing to 0 and holding minpos are both the type's rounding
-					if (abs(ref) < MINPOS) { c.correctly_rounded = Y.iszero() || abs(Y) == MINPOS; continue; }
-				}
-				// nearest in value, and nearest in log2, as measure() decides them
-				bool nearest_lin = true, nearest_log = true;
-				const O dy_lin = distance_lin(Y, ref), dy_log = distance_log(Y, ref);
-				for (const auto& cand : candidates) {
-					if (cand.first == y) continue;
-					if (distance_lin(cand.second, ref) < dy_lin) nearest_lin = false;
-					const O dc = distance_log(cand.second, ref);
-					const O margin = (kind == Kind::Logarithmic) ? tie : O(0);
-					if (!(dc < O(0)) && (dy_log < O(0) || dc < dy_log - margin)) nearest_log = false;
-				}
-				bool ok = nearest_lin;
-				if constexpr (kind == Kind::Logarithmic) ok = nearest_log;
-				else if constexpr (step == Step::Tapered) ok = nearest_lin || nearest_log;
-				c.correctly_rounded = ok && !(has_inf && overflow_at <= abs(ref));
 			}
 			rows.push_back(row);
 		}

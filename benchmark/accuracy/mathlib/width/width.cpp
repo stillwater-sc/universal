@@ -36,7 +36,7 @@
 //              the type, so a type accurate for its precision shows as such;
 // and the cost of an evaluation, in evaluations per second. The 4-bit class has 16 encodings
 // per type: it is tabulated, every encoding and every result, instead of sampled; pow, a
-// function of two arguments, is left out of its tables.
+// function of two arguments, over every pair of encodings.
 // See mathlib_benchmark.hpp for how inputs are drawn and how values reach the reference.
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
@@ -308,17 +308,20 @@ try {
 			tabulated = true;
 			const auto rows = e->table();
 			unsigned cr[kNrFns] = {}, defined[kNrFns] = {};
+			const int fpow = static_cast<int>(Fn::Pow);
 			for (const auto& r : rows) {
-				for (int f = 0; f < kNrFns; ++f) if (r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
+				for (int f = 0; f < kNrFns; ++f) if (f != fpow && r.cell[f].defined) { ++defined[f]; if (r.cell[f].correctly_rounded) ++cr[f]; }
+				for (const auto& c : r.pow) if (c.defined) { ++defined[fpow]; if (c.correctly_rounded) ++cr[fpow]; }
 			}
 			// only the functions --fn selected, in the order given
 			std::string counts, of, header = "| encoding | value |", rule = "|---|---|";
+			bool with_pow = false;
 			for (Fn fn : fns) {
-				if (binary(fn)) continue;   // a table row holds one argument
 				const int f = static_cast<int>(fn);
 				const std::string sep = counts.empty() ? "" : ", ";
 				counts += sep + fn_name(fn) + " " + std::to_string(cr[f]) + "/" + std::to_string(defined[f]);
 				of += sep + fn_name(fn) + " " + std::to_string(cr[f]) + " of " + std::to_string(defined[f]);
+				if (binary(fn)) { with_pow = true; continue; }   // pow has a table of its own, below
 				header += std::string(" ") + fn_name(fn) + " |";
 				rule += "---|";
 			}
@@ -329,6 +332,28 @@ try {
 					out_table << "| `" << r.bits << "` | " << r.value << " |";
 					for (Fn fn : fns) if (!binary(fn)) out_table << ' ' << table_cell(r.cell[static_cast<int>(fn)]) << " |";
 					out_table << '\n';
+				}
+				if (with_pow) {
+					// x > 0 a row, each finite y a column: the encodings that hold neither are left out
+					std::vector<std::size_t> cols;
+					for (std::size_t j = 0; j < rows.size(); ++j) {
+						bool any = false;
+						for (const auto& r : rows) if (r.pow.size() > j && r.pow[j].defined) any = true;
+						if (any) cols.push_back(j);
+					}
+					out_table << "\n`pow(x, y)`, x the row and y the column:\n\n| x \\ y |";
+					for (std::size_t j : cols) out_table << ' ' << rows[j].value << " |";
+					out_table << "\n|---|";
+					for (std::size_t k = 0; k < cols.size(); ++k) out_table << "---|";
+					out_table << '\n';
+					for (const auto& r : rows) {
+						bool any = false;
+						for (const auto& c : r.pow) if (c.defined) any = true;
+						if (!any) continue;
+						out_table << "| " << r.value << " |";
+						for (std::size_t j : cols) out_table << ' ' << table_cell(r.pow[j]) << " |";
+						out_table << '\n';
+					}
 				}
 			}
 		}

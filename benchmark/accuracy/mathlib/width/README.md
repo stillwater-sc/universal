@@ -9,8 +9,7 @@ For each class it reports three things, plus what each costs:
 - **precision:** the digits of v / (0.5 ulp(v)) across each type's own range;
 - **accuracy:** the digits of each result against an `efloat` reference, and the error in ULPs
   of the type itself, for `sqrt`, `exp` and `log` (#2277) and `exp2`, `log2`, `atan`, `tanh`,
-  `erf`, `sin`, `cos`, `tan` and `pow` (#2282); the 4-bit tables leave out `pow`, a function of
-  two arguments;
+  `erf`, `sin`, `cos`, `tan` and `pow` (#2282);
 - **cost:** evaluations per second.
 
 The write-up, with the method, the figures and what they show, is
