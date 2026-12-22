@@ -17,7 +17,9 @@
 // same integer and that integer is clear of a tie by four times their difference. W doubles from
 // 2 rbits + 96 to the 2048-bit cap. There, two evaluations that still disagree give NaN (no correct
 // bits: a trig argument far past 2^2048), and an exact tie rounds to even.
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <universal/number/lns/lns_correct_rounding.hpp>
 
 namespace sw { namespace universal { namespace lns_math {
@@ -137,11 +139,24 @@ namespace sw { namespace universal { namespace lns_math {
 		return evaluate<Lns>([&](unsigned W) { return wf(valueOf(x, W)); }, start);
 	}
 
+	// the error bound assumed of a libm result, in double ulps: twice glibc's documented bound for
+	// most functions (erfc passes its own)
+	inline constexpr int kLibmUlps = 4;
+
 	// asin, acos, acosh and atanh amplify the error of double(x) near |x| = 1, by up to 1 / (1 - |x|):
 	// lns<48,40> acos(2^(-2^-40)) was off in its last 15 bits (#2204). nearOne takes the efloat path
-	// where 1 - |x| < 2^(rbits - 40), which keeps the same 13 bits to spare
+	// where 1 - |x| < 2^(rbits - 40), which keeps the same 13 bits to spare.
+	//
+	// Every other libm result is checked before it is taken (#2294): Lns(nf(double(x))) assumed 12
+	// bits to spare, and lost them wherever f amplifies the rounding of double(x), next to a zero of
+	// sin or a pole of tan, which no scale test sees: lns<40,30> sin was off by 3.7e3 ULPs below
+	// 2^10. y = nf(d) is within libmUlps ulps of f(d), and d = double(x) within a couple of ulps of
+	// x. The spread |nf(d (1 + 2^-50)) - y| measures |f'(d)| |d| 2^-50, four times the argument's
+	// error at first order, and libm's own error on top. y is taken when y - margin and y + margin,
+	// margin = spread + 2 libmUlps ulp(y), convert to the same lns: the conversion rounds a double
+	// exactly, so the true value between them converts to it too. Otherwise efloat decides.
 	template<typename Lns, typename Native, typename Wide>
-	Lns unary(const Lns& x, Native&& nf, Wide&& wf, bool periodic = false, bool nearOne = false) {
+	Lns unary(const Lns& x, Native&& nf, Wide&& wf, bool periodic = false, bool nearOne = false, int libmUlps = kLibmUlps) {
 		if constexpr (fits_double<Lns>()) {
 			constexpr int64_t libmScale = 53 - static_cast<int64_t>(Lns::rbits) - 13;
 			if (periodic && !x.iszero() && !x.isnan() && argumentScale(x) > libmScale) return unaryWide(x, wf, true);
@@ -149,7 +164,19 @@ namespace sw { namespace universal { namespace lns_math {
 				const double d = 1.0 - std::fabs(double(x));
 				if (std::fabs(d) < std::ldexp(1.0, static_cast<int>(Lns::rbits) - 40)) return unaryWide(x, wf, false);
 			}
-			return Lns(nf(double(x)));
+			const double d = double(x);
+			const double y = nf(d);
+			// a result at a range limit of double, a NaN, or of a zero or NaN argument: as before, the
+			// conversion's own rule decides (inf, 0, saturation, NaN)
+			if (!std::isnormal(y) || x.iszero() || x.isnan()) return Lns(y);
+			const double yp = nf(d * (1.0 + 0x1p-50));
+			const double ulp = std::ldexp(1.0, std::ilogb(y) - 52);
+			const double margin = (std::isfinite(yp) ? std::fabs(yp - y) : std::numeric_limits<double>::infinity()) + 2.0 * libmUlps * ulp;
+			if (std::isfinite(margin)) {
+				const Lns lo(y - margin), hi(y + margin);
+				if (lo == hi && !lo.isnan()) return lo;
+			}
+			return unaryWide(x, wf, periodic);
 		}
 		else {
 			return unaryWide(x, wf, periodic);
