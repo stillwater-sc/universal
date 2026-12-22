@@ -18,8 +18,9 @@
 //   erf(tiny)    ln = ln|x| + ln(2/sqrt(pi))
 //   log family, asinh, hypot: ordinary-sized results, judged against dd_cascade directly
 // fmod and remainder are exact, so they are checked exactly with 1024-bit integers.
-// The deliberate limits are asserted too: sin of a huge argument and takum_log fmod
-// with a huge quotient stay NaR.
+// The deliberate limits are asserted too: takum_log's sin of an argument whose phase needs
+// more than 2048 bits and takum_log fmod with a huge quotient stay NaR. Below that, sin of a huge
+// argument is reduced in efloat since #2294, and checked against an efloat reference.
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -241,10 +242,27 @@ int VerifyTinyAndIntegral(const std::string& tag, bool report) {
 		expect_bits(t, trunc(x), x, "trunc(huge)"); expect_bits(t, floor(-x), -x, "floor(-huge)");
 		expect_bits(t, frac(x), zero, "frac(huge)");
 	}
-	// Past double's range sin stays NaR: no exact reduction modulo pi.  (Below 2^1024
-	// the argument is an exact double, and libm reduces that exactly.)
+	// Past double's range sin is reduced in efloat (#2294). A takum's 2^2000 is exact: the takum
+	// nearest sin(2^2000), from a 2400-bit reference. A takum_log's pow2(k) is sqrt(e)^k, irrational:
+	// its value is formed with log2|v| more bits, so sqrt(e)^2000 ~ 2^1443 keeps its phase, checked
+	// against a 2600-bit reference; past 2048 bits the phase is out of reach, and sqrt(e)^3000 ~
+	// 2^2164 stays NaR. (Below 2^1024 a takum is an exact double, and libm reduces that exactly.)
 	++t.checked;
-	if (!sin(pow2<T>(2000)).isnar()) t.fail("sin(2^2000) stays NaR (no exact reduction modulo pi)");
+	if constexpr (requires(const T& v) { v.to_wide_operand(); }) {
+		const T x = pow2<T>(2000);
+		T expected;
+		sw::universal::takum_math::from_efloat(expected, sin(sw::universal::takum_math::argument(x, 2400)));
+		if (!(sin(x) == expected) || expected.isnar()) t.fail("sin(2^2000) is the takum nearest its exact value");
+	}
+	else {
+		namespace lm = sw::universal::takum_log_math;
+		const T x = pow2<T>(2000);
+		const lm::E s = sin(lm::magnitude(x, 2600));
+		const T expected = lm::encode<T>(ldexp(log(abs(s)), 1), s.sign() < 0);
+		if (!(sin(x) == expected) || expected.isnar()) t.fail("sin(sqrt(e)^2000) is the takum_log nearest its exact value");
+		++t.checked;
+		if (!sin(pow2<T>(3000)).isnar()) t.fail("sin(sqrt(e)^3000) stays NaR (its phase needs more than 2048 bits)");
+	}
 	// hypot and atan2 across the range
 	const T a = pow2<T>(2000) * T(1.375), b = pow2<T>(2000) * T(1.125);
 	const dd_cascade La = ln_of(a), Lb = ln_of(b);
