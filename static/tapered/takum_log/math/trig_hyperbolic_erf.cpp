@@ -27,6 +27,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <utility>
 
 #include <universal/number/takum/takum.hpp>
 #include <universal/number/takum/mathlib.hpp>
@@ -245,7 +246,12 @@ int VerifySpecialCases(const std::string& tag, bool report) {
 	nar(sin(T(SpecificValue::nar)), "sin(NaR)");
 	nar(erf(T(SpecificValue::nar)), "erf(NaR)");
 	nar(atan2(T(SpecificValue::nar), one), "atan2(NaR, 1)");
-	// atan2 off the axes, against the reference
+	// atan2 on the axes (+-pi/2 and pi are irrational) and off them, against the reference
+	auto exact_of = [](const T& v) { if (v.iszero()) { E z(0); z.set_precision(kReferenceBits); return z; } return value_of(v); };
+	for (const auto& [yv, xv] : { std::pair{ 1.0, 0.0 }, { -1.0, 0.0 }, { 0.0, -1.0 }, { 1e6, 0.0 } }) {
+		const T y(yv), x(xv);
+		if (!check(tag, "atan2 axis", y, atan2(y, x), atan2(exact_of(y), exact_of(x)), report)) ++fails;
+	}
 	for (double yv : { 0.3, -2.5, 1e6 }) for (double xv : { 0.7, -1e-3, 4.0 }) {
 		const T y(yv), x(xv);
 		if (!check(tag, "atan2", y, atan2(y, x), atan2(value_of(y), value_of(x)), report)) ++fails;

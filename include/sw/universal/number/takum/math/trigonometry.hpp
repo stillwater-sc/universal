@@ -176,16 +176,18 @@ inline takum_log<nbits, rbits, bt> atan2(const takum_log<nbits, rbits, bt>& y,
 		if (auto far = takum_wide_range::atan2(y, x)) return *far;
 	}
 	// atan2's result is an angle: rounded in the log domain from efloat values of both arguments,
-	// with a Ziv margin on L (#2294); +-0 and the axes keep the double result, whose signs decide them
+	// with a Ziv margin on L (#2294). Only a zero result is exact; +-pi/2 and pi on the axes are
+	// irrational and take the efloat path too, with an exact zero for a zero argument
 	using TL = takum_log<nbits, rbits, bt>;
 	if (y.isnar() || x.isnar()) { TL r; r.setnar(); return r; }
-	if (y.iszero() || x.iszero()) return TL(std::atan2(double(y), double(x)));
+	if (y.iszero() && (x.iszero() || !x.sign())) return TL(0.0);
 	const takum_math::efloat_environment_guard environment;
 	TL t;
 	for (unsigned W = TL::maxCharBits + 1u + 30u, attempt = 0; ; W *= 2u, ++attempt) {
-		takum_log_math::E vy = takum_log_math::magnitude(y, W), vx = takum_log_math::magnitude(x, W);
-		if (y.sign()) vy = -vy;
-		if (x.sign()) vx = -vx;
+		takum_log_math::E vy(0), vx(0);
+		vy.set_precision(W); vx.set_precision(W);
+		if (!y.iszero()) { vy = takum_log_math::magnitude(y, W); if (y.sign()) vy = -vy; }
+		if (!x.iszero()) { vx = takum_log_math::magnitude(x, W); if (x.sign()) vx = -vx; }
 		const takum_log_math::E a = atan2(vy, vx);
 		const takum_log_math::E L = ldexp(log(abs(a)), 1);
 		t = takum_log_math::encode<TL>(L, a.sign() < 0);
