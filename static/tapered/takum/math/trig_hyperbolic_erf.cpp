@@ -48,6 +48,8 @@ template<typename T>
 bool nearest(const T& t, const E& ref) {
 	using sw::universal::SpecificValue;
 	if (t.isnar()) return false;
+	// a takum never rounds a nonzero value to 0: it saturates at +-minpos
+	if (t.iszero() || ref.iszero()) return t.iszero() && ref.iszero();
 	T up = t, dn = t;
 	++up; --dn;
 	const bool hasUp = !(t == T(SpecificValue::maxpos)) && !up.isnar();
@@ -57,8 +59,8 @@ bool nearest(const T& t, const E& ref) {
 	if (hasUp && abs(exact(up) - ref) < d) byValue = false;
 	if (hasDn && abs(exact(dn) - ref) < d) byValue = false;
 	if (byValue) return true;
-	// in log2: only for a result of ref's sign, away from 0
-	if (t.iszero() || ref.iszero() || (t.sign() != (ref.sign() < 0))) return false;
+	// in log2: only for a result of ref's sign
+	if (t.sign() != (ref.sign() < 0)) return false;
 	const E lr = log2(abs(ref));
 	auto dist = [&](const T& v) { return abs(log2(abs(exact(v))) - lr); };
 	const E dl = dist(t);
