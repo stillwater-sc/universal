@@ -226,6 +226,8 @@ int VerifySpecialCases(const std::string& tag, bool report) {
 	expect(erf(zero), zero, "erf(0)");
 	expect(erfc(zero), one, "erfc(0)");
 	expect(sec(zero), one, "sec(0)");
+	expect(acos(one), zero, "acos(1)");
+	expect(acosh(one), zero, "acosh(1)");
 	expect(sinh(T(SpecificValue::maxpos)), T(SpecificValue::maxpos), "sinh(maxpos)");
 	expect(sinh(T(SpecificValue::maxneg)), T(SpecificValue::maxneg), "sinh(maxneg)");
 	expect(cosh(T(SpecificValue::maxneg)), T(SpecificValue::maxpos), "cosh(maxneg)");

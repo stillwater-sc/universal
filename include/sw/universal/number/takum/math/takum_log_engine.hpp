@@ -249,8 +249,9 @@ namespace sw { namespace universal { namespace takum_log_math {
 				if (r.L.isnan()) { t.setnar(); return t; }
 				if (r.L.isinf()) {
 					if (r.L.sign() > 0) { t.setnar(); return t; }   // a pole
-					if (x.iszero()) { t.setzero(); return t; }      // f(0) = 0
-					return saturate<TakumLog>(false, r.negative);  // past the range toward 0
+					// f(v) is exactly 0: a root, f(0) = 0 or acos(1) = acosh(1) = 0. efloat's range
+					// is far wider than any takum_log's, and erfc saturates before it gets here
+					t.setzero(); return t;
 				}
 				t = encode<TakumLog>(r.L, r.negative);
 				if (attempt == 3) break;
