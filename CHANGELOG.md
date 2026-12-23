@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **takum**: the trigonometric, hyperbolic and error functions are correctly rounded; `cot(0)` is NaR, and `sin` of a wide-range takum past 2^1024 is a value instead of NaR ([#2301](https://github.com/stillwater-sc/universal/pull/2301))
 - **takum_log**: the trigonometric, hyperbolic and error functions return the encoding nearest the exact log value; a large periodic argument keeps its phase, and `acos(1)`, `acosh(1)` are 0 ([#2303](https://github.com/stillwater-sc/universal/pull/2303))
 - **lns**: functions that fit a double are correctly rounded where libm's result lay near a rounding boundary; erf and erfc of `lns<48,36>` and wider evaluate in efloat ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
+- **lns**: `LookupAddSub` add and sub are correctly rounded, equal to the default policy; they differed by one ULP near rounding boundaries (`lns<8,3>` 3.36359 + -4 was -2^(-6/8), is -2^(-5/8)) ([#2308](https://github.com/stillwater-sc/universal/pull/2308))
 
 ### Added
 
@@ -45,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **takum**: trig, hyperbolic and error functions correctly rounded, through the checked libm path and efloat ([#2301](https://github.com/stillwater-sc/universal/pull/2301))
 - **takum_log**: trig, hyperbolic and error functions rounded in the log domain, with the condition number in the margin ([#2303](https://github.com/stillwater-sc/universal/pull/2303))
 - **lns**: check every libm result, and evaluate erf and erfc through the engine; the width-class baseline is retaken ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
+- **lns**: LookupAddSub correctly rounded through a checked table correction, 1.5 to 9 times faster; the add/sub test reference holds past double's range ([#2308](https://github.com/stillwater-sc/universal/pull/2308))
+- **takum_log**: the level-4 conversion test builds e exactly, as exp(1) ([#2307](https://github.com/stillwater-sc/universal/pull/2307))
 
 ### CI/CD
 

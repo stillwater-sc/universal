@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-23**: [lns LookupAddSub Correctly Rounded, and the takum_log Level-4 Test (issues #2304, #2305)](./2026-12-23_lns_lookup_correctly_rounded.md)
+  - Status: #2304 and #2305 closed -- PRs #2307 and #2308 merged
 - **2026-12-22**: [takum, takum_log and lns Functions Through double (issue #2294)](./2026-12-22_takum_lns_through_double.md)
   - Status: #2294 closed -- PRs #2301, #2303 and #2302 merged; #2304 and #2305 filed
 - **2026-12-21**: [Mathlib Width Classes, Phase 2 Part 3 (issue #2282)](./2026-12-21_mathlib_width_phase2_part3.md)
@@ -375,4 +377,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-23
