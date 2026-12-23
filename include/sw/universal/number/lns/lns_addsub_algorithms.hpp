@@ -328,30 +328,34 @@ private:
 	// d in [-(i+1)*step, -i*step]; u_i = 2^(-i*step) is u at its end nearest 0.
 	//   sb_add: f'' = ln2 * u/(1+u)^2, f' = u/(1+u), both largest at u_i (u <= 1)
 	//   sb_sub: |f''| = ln2 * u/(1-u)^2, |f'| = u/(1-u), both largest at u_i
-	// Linear interpolation is within step^2/8 * max|f''| of f on the cell; the
-	// slope bounds the error of placing d in the cell. 1/64 of slack covers the
-	// rounding of u_i itself. Cell 0 of sb_sub is unbounded: never used.
+	// Linear interpolation is within step^2/8 * max|f''| of f on the cell, and
+	// the slope times (|d| + 1) * 2^-50, |d| <= (i+1)*step, bounds the error of
+	// placing d in the cell. 1/64 of slack covers the rounding of u_i. Stored as
+	// float, rounded up, so a table of 2^IndexBits doubles carries 2^IndexBits
+	// floats of bounds (4 KB at the default 1024). Cell 0 of sb_sub is
+	// unbounded: never used.
 	static constexpr double ln2 = 0.693147180559945309417232121458176568;
-	static constexpr std::array<double, table_entries> make_bound(bool add, bool curvature) {
-		std::array<double, table_entries> b{};
+	static constexpr std::array<float, table_entries> make_bound(bool add) {
+		std::array<float, table_entries> b{};
 		for (std::size_t i = 0; i < table_entries; ++i) {
+			if (!add && i == 0) { b[i] = 0.0f; continue; }
 			const double u = sw::math::constexpr_math::exp2(-double(i) * step);
 			const double w = add ? 1.0 + u : 1.0 - u;
-			if (!add && i == 0) { b[i] = 0.0; continue; }
-			b[i] = (curvature ? step * step / 8.0 * ln2 * u / (w * w) : u / w) * (1.0 + 1.0 / 64.0);
+			const double curvature = step * step / 8.0 * ln2 * u / (w * w);
+			const double slope = u / w;
+			const double bound = (curvature + slope * (double(i + 1u) * step + 1.0) * 0x1p-50) * (1.0 + 1.0 / 64.0);
+			b[i] = static_cast<float>(bound * (1.0 + 0x1p-20));   // float rounds by 2^-24 at most: still above bound
 		}
 		return b;
 	}
-	static constexpr auto add_curvature = make_bound(true, true);
-	static constexpr auto add_slope     = make_bound(true, false);
-	static constexpr auto sub_curvature = make_bound(false, true);
-	static constexpr auto sub_slope     = make_bound(false, false);
+	static constexpr auto add_bound = make_bound(true);
+	static constexpr auto sub_bound = make_bound(false);
 
 public:
 	// The table's estimate of the scaled correction t = 2^rbits * log2(1 +- 2^-d),
 	// d = dk / 2^rbits, with a bound on its error, for lns_rounding::addsub. The
-	// bound sums the interpolation error of the cell, the slope times the error
-	// of placing d in it, an error of 2^-40 (relative, plus absolute) in each of
+	// bound sums the cell's bound above (interpolation, and the placing of d in
+	// the cell), an error of 2^-40 (relative, plus absolute) in each of
 	// the two table entries, generous for constexpr_math's log2 and exp2, and
 	// the rounding of the mul-add and the scaling. No estimate in sb_sub's cell
 	// 0 (cancellation), past the table, or past rbits 44, where the scaling
@@ -375,8 +379,7 @@ public:
 			const double lo = tab[idx], hi = tab[idx + 1u];
 			const double c = lo + frac * (hi - lo);
 			const double alo = lo < 0.0 ? -lo : lo, ahi = hi < 0.0 ? -hi : hi;
-			const double err = (effectiveAdd ? add_curvature[idx] : sub_curvature[idx])
-			                 + (effectiveAdd ? add_slope[idx] : sub_slope[idx]) * (abs_d + 1.0) * 0x1p-50
+			const double err = double(effectiveAdd ? add_bound[idx] : sub_bound[idx])
 			                 + (alo + ahi + 1.0) * 0x1p-40;
 			t = c * scale;
 			const double at = t < 0.0 ? -t : t;
@@ -1229,9 +1232,12 @@ using lns_addsub_algorithm_t = typename lns_addsub_traits<Lns>::type;
 // Per-algorithm tolerance contract (for regression suite consumers)
 // ============================================================================
 //
-// Each policy advertises an upper bound on its **log-domain** error in
-// sb_add(d) / sb_sub(d), so a regression test that must work with any
-// configured algorithm can derive the right value-domain tolerance.
+// Each policy advertises an upper bound on the **log-domain** error of its
+// add_assign / sub_assign results, so a regression test that must work with
+// any configured algorithm can derive the right value-domain tolerance. For
+// most policies that is the error of their sb_add(d) / sb_sub(d). A bound of
+// 0 means the results are correctly rounded: LookupAddSub's are (#2305),
+// though its sb_add / sb_sub remain the raw table approximations.
 //
 // We track log-domain rather than value-domain error because of the
 // encoding-boundary amplification:

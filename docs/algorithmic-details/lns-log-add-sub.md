@@ -193,7 +193,8 @@ sb_add(d):
 
 Default `IndexBits = min(rbits + 2, 10)`: caps the table at 1024 entries
 (8 KB doubles) so a 64-bit `lns` does not try to allocate a 4-million-entry
-table. Users raise `IndexBits` for tighter accuracy.
+table. With `sb_sub`'s table and a 4 KB float error bound for each, the
+default takes 24 KB. Users raise `IndexBits` for tighter accuracy.
 
 `sb_sub` is the same idea, *except* the lowest cell (`|d| < step`) falls
 back to direct `cm::log2` / `cm::exp2`: linear interpolation across the
@@ -498,7 +499,7 @@ Reading the panels:
 |-----------------------------------------------------------------|---------------------------|
 | just needs the lns API to work, no perf concern                  | `DoubleTripAddSub` (default) |
 | needs full precision, can afford 2 transcendentals per op       | `DirectEvaluationAddSub`  |
-| has SRAM for a 1-8 KB table, wants correct rounding at low cost | `LookupAddSub` (default IndexBits) |
+| has SRAM for a 24 KB table, wants correct rounding at low cost  | `LookupAddSub` (default IndexBits) |
 | has SRAM for > 100 KB, rbits 16 or more                         | `LookupAddSub<Lns, 16+>`  |
 | is SRAM-constrained, wants ~5e-6 abs error, ok with 1 transcendental | `PolynomialAddSub`   |
 | is energy-constrained, no transcendentals, ok with ~2.5% rel error   | `ArnoldBaileyAddSub` |

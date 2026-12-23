@@ -144,7 +144,8 @@ struct LookupAddSub { /* ... */ };
 ```
 
 `IndexBits` (log2 of table entries) defaults to `min(rbits + 2, 10)` so
-the default table is modest (1024 entries = 8 KB at double precision);
+the default table is modest (1024 entries = 8 KB at double precision, for
+each of `sb_add` and `sb_sub`, plus a 4 KB float error bound for each: 24 KB);
 users override per instantiation to trade accuracy for SRAM. The
 d-range is `[-rbits-2, 0]` because past that point the correction is
 below LNS ULP and rounds to 0 anyway.
@@ -372,7 +373,7 @@ configuration in the sweep, and the regression test is
 |----------------------------------------------------------------------|--------------------------------------|
 | just needs the `lns<>` API to work, no perf concern                  | `DoubleTripAddSub` (default)         |
 | needs full precision, can afford 2 transcendentals per op            | `DirectEvaluationAddSub`             |
-| has SRAM for a 1-8 KB table, wants correct rounding at low cost      | `LookupAddSub` (default `IndexBits`) |
+| has SRAM for a 24 KB table, wants correct rounding at low cost       | `LookupAddSub` (default `IndexBits`) |
 | has SRAM for a >100 KB table, rbits 16 or more                       | `LookupAddSub<Lns, 16+>`             |
 | is SRAM-constrained, wants ~5e-6 abs error, ok with 1 transcendental | `PolynomialAddSub`                   |
 | is energy-constrained, wants no transcendentals, ok with ~2.5% rel error | `ArnoldBaileyAddSub`             |

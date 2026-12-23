@@ -49,9 +49,12 @@ magnitude across configurations. The tolerance has to scale with
 
 ## The trait: `lns_addsub_log_error_bound`
 
-Each shipped algorithm advertises an upper bound on its `sb_add` /
-`sb_sub` error, **in the log domain** (where the bound is independent
-of the LNS resolution):
+Each shipped algorithm advertises an upper bound on the error of its
+`add_assign` / `sub_assign` results, **in the log domain** (where the
+bound is independent of the LNS resolution). For most algorithms that is
+the error of their `sb_add` / `sb_sub`. A bound of 0 means the results
+are correctly rounded: `LookupAddSub`'s are (#2305), though its `sb_add`
+and `sb_sub` remain the raw table approximations:
 
 ```cpp
 template<typename Alg>
