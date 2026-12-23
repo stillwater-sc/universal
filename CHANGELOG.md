@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **bposit, areal, ereal**: conversion to float, double and long double rounds once, to nearest even. A value just above a midpoint of the target rounded onto the midpoint and then to even: `float(bposit<64,2,0>(1 + 2^-24 + 2^-61))`, `float(areal<80,15>(1 + 2^-24 + 2^-56))`, `float(areal<64,11>(1 + 2^-24 + 2^-51))` and the ereal limbs 1 + 2^-24, 2^-56 gave 1, are 1 + 2^-23; bposit into the float subnormals rounded twice as well. ereal's conversions are no longer `noexcept`: a multi-limb value is rounded through an exact expansion, which allocates ([#2274](https://github.com/stillwater-sc/universal/pull/2274))
 - **takum**: `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p` and `pow` are correctly rounded. `takum<64,3>` results change (`log(1 + 2^-59)` was 0; `exp` was off by up to 64 ULPs), and narrower takums change on the rare arguments where the double result rounded to the wrong neighbour (`takum<48,3>` `log2`) ([#2287](https://github.com/stillwater-sc/universal/pull/2287))
 - **takum_log**: `exp`, `exp2`, `exp10`, `expm1`, `log`, `log2`, `log10`, `log1p` and real-exponent `pow` are correctly rounded in the log domain (the encoding whose l is nearest 2 ln|result|). `takum_log<56,3>` and wider change, narrower ones only where the double result rounded to the wrong neighbour; `pow(negative, takum_log y)` is NaR unless y is +-1 ([#2290](https://github.com/stillwater-sc/universal/pull/2290))
+- **takum**: the trigonometric, hyperbolic and error functions are correctly rounded; `cot(0)` is NaR, and `sin` of a wide-range takum past 2^1024 is a value instead of NaR ([#2301](https://github.com/stillwater-sc/universal/pull/2301))
+- **takum_log**: the trigonometric, hyperbolic and error functions return the encoding nearest the exact log value; a large periodic argument keeps its phase, and `acos(1)`, `acosh(1)` are 0 ([#2303](https://github.com/stillwater-sc/universal/pull/2303))
+- **lns**: functions that fit a double are correctly rounded where libm's result lay near a rounding boundary; erf and erfc of `lns<48,36>` and wider evaluate in efloat ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
 
 ### Added
 
@@ -39,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **native**: Round bposit, areal and ereal to float, double and long double once ([#2274](https://github.com/stillwater-sc/universal/pull/2274))
 - **takum**: exp, log and pow correctly rounded at every width, with a checked libm fast path and efloat behind it ([#2287](https://github.com/stillwater-sc/universal/pull/2287))
 - **takum_log**: exp, log and pow correctly rounded in the log domain, with a checked libm fast path and efloat behind it ([#2290](https://github.com/stillwater-sc/universal/pull/2290))
+- **takum**: trig, hyperbolic and error functions correctly rounded, through the checked libm path and efloat ([#2301](https://github.com/stillwater-sc/universal/pull/2301))
+- **takum_log**: trig, hyperbolic and error functions rounded in the log domain, with the condition number in the margin ([#2303](https://github.com/stillwater-sc/universal/pull/2303))
+- **lns**: check every libm result, and evaluate erf and erfc through the engine; the width-class baseline is retaken ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
 
 ### CI/CD
 
