@@ -49,9 +49,12 @@ magnitude across configurations. The tolerance has to scale with
 
 ## The trait: `lns_addsub_log_error_bound`
 
-Each shipped algorithm advertises an upper bound on its `sb_add` /
-`sb_sub` error, **in the log domain** (where the bound is independent
-of the LNS resolution):
+Each shipped algorithm advertises an upper bound on the error of its
+`add_assign` / `sub_assign` results, **in the log domain** (where the
+bound is independent of the LNS resolution). For most algorithms that is
+the error of their `sb_add` / `sb_sub`. A bound of 0 means the results
+are correctly rounded: `LookupAddSub`'s are (#2305), though its `sb_add`
+and `sb_sub` remain the raw table approximations:
 
 ```cpp
 template<typename Alg>
@@ -70,7 +73,7 @@ struct lns_addsub_log_error_bound<DirectEvaluationAddSub<Lns>> {
 };
 template<typename Lns, unsigned IndexBits>
 struct lns_addsub_log_error_bound<LookupAddSub<Lns, IndexBits>> {
-    static constexpr double value = 1.0e-4;  // default IndexBits
+    static constexpr double value = 0.0;     // correctly rounded (#2305)
 };
 template<typename Lns>
 struct lns_addsub_log_error_bound<PolynomialAddSub<Lns>> {
@@ -132,8 +135,7 @@ How this scales:
 | `Direct, *`             | 0      | -       | -         | bit-exact (`c == cref`) |
 | `Polynomial, 8`         | 1e-5   | 0.0039  | ~3        | ~0.8%                   |
 | `Polynomial, 16`        | 1e-5   | 1.5e-5  | ~3        | bound saturates to ~3e-5|
-| `Lookup, 8`             | 1e-4   | 0.0039  | ~4        | ~1.1%                   |
-| `Lookup, 16`            | 1e-4   | 1.5e-5  | ~9        | bound saturates to ~1e-4|
+| `Lookup, *`             | 0      | -       | -         | bit-exact (`c == cref`, #2305) |
 | `ArnoldBailey, 2`       | 2.5e-2 | 0.25    | 2         | **~41%** (allows boundary flip) |
 | `ArnoldBailey, 8`       | 2.5e-2 | 0.0039  | ~8        | ~2.2%                   |
 | `ArnoldBailey, 16`      | 2.5e-2 | 1.5e-5  | ~1638     | ~2.4% (algo bound dominates) |

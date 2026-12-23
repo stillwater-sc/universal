@@ -42,7 +42,7 @@
 // The shipped algorithms (Phases A, B, C, E, F of #777):
 //   - DoubleTripAddSub                -- default, preserves current behavior
 //   - DirectEvaluationAddSub          -- uses sw::math::constexpr_math::log2/exp2
-//   - LookupAddSub                    -- Mitchell-style precomputed table + linear interp
+//   - LookupAddSub                    -- Mitchell-style precomputed table + linear interp, correctly rounded
 //   - PolynomialAddSub                -- (1+x)/(1-x) substitution + degree-7 odd polynomial
 //   - ArnoldBaileyAddSub              -- piecewise-linear, no transcendentals
 //   - CORDICAddSub                    -- hyperbolic CORDIC; hardware-codesign tier (#783)
@@ -266,6 +266,18 @@ struct DirectEvaluationAddSub {
 // for |d| < step we fall back to direct evaluation via cm::log2/cm::exp2.
 // This preserves accuracy in the cancellation regime at the cost of one
 // transcendental call per sub in that narrow band.
+//
+// Correct rounding (#2305)
+// ------------------------
+// add_assign and sub_assign are correctly rounded, as the default is. The
+// table's interpolated correction comes with a bound on its error (the cell's
+// curvature, the placing of d in the cell, the table entries' rounding), and
+// is taken when the nearest exponent is clear of a tie by that bound. Else the
+// sum goes on to lns_rounding::addsub's double path and efloat. With the
+// default IndexBits the table answers 92% of the sums that reach it at rbits 3,
+// 96% to 99% at rbits 4 to 12, 82% at rbits 16 and 50% at rbits 24, where only
+// the cells far from d = 0 are fine enough; IndexBits 16 takes rbits 16 back to
+// 99.7%. sb_add and sb_sub remain the raw table approximations.
 
 template<typename Lns,
          unsigned IndexBits = ((Lns::rbits + 2u < 10u) ? Lns::rbits + 2u : 10u)>
@@ -312,7 +324,70 @@ private:
 	static constexpr auto add_table = make_add_table();
 	static constexpr auto sub_table = make_sub_table();
 
+	// Per-cell error bounds for the correctly rounded path (#2305). Cell i spans
+	// d in [-(i+1)*step, -i*step]; u_i = 2^(-i*step) is u at its end nearest 0.
+	//   sb_add: f'' = ln2 * u/(1+u)^2, f' = u/(1+u), both largest at u_i (u <= 1)
+	//   sb_sub: |f''| = ln2 * u/(1-u)^2, |f'| = u/(1-u), both largest at u_i
+	// Linear interpolation is within step^2/8 * max|f''| of f on the cell, and
+	// the slope times (|d| + 1) * 2^-50, |d| <= (i+1)*step, bounds the error of
+	// placing d in the cell. 1/64 of slack covers the rounding of u_i. Stored as
+	// float, rounded up, so a table of 2^IndexBits doubles carries 2^IndexBits
+	// floats of bounds (4 KB at the default 1024). Cell 0 of sb_sub is
+	// unbounded: never used.
+	static constexpr double ln2 = 0.693147180559945309417232121458176568;
+	static constexpr std::array<float, table_entries> make_bound(bool add) {
+		std::array<float, table_entries> b{};
+		for (std::size_t i = 0; i < table_entries; ++i) {
+			if (!add && i == 0) { b[i] = 0.0f; continue; }
+			const double u = sw::math::constexpr_math::exp2(-double(i) * step);
+			const double w = add ? 1.0 + u : 1.0 - u;
+			const double curvature = step * step / 8.0 * ln2 * u / (w * w);
+			const double slope = u / w;
+			const double bound = (curvature + slope * (double(i + 1u) * step + 1.0) * 0x1p-50) * (1.0 + 1.0 / 64.0);
+			b[i] = static_cast<float>(bound * (1.0 + 0x1p-20));   // float rounds by 2^-24 at most: still above bound
+		}
+		return b;
+	}
+	static constexpr auto add_bound = make_bound(true);
+	static constexpr auto sub_bound = make_bound(false);
+
 public:
+	// The table's estimate of the scaled correction t = 2^rbits * log2(1 +- 2^-d),
+	// d = dk / 2^rbits, with a bound on its error, for lns_rounding::addsub. The
+	// bound sums the cell's bound above (interpolation, and the placing of d in
+	// the cell), an error of 2^-40 (relative, plus absolute) in each of
+	// the two table entries, generous for constexpr_math's log2 and exp2, and
+	// the rounding of the mul-add and the scaling. No estimate in sb_sub's cell
+	// 0 (cancellation), past the table, or past rbits 44, where the scaling
+	// leaves no room in a double.
+	static constexpr bool scaled_correction(std::int64_t dk, bool effectiveAdd, double& t, double& margin) {
+		if constexpr (Lns::rbits > 44u) {
+			(void)dk; (void)effectiveAdd; (void)t; (void)margin;
+			return false;
+		}
+		else {
+			constexpr double scale = double(std::uint64_t(1) << Lns::rbits);
+			if (dk <= 0) return false;
+			const double abs_d = double(dk) / scale;   // exact: dk < 2^53, scale a power of 2
+			if (abs_d >= d_range) return false;
+			const double idx_f = abs_d / step;
+			const std::size_t idx = static_cast<std::size_t>(idx_f);
+			if (idx >= table_entries) return false;
+			if (!effectiveAdd && idx == 0) return false;
+			const auto& tab = effectiveAdd ? add_table : sub_table;
+			const double frac = idx_f - double(idx);
+			const double lo = tab[idx], hi = tab[idx + 1u];
+			const double c = lo + frac * (hi - lo);
+			const double alo = lo < 0.0 ? -lo : lo, ahi = hi < 0.0 ? -hi : hi;
+			const double err = double(effectiveAdd ? add_bound[idx] : sub_bound[idx])
+			                 + (alo + ahi + 1.0) * 0x1p-40;
+			t = c * scale;
+			const double at = t < 0.0 ? -t : t;
+			margin = err * scale + (at + 1.0) * 0x1p-50;
+			return true;
+		}
+	}
+
 	// Linear interp: log2(1 + 2^d) for d <= 0. The shared dispatcher in
 	// detail::gauss_log_add only invokes sb_add with finite d <= 0.
 	static constexpr double sb_add(double d) {
@@ -343,13 +418,15 @@ public:
 		return sub_table[idx] + frac * (sub_table[idx + 1u] - sub_table[idx]);
 	}
 
+	// Correctly rounded (#2305): the table's estimate is taken when it is clear
+	// of a tie by its error bound, and otherwise the sum goes to the default's
+	// double path and efloat. sb_add and sb_sub above stay the raw table
+	// approximations, for callers that want them.
 	static constexpr Lns& add_assign(Lns& lhs, const Lns& rhs) {
-		double result = detail::gauss_log_add<LookupAddSub>(double(lhs), double(rhs));
-		return lhs = result;
+		return lns_rounding::addsub<Lns, LookupAddSub>(lhs, rhs, false);
 	}
 	static constexpr Lns& sub_assign(Lns& lhs, const Lns& rhs) {
-		double result = detail::gauss_log_add<LookupAddSub>(double(lhs), double(-rhs));
-		return lhs = result;
+		return lns_rounding::addsub<Lns, LookupAddSub>(lhs, rhs, true);
 	}
 };
 
@@ -1155,9 +1232,12 @@ using lns_addsub_algorithm_t = typename lns_addsub_traits<Lns>::type;
 // Per-algorithm tolerance contract (for regression suite consumers)
 // ============================================================================
 //
-// Each policy advertises an upper bound on its **log-domain** error in
-// sb_add(d) / sb_sub(d), so a regression test that must work with any
-// configured algorithm can derive the right value-domain tolerance.
+// Each policy advertises an upper bound on the **log-domain** error of its
+// add_assign / sub_assign results, so a regression test that must work with
+// any configured algorithm can derive the right value-domain tolerance. For
+// most policies that is the error of their sb_add(d) / sb_sub(d). A bound of
+// 0 means the results are correctly rounded: LookupAddSub's are (#2305),
+// though its sb_add / sb_sub remain the raw table approximations.
 //
 // We track log-domain rather than value-domain error because of the
 // encoding-boundary amplification:
@@ -1175,7 +1255,7 @@ using lns_addsub_algorithm_t = typename lns_addsub_traits<Lns>::type;
 //
 //   DoubleTripAddSub          -- 0 (correctly rounded at every width since #2128)
 //   DirectEvaluationAddSub    -- 0 (oracle, by construction)
-//   LookupAddSub<Lns, 10>     -- ~1e-4 log-domain at default IndexBits
+//   LookupAddSub<Lns, N>      -- 0 (correctly rounded since #2305: the table, checked by its error bound)
 //   PolynomialAddSub          -- ~5e-6 log-domain (degree-7 truncation)
 //   ArnoldBaileyAddSub        -- ~0.025 log-domain (piecewise-linear secant)
 //
@@ -1197,8 +1277,8 @@ struct lns_addsub_log_error_bound<DirectEvaluationAddSub<Lns>> {
 };
 template<typename Lns, unsigned IndexBits>
 struct lns_addsub_log_error_bound<LookupAddSub<Lns, IndexBits>> {
-	// Linear-interp error in sb_add at default IndexBits.
-	static constexpr double value = 1.0e-4;
+	// Correctly rounded since #2305: the table's estimate is checked against its error bound.
+	static constexpr double value = 0.0;
 };
 template<typename Lns>
 struct lns_addsub_log_error_bound<PolynomialAddSub<Lns>> {

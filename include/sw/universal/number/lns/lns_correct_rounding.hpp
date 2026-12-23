@@ -37,6 +37,7 @@
 // The exact reference in verification/lns_rounding_oracle.hpp (#2125) is written separately,
 // with its own margins and decoder, and checks this code over every 8-bit pair and at random.
 #include <cstdint>
+#include <type_traits>
 #include <universal/behavior/arithmetic.hpp>
 #include <universal/number/efloat/efloat.hpp>
 #include <universal/number/efloat/mathlib.hpp>
@@ -347,8 +348,14 @@ constexpr uint64_t toUint64(const E& n) {
 // ---------------------------------------------------------------------------------------------
 // + and -
 
-// lhs = lhs + rhs, or lhs - rhs when subtract, correctly rounded
-template<typename Lns>
+// lhs = lhs + rhs, or lhs - rhs when subtract, correctly rounded.
+// Correction, when not void, offers a cheaper first estimate of the scaled correction term
+// t = 2^rbits * log2(1 +- 2^-d), d = dk / 2^rbits, ahead of the double fast path below:
+//     static constexpr bool scaled_correction(int64_t dk, bool effectiveAdd, double& t, double& margin);
+// It returns false when it has no estimate, and otherwise t and a bound on |t - exact t|. The
+// estimate is accepted only when the nearest integer to t is clear of a tie by that margin, so
+// the result stays correctly rounded; else the sum goes on to the double path and efloat (#2305)
+template<typename Lns, typename Correction = void>
 constexpr Lns& addsub(Lns& lhs, const Lns& rhs, bool subtract) {
 	constexpr unsigned nbits = Lns::nbits;
 	constexpr unsigned rbits = Lns::rbits;
@@ -384,6 +391,14 @@ constexpr Lns& addsub(Lns& lhs, const Lns& rhs, bool subtract) {
 		else {   // the threshold passes int64: compare in double, 1/64 clear of it
 			const double threshold = (static_cast<double>(rbits) + 2.0) * sw::math::constexpr_math::exp2(static_cast<double>(rbits));
 			if (static_cast<double>(dk) >= threshold * (1.0 + 1.0 / 64.0)) { encodeInt(ka, negative, lhs); return lhs; }
+		}
+		if constexpr (!std::is_void_v<Correction>) {
+			double t = 0.0, margin = 0.0;
+			if (Correction::scaled_correction(dk, effectiveAdd, t, margin)) {
+				const double n = roundHalfUp(t);
+				const double distance = (t > n) ? t - n : n - t;
+				if (distance < 0.5 - margin) { encodeInt(ka + static_cast<int64_t>(n), negative, lhs); return lhs; }
+			}
 		}
 		if constexpr (rbits <= 44u) {
 			const double d = static_cast<double>(dk) * sw::math::constexpr_math::exp2(-static_cast<double>(rbits));

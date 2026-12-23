@@ -144,7 +144,8 @@ struct LookupAddSub { /* ... */ };
 ```
 
 `IndexBits` (log2 of table entries) defaults to `min(rbits + 2, 10)` so
-the default table is modest (1024 entries = 8 KB at double precision);
+the default table is modest (1024 entries = 8 KB at double precision, for
+each of `sb_add` and `sb_sub`, plus a 4 KB float error bound for each: 24 KB);
 users override per instantiation to trade accuracy for SRAM. The
 d-range is `[-rbits-2, 0]` because past that point the correction is
 below LNS ULP and rounds to 0 anyway.
@@ -153,6 +154,15 @@ below LNS ULP and rounds to 0 anyway.
 lowest-cell cancellation regime (`|d| < step`) where linear
 interpolation has unbounded error. This costs one transcendental pair
 per sub but only in that narrow band.
+
+`add_assign` and `sub_assign` are correctly rounded, like the default
+(#2305). Each table cell carries a bound on its interpolation error, and
+the table's result is taken only when the nearest exponent is clear of a
+tie by that bound. Otherwise the sum falls back to the default's double
+path and efloat. With the default `IndexBits` the table answers 92% of
+the sums that reach it at rbits 3, 96% to 99% at rbits 4 to 12, 82% at
+rbits 16 and 50% at rbits 24. `IndexBits = 16` raises rbits 16 to 99.7%.
+`sb_add` and `sb_sub` remain the raw table approximations.
 
 ### 4. `PolynomialAddSub`
 
@@ -363,8 +373,8 @@ configuration in the sweep, and the regression test is
 |----------------------------------------------------------------------|--------------------------------------|
 | just needs the `lns<>` API to work, no perf concern                  | `DoubleTripAddSub` (default)         |
 | needs full precision, can afford 2 transcendentals per op            | `DirectEvaluationAddSub`             |
-| has SRAM for a 1-8 KB table, wants ~5e-5 rel error                   | `LookupAddSub` (default `IndexBits`) |
-| has SRAM for a >100 KB table, wants 1-2 ULP accuracy                 | `LookupAddSub<Lns, 16+>`             |
+| has SRAM for a 24 KB table, wants correct rounding at low cost       | `LookupAddSub` (default `IndexBits`) |
+| has SRAM for a >100 KB table, rbits 16 or more                       | `LookupAddSub<Lns, 16+>`             |
 | is SRAM-constrained, wants ~5e-6 abs error, ok with 1 transcendental | `PolynomialAddSub`                   |
 | is energy-constrained, wants no transcendentals, ok with ~2.5% rel error | `ArnoldBaileyAddSub`             |
 | is targeting FPGA / ASIC and wants the cost model that matches       | `CORDICAddSub` (or `CORDICAddSub<Lns, K>` for a truncated iteration budget) |
@@ -420,7 +430,7 @@ Sample output for `lns<24, 16, uint32_t>` on a desktop x86_64 build:
 |---------------------|-----------------|--------------------------|
 | DoubleTrip          | ~1.6 M ops/sec  | 0                        |
 | DirectEvaluation    | ~1.1 M ops/sec  | 0 (oracle)               |
-| Lookup              | ~1.1 M ops/sec  | ~9.5e-5                  |
+| Lookup              | ~1.9 M ops/sec  | 0 (correctly rounded, #2305) |
 | Polynomial          | ~1.1 M ops/sec  | ~1.1e-5                  |
 | ArnoldBailey        | ~1.1 M ops/sec  | ~5e-2                    |
 | CORDIC              | ~0.9 M ops/sec  | ~3.2e-5                  |

@@ -193,13 +193,23 @@ sb_add(d):
 
 Default `IndexBits = min(rbits + 2, 10)`: caps the table at 1024 entries
 (8 KB doubles) so a 64-bit `lns` does not try to allocate a 4-million-entry
-table. Users raise `IndexBits` for tighter accuracy.
+table. With `sb_sub`'s table and a 4 KB float error bound for each, the
+default takes 24 KB. Users raise `IndexBits` for tighter accuracy.
 
 `sb_sub` is the same idea, *except* the lowest cell (`|d| < step`) falls
 back to direct `cm::log2` / `cm::exp2`: linear interpolation across the
 cancellation singularity has unbounded error. This is a common pattern --
 five of the eight algorithms use the same direct-eval fallback in
 `d in (-1, 0)`.
+
+`add_assign` and `sub_assign` are correctly rounded, like the default
+(#2305). Each table cell carries a bound on its interpolation error, and
+the table's result is taken only when the nearest exponent is clear of a
+tie by that bound. Otherwise the sum falls back to the default's double
+path and efloat. With the default `IndexBits` the table answers 92% of
+the sums that reach it at rbits 3, 96% to 99% at rbits 4 to 12, 82% at
+rbits 16 and 50% at rbits 24. `IndexBits = 16` raises rbits 16 to 99.7%.
+`sb_add` and `sb_sub` remain the raw table approximations.
 
 References: Mitchell 1962 (the foundational paper).
 
@@ -489,8 +499,8 @@ Reading the panels:
 |-----------------------------------------------------------------|---------------------------|
 | just needs the lns API to work, no perf concern                  | `DoubleTripAddSub` (default) |
 | needs full precision, can afford 2 transcendentals per op       | `DirectEvaluationAddSub`  |
-| has SRAM for a 1-8 KB table, wants ~1e-4 log-domain error       | `LookupAddSub` (default IndexBits) |
-| has SRAM for > 100 KB, wants 1-2 ULP                            | `LookupAddSub<Lns, 16+>`  |
+| has SRAM for a 24 KB table, wants correct rounding at low cost  | `LookupAddSub` (default IndexBits) |
+| has SRAM for > 100 KB, rbits 16 or more                         | `LookupAddSub<Lns, 16+>`  |
 | is SRAM-constrained, wants ~5e-6 abs error, ok with 1 transcendental | `PolynomialAddSub`   |
 | is energy-constrained, no transcendentals, ok with ~2.5% rel error   | `ArnoldBaileyAddSub` |
 | is FPGA / ASIC and wants the matching cost model                | `CORDICAddSub` (or `CORDICAddSub<Lns, K>` for a truncated budget) |
@@ -538,14 +548,14 @@ rel_tol   = 2^(ulp_shift * log_ulp) - 1                  // value-domain relativ
 
 This is exposed as the helper `lns_eq_within_alg_tolerance(c, cref)`.
 Bit-exact comparison is the default (zero tolerance) when the active
-algorithm is `DoubleTripAddSub` or `DirectEvaluationAddSub`. The shipped
+algorithm is `DoubleTripAddSub`, `DirectEvaluationAddSub` or `LookupAddSub`. The shipped
 bounds are:
 
 | Algorithm                 | Log-domain bound          | Source                          |
 |---------------------------|---------------------------|---------------------------------|
 | DoubleTripAddSub          | 0                         | correctly rounded (#2128)       |
 | DirectEvaluationAddSub    | 0                         | oracle by construction          |
-| LookupAddSub              | 1e-4                      | linear-interp at default IndexBits |
+| LookupAddSub              | 0                         | correctly rounded: table checked by its error bound (#2305) |
 | PolynomialAddSub          | 1e-5                      | degree-7 truncation (x^9/9 at x=1/3) |
 | ArnoldBaileyAddSub        | 2.5e-2                    | piecewise-linear secant worst case |
 | CORDICAddSub<Lns, N>      | `4 * 2^-min(N, 60)`        | hyperbolic CORDIC engineering envelope |
