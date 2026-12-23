@@ -209,14 +209,37 @@ int VerifyIntegersInexact(bool reportTestCases) {
 			}
 		}
 	}
-	// and the powers of the value base ARE exact: e, 1/e, sqrt(e)
-	TL e_val(2.718281828459045235360287471352662497757);
-	auto d = TL::Codec::decode(e_val.magnitude_bits());
-	if (d.c != 2 || d.M_bits != 0) {
-		++nrOfFailedTests;
-		if (reportTestCases) {
-			std::cout << "FAIL e should encode exactly as l == 2, got c=" << d.c
-			          << " M=" << d.M_bits << '\n';
+	// and the powers of the value base ARE exact: e, 1/e, sqrt(e).
+	// They are built exactly, not from a double literal: double(e) is about
+	// e - 1.4e-16, so its l = 2 ln(double(e)) is about 2 - 1.06e-16, and from
+	// nbits = 64 the 58 fraction bits resolve it to just below l == 2 (#2304).
+	// exp(1) is exact: 1 is l == 0, and exp is correctly rounded in the log
+	// domain, so L = 2 ln(e) = 2 with nothing to round.  The reciprocal negates
+	// l and sqrt halves it, both exactly.
+	const TL e_val = exp(one);
+	const TL inv_e = TL(1.0) / e_val;
+	const TL sqrt_e = sqrt(e_val);
+	struct { const char* name; TL v; int64_t c; } powers[] = {
+		{ "e", e_val, 2 }, { "1/e", inv_e, -2 }, { "sqrt(e)", sqrt_e, 1 }
+	};
+	for (const auto& pw : powers) {
+		auto d = TL::Codec::decode(pw.v.magnitude_bits());
+		if (pw.v.sign() || d.c != pw.c || d.M_bits != 0) {
+			++nrOfFailedTests;
+			if (reportTestCases) {
+				std::cout << "FAIL " << pw.name << " should encode exactly as l == " << pw.c
+				          << ", got sign=" << pw.v.sign() << " c=" << d.c << " M=" << d.M_bits << '\n';
+			}
+		}
+	}
+	// and e is the e of a double, to the double's precision or the format's
+	{
+		const double ref = 2.718281828459045235360287471352662497757;
+		const double rel = std::fabs((double(e_val) - ref) / ref);
+		const double tol = std::ldexp(1.0, -static_cast<int>(nbits <= 32 ? nbits - 8 : 50));
+		if (!(rel < tol)) {
+			++nrOfFailedTests;
+			if (reportTestCases) std::cout << "FAIL exp(1) = " << double(e_val) << " is not e: relerr " << rel << '\n';
 		}
 	}
 	return nrOfFailedTests;
