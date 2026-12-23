@@ -13,6 +13,26 @@
 
 namespace sw { namespace universal {
 
+// The reference for a + b (or a - b when subtract). Within double's range it is
+// the double sum, converted once: independent of the lns add/sub engine. Past
+// it, an operand or the sum is inf or 0 in double, and converting that gives a
+// range endpoint or zero where the correctly rounded answer is a value
+// (lns<13,0>: 1 + 2^1024 gave maxpos). There the reference is the correctly
+// rounded engine, lns_rounding::addsub (#2308).
+template<typename LnsType>
+LnsType lns_addsub_reference(const LnsType& a, const LnsType& b, bool subtract) {
+	const double da = double(a), db = double(b);
+	const double ref = subtract ? da - db : da + db;
+	auto represented = [](const LnsType& v, double d) {
+		return v.isnan() || v.iszero() || (d != 0.0 && d - d == 0.0);   // finite and nonzero
+	};
+	const bool sumRepresented = (ref - ref == 0.0) && (ref != 0.0 || da == (subtract ? db : -db));
+	if (represented(a, da) && represented(b, db) && (sumRepresented || ref != ref)) return LnsType(ref);
+	LnsType r = a;
+	lns_rounding::addsub(r, b, subtract);
+	return r;
+}
+
 template<typename LnsType, std::enable_if_t<is_lns<LnsType>, bool> = true>
 int VerifyAddition(bool reportTestCases) {
 	constexpr size_t nbits = LnsType::nbits;
@@ -36,7 +56,7 @@ int VerifyAddition(bool reportTestCases) {
 				std::cerr << da << " + " << db << " = " << ref << " which is not in range " << range(a) << '\n';
 			}
 			c    = a + b;
-			cref = ref;
+			cref = lns_addsub_reference(a, b, false);
 			// Use the per-algorithm tolerance contract: bit-exact for
 			// DoubleTrip / Direct / Lookup, value-domain relative tolerance for
 			// the approximate algorithms (Polynomial, ArnoldBailey, CORDIC).
@@ -82,7 +102,7 @@ int VerifySubtraction(bool reportTestCases) {
 				std::cerr << da << " - " << db << " = " << ref << " which is not in range " << range(a) << '\n';
 			}
 			c    = a - b;
-			cref = ref;
+			cref = lns_addsub_reference(a, b, true);
 			// Per-algorithm tolerance: see lns_eq_within_alg_tolerance.
 			if (!lns_eq_within_alg_tolerance(c, cref)) {
 				++nrOfFailedTestCases;

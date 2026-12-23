@@ -8,6 +8,14 @@
 #include <universal/number/lns/lns.hpp>
 #include <universal/verification/lns_test_suite.hpp>
 
+namespace sw { namespace universal {
+	// past double's range (maxpos 2^2047), with the correctly rounded table policy (#2305, #2308)
+	template<>
+	struct lns_addsub_traits<lns<13, 0, std::uint16_t>> {
+		using type = LookupAddSub<lns<13, 0, std::uint16_t>>;
+	};
+} }
+
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
 // REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
@@ -78,6 +86,8 @@ try {
 #endif
 
 #if REGRESSION_LEVEL_3
+	// past double's range, LookupAddSub selected: the reference is correctly rounded there (#2308)
+	nrOfFailedTestCases += ReportTestResult(VerifySubtraction<lns<13, 0, std::uint16_t>>(reportTestCases), "lns<13,0,uint16_t> Lookup", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_4

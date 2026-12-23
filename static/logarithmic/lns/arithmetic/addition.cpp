@@ -35,7 +35,41 @@ namespace sw::universal {
 	    using type = PolynomialAddSub<lns<8, 3, std::uint8_t>>;
 	    //using type = ArnoldBaileyAddSub<lns<8, 3, std::uint8_t>>;
     };
+	// past double's range (maxpos 2^2047), with the correctly rounded table policy (#2305, #2308)
+	template<>
+	struct lns_addsub_traits<lns<13, 0, std::uint16_t>> {
+		using type = LookupAddSub<lns<13, 0, std::uint16_t>>;
+	};
 
+}
+
+// The add/sub reference past double's range (#2308). VerifyAddition built it from
+// double(a) + double(b), so 1 + 2^1024 overflowed to inf and the reference became
+// maxpos, failing a correctly rounded sum. lns_addsub_reference uses the
+// correctly rounded engine there, and the double sum everywhere else.
+int VerifyReferencePastDouble(bool reportTestCases) {
+	using namespace sw::universal;
+	using L = lns<13, 0, std::uint16_t>;
+	int nrOfFailedTestCases = 0;
+	auto pow2 = [](int k) { L v; v.setbits(static_cast<std::uint64_t>(k) & 0xFFFu); return v; };   // 2^k, k in [-2048, 2047]
+	struct Case { L a, b; bool subtract; L expected; const char* name; };
+	const Case cases[] = {
+		{ pow2(0),    pow2(1024),  false, pow2(1024),   "1 + 2^1024" },
+		{ pow2(0),    pow2(1024),  true,  -pow2(1024),  "1 - 2^1024" },
+		{ pow2(1024), pow2(1024),  false, pow2(1025),   "2^1024 + 2^1024" },
+		{ pow2(2000), -pow2(1999), false, pow2(1999),   "2^2000 + -2^1999" },
+		{ pow2(-1100), pow2(0),    false, pow2(0),      "2^-1100 + 1" },
+		{ pow2(1),    pow2(0),     false, L(3.0),       "2 + 1, within double's range" },
+	};
+	for (const auto& c : cases) {
+		const L ref = lns_addsub_reference(c.a, c.b, c.subtract);
+		const L got = c.subtract ? c.a - c.b : c.a + c.b;
+		if (!(ref == c.expected) || !(got == c.expected)) {
+			++nrOfFailedTestCases;
+			if (reportTestCases) std::cerr << "FAIL " << c.name << ": reference " << ref << ", sum " << got << ", expected " << c.expected << '\n';
+		}
+	}
+	return nrOfFailedTestCases;
 }
 
 /*
@@ -143,6 +177,8 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyReferencePastDouble(reportTestCases), "lns<13,0,uint16_t>", "reference past double's range");
+
 	using LNS4_1_sat = lns<4, 1, std::uint8_t>;
 	using LNS4_2_sat = lns<4, 2, std::uint8_t>;
 	using LNS5_2_sat = lns<5, 2, std::uint8_t>;
@@ -164,6 +200,8 @@ try {
 #endif
 
 #if REGRESSION_LEVEL_3
+	// past double's range, LookupAddSub selected: the reference is correctly rounded there (#2308)
+	nrOfFailedTestCases += ReportTestResult(VerifyAddition<lns<13, 0, std::uint16_t>>(reportTestCases), "lns<13,0,uint16_t> Lookup", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_4
