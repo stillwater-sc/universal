@@ -150,6 +150,59 @@ namespace sw { namespace universal {
 		return nrOfFailedTestCases;
 	}
 
+	// LookupAddSub is correctly rounded (#2305): it must equal the default,
+	// DoubleTripAddSub, encoding for encoding, on every pair (exhaustive) or on
+	// nrSamples pairs drawn from a fixed seed. Both add and sub. No cap on the
+	// count: a tolerance check hid a 1-ULP misrounding here before.
+	template<typename LnsType, typename Alg>
+	int VerifyCorrectlyRounded(bool reportTestCases, std::uint64_t nrSamples = 0) {
+		using Ref = DoubleTripAddSub<LnsType>;
+		constexpr unsigned nbits = LnsType::nbits;
+		static_assert(nbits < 64, "the sweep needs nbits < 64");
+		constexpr std::uint64_t NR_ENCODINGS = std::uint64_t(1) << nbits;
+		int nrOfFailedTestCases = 0;
+		auto same = [](const LnsType& x, const LnsType& y) {
+			for (unsigned b = 0; b < nbits; ++b) if (x.at(b) != y.at(b)) return false;
+			return true;
+		};
+		auto one = [&](std::uint64_t i, std::uint64_t j) {
+			LnsType a; a.setbits(i);
+			LnsType b; b.setbits(j);
+			for (int op = 0; op < 2; ++op) {
+				LnsType c = a, r = a;
+				if (op == 0) { Alg::add_assign(c, b); Ref::add_assign(r, b); }
+				else         { Alg::sub_assign(c, b); Ref::sub_assign(r, b); }
+				if (same(c, r)) continue;
+				++nrOfFailedTestCases;
+				if (reportTestCases && nrOfFailedTestCases <= 8) {
+					std::cout << "FAIL " << type_tag(a) << ' ' << a << (op == 0 ? " + " : " - ") << b
+					          << " = " << c << ", correctly rounded " << r << '\n';
+				}
+			}
+		};
+		if (nrSamples == 0) {
+			for (std::uint64_t i = 0; i < NR_ENCODINGS; ++i)
+				for (std::uint64_t j = 0; j < NR_ENCODINGS; ++j) one(i, j);
+		}
+		else {
+			std::uint64_t state = 0x9E3779B97F4A7C15ull;   // splitmix64, fixed seed
+			auto next = [&state]() {
+				std::uint64_t z = (state += 0x9E3779B97F4A7C15ull);
+				z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+				z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+				return z ^ (z >> 31);
+			};
+			for (std::uint64_t k = 0; k < nrSamples; ++k) {
+				const std::uint64_t i = next() & (NR_ENCODINGS - 1u);
+				// half the pairs close in exponent, where the correction term is largest
+				std::uint64_t j = next() & (NR_ENCODINGS - 1u);
+				if (k & 1u) j = (i ^ (j & 0xFFu)) & (NR_ENCODINGS - 1u);
+				one(i, j);
+			}
+		}
+		return nrOfFailedTestCases;
+	}
+
 	// Convenience wrappers for the original Phase A pairing (Direct vs DoubleTrip)
 	template<typename LnsType>
 	int VerifyAddAlgorithmAgreement(bool reportTestCases, double relTol = 0.05) {
@@ -170,8 +223,7 @@ namespace sw { namespace universal {
 	// algorithm-correctness check. Parameterized on Alg so Phase B's
 	// LookupAddSub can be exercised with the same test bench.
 	// tolScale lets the caller widen tolerances proportionally for less-accurate
-	// algorithms (e.g., LookupAddSub at default IndexBits has ~100x the
-	// per-operation error of DirectEvaluationAddSub for mixed-sign cases).
+	// algorithms (e.g., PolynomialAddSub or CORDICAddSub).
 	template<typename LnsType, typename Alg>
 	int VerifyAlgorithmCornerCases(bool reportTestCases, const char* algName, double tolScale = 1.0) {
 		int failed = 0;
@@ -220,12 +272,14 @@ namespace sw { namespace universal {
 			LnsType r = a; Alg::add_assign(r, b);
 			check("2 + (-1)", 1.0, r, 1e-6);
 		}
-		// (-3) + 5 -> 2
+		// (-3) + 5 -> the encoding nearest the sum of the encoded operands. In
+		// lns<16,8>, -3 encodes as -3.002028 and 5 as 4.994404, whose sum
+		// 1.992376 rounds to 2^(255/256) = 1.994592, not 2 (#2305)
 		{
 			LnsType a(-3.0);
 			LnsType b(5.0);
 			LnsType r = a; Alg::add_assign(r, b);
-			check("-3 + 5", 2.0, r, 1e-6);
+			check("-3 + 5", double(LnsType(double(a) + double(b))), r, 1e-6);
 		}
 		// large dynamic range: 4 + tiny -> ~4 (Lb - La very negative => sb_add ~ 0)
 		{
@@ -413,33 +467,30 @@ try {
 	                                        "lns<6,2,uint8_t> add: Direct vs DoubleTrip", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyAddAlgorithmAgreement<LNS8_2_sat>(reportTestCases, 0.05),
 	                                        "lns<8,2,uint8_t> add: Direct vs DoubleTrip", test_tag);
-	// Phase B cross-validation: LookupAddSub vs DirectEvaluation (the new
-	// table-based algorithm against the constexpr_math reference)
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS5_2_sat,
-	                              LookupAddSub<LNS5_2_sat>,
-	                              DirectEvaluationAddSub<LNS5_2_sat>>(reportTestCases, 0.05)),
-	    "lns<5,2,uint8_t> add: Lookup vs Direct", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS6_2_sat,
-	                              LookupAddSub<LNS6_2_sat>,
-	                              DirectEvaluationAddSub<LNS6_2_sat>>(reportTestCases, 0.05)),
-	    "lns<6,2,uint8_t> add: Lookup vs Direct", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS8_2_sat, 
-                                  LookupAddSub<LNS8_2_sat>, 
-                                  DirectEvaluationAddSub<LNS8_2_sat>>(reportTestCases, 0.05)),
-	    "lns<8,2,uint8_t> add: Lookup vs Direct", test_tag);
+	// Phase B: LookupAddSub is correctly rounded (#2305), so it equals the
+	// default encoding for encoding: exhaustive at the small layouts, sampled
+	// where the table answers most sums (rbits 8, and IndexBits 12) and where
+	// it is too coarse and the fallback answers them (rbits 24)
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS5_2_sat, LookupAddSub<LNS5_2_sat>>(reportTestCases),
+	                                        "lns<5,2,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS6_2_sat, LookupAddSub<LNS6_2_sat>>(reportTestCases),
+	                                        "lns<6,2,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS8_2_sat, LookupAddSub<LNS8_2_sat>>(reportTestCases),
+	                                        "lns<8,2,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<lns<16, 8, std::uint16_t>, LookupAddSub<lns<16, 8, std::uint16_t>>>(reportTestCases, 200000),
+	                                        "lns<16,8,uint16_t>: Lookup == correctly rounded, 200000 sampled pairs", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<lns<16, 8, std::uint16_t>, LookupAddSub<lns<16, 8, std::uint16_t>, 12>>(reportTestCases, 200000),
+	                                        "lns<16,8,uint16_t>: Lookup<12> == correctly rounded, 200000 sampled pairs", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS_HiPrec, LookupAddSub<LNS_HiPrec>>(reportTestCases, 50000),
+	                                        "lns<32,24,uint32_t>: Lookup == correctly rounded, 50000 sampled pairs", test_tag);
 
 	// Corner cases: high-precision lns so encoding rounding doesn't drown out
 	// algorithm-correctness signal. Run for both Direct and Lookup variants.
 	nrOfFailedTestCases += ReportTestResult(VerifyDirectEvalCornerCases<LNS_HiPrec>(reportTestCases),
 	                                        "lns<32,24,uint32_t> Direct corner cases", test_tag);
-	// Lookup at default IndexBits has linear-interpolation error ~ step^2
-	// in sb_sub, dominated near d ~ -1 (the "2 + (-1)" / "(-3) + 5" cases).
-	// Scale tolerance up 200x to match -- this still catches algorithm bugs.
+	// Lookup is correctly rounded (#2305), so it takes Direct's tolerances.
 	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAlgorithmCornerCases<LNS_HiPrec, LookupAddSub<LNS_HiPrec>>(reportTestCases, "Lookup", 200.0)),
+	    (VerifyAlgorithmCornerCases<LNS_HiPrec, LookupAddSub<LNS_HiPrec>>(reportTestCases, "Lookup")),
 	    "lns<32,24,uint32_t> Lookup corner cases", test_tag);
 
 	// Tier 1 catastrophic-cancellation suite: stresses sb_sub near d=0,
@@ -596,16 +647,8 @@ try {
 	                                        "lns<8,3,uint8_t> add: Direct vs DoubleTrip", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySubAlgorithmAgreement<LNS8_3_sat_l2>(reportTestCases, 0.05),
 	                                        "lns<8,3,uint8_t> sub: Direct vs DoubleTrip", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS8_3_sat_l2,
-	                              LookupAddSub<LNS8_3_sat_l2>,
-	                              DirectEvaluationAddSub<LNS8_3_sat_l2>>(reportTestCases, 0.05)),
-	    "lns<8,3,uint8_t> add: Lookup vs Direct", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifySubAlgorithmsAgree<LNS8_3_sat_l2,
-	                              LookupAddSub<LNS8_3_sat_l2>,
-	                              DirectEvaluationAddSub<LNS8_3_sat_l2>>(reportTestCases, 0.05)),
-	    "lns<8,3,uint8_t> sub: Lookup vs Direct", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS8_3_sat_l2, LookupAddSub<LNS8_3_sat_l2>>(reportTestCases),
+	                                        "lns<8,3,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
 #endif
 
 #if REGRESSION_LEVEL_3
@@ -613,23 +656,19 @@ try {
 	using LNS16_8 = lns<16, 8, std::uint16_t>;
 	nrOfFailedTestCases += ReportTestResult(VerifyAddAlgorithmAgreement<LNS9_4_sat>(reportTestCases, 0.05),
 	                                        "lns<9,4,uint8_t> add: Direct vs DoubleTrip", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS9_4_sat,
-	                              LookupAddSub<LNS9_4_sat>,
-	                              DirectEvaluationAddSub<LNS9_4_sat>>(reportTestCases, 0.05)),
-	    "lns<9,4,uint8_t> add: Lookup vs Direct", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS9_4_sat, LookupAddSub<LNS9_4_sat>>(reportTestCases),
+	                                        "lns<9,4,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyDirectEvalCornerCases<LNS16_8>(reportTestCases),
 	                                        "lns<16,8,uint16_t> Direct corner cases", test_tag);
 	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAlgorithmCornerCases<LNS16_8, LookupAddSub<LNS16_8>>(reportTestCases, "Lookup", 200.0)),
+	    (VerifyAlgorithmCornerCases<LNS16_8, LookupAddSub<LNS16_8>>(reportTestCases, "Lookup")),
 	    "lns<16,8,uint16_t> Lookup corner cases", test_tag);
 	// CORDIC coverage at the lns<16,8> hardware-codesign target is handled
 	// by the precision/accuracy assessment tool, which characterizes the
 	// algorithm explicitly across the rbits sweep with convergence curves
 	// and ULP histograms. A corner-case smoke test here would inherit the
-	// existing lns<16,8> encoding-resolution issue ("-3 + 5" rounds to
-	// 1.99459 even under Direct) and so would not distinguish algorithm
-	// regressions from baseline encoding effects.
+	// encoding resolution of lns<16,8> (-3 + 5 is 1.99459, the correctly
+	// rounded sum of the encoded operands, which the corner suite now expects).
 #endif
 
 #if REGRESSION_LEVEL_4
@@ -638,16 +677,8 @@ try {
 	                                        "lns<10,4,uint8_t> add: Direct vs DoubleTrip", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySubAlgorithmAgreement<LNS10_4_sat>(reportTestCases, 0.05),
 	                                        "lns<10,4,uint8_t> sub: Direct vs DoubleTrip", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifyAddAlgorithmsAgree<LNS10_4_sat,
-	                              LookupAddSub<LNS10_4_sat>,
-	                              DirectEvaluationAddSub<LNS10_4_sat>>(reportTestCases, 0.05)),
-	    "lns<10,4,uint8_t> add: Lookup vs Direct", test_tag);
-	nrOfFailedTestCases += ReportTestResult(
-	    (VerifySubAlgorithmsAgree<LNS10_4_sat,
-	                              LookupAddSub<LNS10_4_sat>,
-	                              DirectEvaluationAddSub<LNS10_4_sat>>(reportTestCases, 0.05)),
-	    "lns<10,4,uint8_t> sub: Lookup vs Direct", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectlyRounded<LNS10_4_sat, LookupAddSub<LNS10_4_sat>>(reportTestCases),
+	                                        "lns<10,4,uint8_t>: Lookup == correctly rounded, add and sub", test_tag);
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

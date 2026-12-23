@@ -70,7 +70,7 @@ struct lns_addsub_log_error_bound<DirectEvaluationAddSub<Lns>> {
 };
 template<typename Lns, unsigned IndexBits>
 struct lns_addsub_log_error_bound<LookupAddSub<Lns, IndexBits>> {
-    static constexpr double value = 1.0e-4;  // default IndexBits
+    static constexpr double value = 0.0;     // correctly rounded (#2305)
 };
 template<typename Lns>
 struct lns_addsub_log_error_bound<PolynomialAddSub<Lns>> {
@@ -132,8 +132,7 @@ How this scales:
 | `Direct, *`             | 0      | -       | -         | bit-exact (`c == cref`) |
 | `Polynomial, 8`         | 1e-5   | 0.0039  | ~3        | ~0.8%                   |
 | `Polynomial, 16`        | 1e-5   | 1.5e-5  | ~3        | bound saturates to ~3e-5|
-| `Lookup, 8`             | 1e-4   | 0.0039  | ~4        | ~1.1%                   |
-| `Lookup, 16`            | 1e-4   | 1.5e-5  | ~9        | bound saturates to ~1e-4|
+| `Lookup, *`             | 0      | -       | -         | bit-exact (`c == cref`, #2305) |
 | `ArnoldBailey, 2`       | 2.5e-2 | 0.25    | 2         | **~41%** (allows boundary flip) |
 | `ArnoldBailey, 8`       | 2.5e-2 | 0.0039  | ~8        | ~2.2%                   |
 | `ArnoldBailey, 16`      | 2.5e-2 | 1.5e-5  | ~1638     | ~2.4% (algo bound dominates) |

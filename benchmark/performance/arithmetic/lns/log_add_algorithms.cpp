@@ -317,7 +317,9 @@ try {
 	std::cout << "- DoubleTrip is the legacy placeholder and a useful reference\n";
 	std::cout << "  for what the prior lns implementation cost.\n";
 	std::cout << "- DirectEvaluation is the high-precision software default.\n";
-	std::cout << "- Lookup, Polynomial, and ArnoldBailey trade accuracy for\n";
+	std::cout << "- Lookup is correctly rounded: its table answers when it is\n";
+	std::cout << "  clear of a tie by its error bound, else the default does (#2305).\n";
+	std::cout << "- Polynomial and ArnoldBailey trade accuracy for\n";
 	std::cout << "  reduced cost; see docs/design/lns-add-sub.md for the\n";
 	std::cout << "  decision tree.\n";
 	std::cout << "- CORDIC is the hardware-codesign tier: bit-by-bit refinement\n";

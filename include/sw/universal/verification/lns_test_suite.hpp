@@ -38,8 +38,8 @@ int VerifyAddition(bool reportTestCases) {
 			c    = a + b;
 			cref = ref;
 			// Use the per-algorithm tolerance contract: bit-exact for
-			// DoubleTrip / Direct, value-domain relative tolerance for the
-			// approximate algorithms (Lookup, Polynomial, ArnoldBailey).
+			// DoubleTrip / Direct / Lookup, value-domain relative tolerance for
+			// the approximate algorithms (Polynomial, ArnoldBailey, CORDIC).
 			// See lns_eq_within_alg_tolerance / lns_addsub_log_error_bound
 			// in lns_addsub_algorithms.hpp. Both-NaN is treated as equivalent
 			// inside the helper; one-sided NaN is a fail.
