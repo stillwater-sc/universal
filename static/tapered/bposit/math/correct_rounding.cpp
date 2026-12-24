@@ -15,11 +15,13 @@
 //      comparing that value with the midpoints of the neighboring b-posits, formed exactly
 //      in ereal from the encodings.
 //
-// The library decides most inputs from libm in double and the rest in quad-double.  Each
-// function is run both ways: the default engine, and the quad-double engine alone
-// (engine::qd_only), so the quad-double kernels are verified on every input and not only
-// on the few the fast path leaves them.  16-bit configurations are exhaustive, 32-bit ones
-// sampled.  bposit<64,6,5> never takes the fast path, and is sampled.  Of the 26 functions,
+// The library decides most inputs from libm in double, sqrt, cbrt and the exp and log families
+// next in double-double, and the rest in quad-double.  Each function is run three ways: the
+// default engine, the dd stage with libm off (engine::dd_then_qd), and the quad-double engine
+// alone (engine::qd_only), so the dd and quad-double kernels are verified on every input and not
+// only on the few the earlier stages leave them.  16-bit configurations are exhaustive, 32-bit
+// ones sampled.  bposit<64,6,5> never takes the libm path, so its default engine starts at dd;
+// it is sampled.  Of the 26 functions,
 // erf, erfc and the gamma functions use the oracle's own series (ereal's are double stubs).
 #include <universal/utility/directives.hpp>
 #include <cmath>
@@ -51,8 +53,9 @@ const Oracle& oracle_pi() {
 }
 
 Oracle oracle_erf_positive(const Oracle& a) {
-	// beyond 30, erf is 1 - O(e^-900): 1 for any b-posit, and ereal's exp(-a^2) is lost there
-	if (a > Oracle(30.0)) return Oracle(1.0);
+	// beyond 26, erf is 1 - O(e^-676): 1 for any b-posit.  ereal's limbs are doubles, so the
+	// series is lost there: from a = 26.6, exp(-a^2) underflows double and the sum overflows it
+	if (a > Oracle(26.0)) return Oracle(1.0);
 	const Oracle t = a * a * Oracle(2.0);
 	Oracle term(1.0), sum(1.0);
 	for (int n = 1; n < 4000; ++n) {
@@ -63,7 +66,11 @@ Oracle oracle_erf_positive(const Oracle& a) {
 	return Oracle(2.0) * a * exp(-(a * a)) * sum / sqrt(oracle_pi());
 }
 Oracle oracle_erf(const Oracle& v)  { return v < Oracle(0.0) ? -oracle_erf_positive(-v) : oracle_erf_positive(v); }
-Oracle oracle_erfc(const Oracle& v) { return v < Oracle(0.0) ? Oracle(1.0) + oracle_erf_positive(-v) : Oracle(1.0) - oracle_erf_positive(v); }
+// erfc beyond 26 is below e^-676, far below any b-posit's minpos: a positive stand-in rounds to minpos
+Oracle oracle_erfc(const Oracle& v) {
+	if (v > Oracle(26.0)) return Oracle(std::ldexp(1.0, -1000));
+	return v < Oracle(0.0) ? Oracle(1.0) + oracle_erf_positive(-v) : Oracle(1.0) - oracle_erf_positive(v);
+}
 
 struct fraction { const char* num; const char* den; };
 constexpr fraction bernoulli[30] = {     // B_2k, k = 1 .. 30
@@ -221,6 +228,10 @@ long double ld_tgamma(long double v) {
 template<typename B>
 bool long_double_exact() { return std::numeric_limits<long double>::digits >= static_cast<int>(B::fbits) + 1; }
 
+const char* engine_name(engine e) {
+	return e == engine::qd_only ? " qd only" : (e == engine::dd_then_qd ? " dd then qd" : " libm then dd then qd");
+}
+
 struct Tally { int fails = 0; long checked = 0; };
 
 template<typename B>
@@ -240,6 +251,7 @@ template<typename B>
 struct Unary {
 	const char* name;
 	B (*fast)(const B&);
+	B (*dd)(const B&);          // libm off: the dd stage where the function has one, then qd
 	B (*qd)(const B&);
 	long double (*ld)(long double);
 	Oracle (*hi)(const Oracle&);
@@ -260,16 +272,19 @@ std::vector<Unary<B>> functions() {
 	using sw::universal::acosh; using sw::universal::atanh;
 #define BPOSIT_CR_ENTRY(f, range)                                                                     \
 	Unary<B>{ #f, [](const B& x) { return bm::f<engine::libm_then_qd>(x); },                        \
+	          [](const B& x) { return bm::f<engine::dd_then_qd>(x); },                             \
 	          [](const B& x) { return bm::f<engine::qd_only>(x); },                                \
 	          [](long double v) { return std::f(v); }, [](const Oracle& v) { return f(v); }, range, false }
 #define BPOSIT_CR_EXACT(f, range)                                                                     \
 	Unary<B>{ #f, [](const B& x) { return bm::f<engine::libm_then_qd>(x); },                        \
+	          [](const B& x) { return bm::f<engine::dd_then_qd>(x); },                             \
 	          [](const B& x) { return bm::f<engine::qd_only>(x); },                                \
 	          [](long double v) { return std::f(v); }, [](const Oracle& v) { return f(v); }, range, true }
 	return {
 		BPOSIT_CR_EXACT(sqrt, Range::any),   BPOSIT_CR_EXACT(cbrt, Range::any),
 		BPOSIT_CR_ENTRY(exp, Range::nonzero), BPOSIT_CR_EXACT(exp2, Range::nonzero),
-		Unary<B>{ "exp10", [](const B& x) { return bm::exp10<engine::libm_then_qd>(x); }, [](const B& x) { return bm::exp10<engine::qd_only>(x); },
+		Unary<B>{ "exp10", [](const B& x) { return bm::exp10<engine::libm_then_qd>(x); }, [](const B& x) { return bm::exp10<engine::dd_then_qd>(x); },
+		          [](const B& x) { return bm::exp10<engine::qd_only>(x); },
 		          [](long double v) { return std::pow(10.0l, v); }, [](const Oracle& v) { return exp10(v); }, Range::nonzero, true },
 		BPOSIT_CR_ENTRY(expm1, Range::finite),
 		BPOSIT_CR_ENTRY(log, Range::any),    BPOSIT_CR_ENTRY(log2, Range::any),
@@ -279,13 +294,17 @@ std::vector<Unary<B>> functions() {
 		BPOSIT_CR_ENTRY(acos, Range::any),   BPOSIT_CR_ENTRY(atan, Range::any),
 		BPOSIT_CR_ENTRY(sinh, Range::finite), BPOSIT_CR_ENTRY(cosh, Range::finite),
 		BPOSIT_CR_ENTRY(tanh, Range::any),   BPOSIT_CR_ENTRY(asinh, Range::any),
-		Unary<B>{ "erf", [](const B& x) { return bm::erf<engine::libm_then_qd>(x); }, [](const B& x) { return bm::erf<engine::qd_only>(x); },
+		Unary<B>{ "erf", [](const B& x) { return bm::erf<engine::libm_then_qd>(x); }, [](const B& x) { return bm::erf<engine::dd_then_qd>(x); },
+		          [](const B& x) { return bm::erf<engine::qd_only>(x); },
 		          [](long double v) { return std::erf(v); }, oracle_erf, Range::any, false },
-		Unary<B>{ "erfc", [](const B& x) { return bm::erfc<engine::libm_then_qd>(x); }, [](const B& x) { return bm::erfc<engine::qd_only>(x); },
+		Unary<B>{ "erfc", [](const B& x) { return bm::erfc<engine::libm_then_qd>(x); }, [](const B& x) { return bm::erfc<engine::dd_then_qd>(x); },
+		          [](const B& x) { return bm::erfc<engine::qd_only>(x); },
 		          [](long double v) { return std::erfc(v); }, oracle_erfc, Range::nonzero, false },
-		Unary<B>{ "tgamma", [](const B& x) { return bm::tgamma<engine::libm_then_qd>(x); }, [](const B& x) { return bm::tgamma<engine::qd_only>(x); },
+		Unary<B>{ "tgamma", [](const B& x) { return bm::tgamma<engine::libm_then_qd>(x); }, [](const B& x) { return bm::tgamma<engine::dd_then_qd>(x); },
+		          [](const B& x) { return bm::tgamma<engine::qd_only>(x); },
 		          ld_tgamma, oracle_tgamma, Range::nonzero, true, 0.0, true },
-		Unary<B>{ "lgamma", [](const B& x) { return bm::lgamma<engine::libm_then_qd>(x); }, [](const B& x) { return bm::lgamma<engine::qd_only>(x); },
+		Unary<B>{ "lgamma", [](const B& x) { return bm::lgamma<engine::libm_then_qd>(x); }, [](const B& x) { return bm::lgamma<engine::dd_then_qd>(x); },
+		          [](const B& x) { return bm::lgamma<engine::qd_only>(x); },
 		          [](long double v) { return std::lgamma(v); }, oracle_lgamma, Range::finite, false, 1.0, true },
 		BPOSIT_CR_ENTRY(acosh, Range::any),  BPOSIT_CR_ENTRY(atanh, Range::any),
 	};
@@ -294,7 +313,7 @@ std::vector<Unary<B>> functions() {
 }
 
 template<typename B>
-void check(const Unary<B>& u, const B& x, bool qd_only, bool report, Tally& t) {
+void check(const Unary<B>& u, const B& x, engine e, bool report, Tally& t) {
 	B want;
 	if (x.isnar() || (u.gamma_poles && sw::universal::bposit_math::gamma_pole(x))) want = B(SpecificValue::nar);
 	else {
@@ -307,20 +326,20 @@ void check(const Unary<B>& u, const B& x, bool qd_only, bool report, Tally& t) {
 			want = (approx != approx || std::isinf(approx)) ? saturate<B>(approx, u.range, false) : round_oracle<B>(u.hi(exact(x)), u.snap_ties);
 		}
 	}
-	judge(u.name, x, qd_only ? u.qd(x) : u.fast(x), want, report, t);
+	judge(u.name, x, e == engine::qd_only ? u.qd(x) : (e == engine::dd_then_qd ? u.dd(x) : u.fast(x)), want, report, t);
 }
 
 template<typename B>
-int VerifyExhaustive(bool qd_only, bool report) {
+int VerifyExhaustive(engine e, bool report) {
 	Tally t;
 	const std::uint64_t N = std::uint64_t(1) << B::nbits;
 	for (const auto& u : functions<B>()) {
 		for (std::uint64_t i = 0; i < N; ++i) {
 			B x; x.setbits(i);
-			check(u, x, qd_only, report, t);
+			check(u, x, e, report, t);
 		}
 	}
-	if (report) std::cout << "  " << sw::universal::type_tag(B()) << (qd_only ? " qd only" : " libm then qd") << ": " << t.checked << " results\n";
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << engine_name(e) << ": " << t.checked << " results\n";
 	return t.fails;
 }
 
@@ -341,13 +360,13 @@ B sample(std::uint64_t& state, unsigned k) {
 }
 
 template<typename B>
-int VerifySampled(unsigned count, bool qd_only, bool report) {
+int VerifySampled(unsigned count, engine e, bool report) {
 	Tally t;
 	std::uint64_t state = 0x9E3779B97F4A7C15ull;
 	for (const auto& u : functions<B>()) {
-		for (unsigned k = 0; k < count; ++k) check(u, sample<B>(state, k), qd_only, report, t);
+		for (unsigned k = 0; k < count; ++k) check(u, sample<B>(state, k), e, report, t);
 	}
-	if (report) std::cout << "  " << sw::universal::type_tag(B()) << (qd_only ? " qd only" : " libm then qd") << ": " << t.checked << " results\n";
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << engine_name(e) << ": " << t.checked << " results\n";
 	return t.fails;
 }
 
@@ -468,38 +487,44 @@ try {
 	using bposit32_42 [[maybe_unused]] = bposit<32, 4, 2, std::uint32_t>;
 
 #if MANUAL_TESTING
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(true, true), "bposit<16,4,2>", "qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::qd_only, true), "bposit<16,4,2>", "qd only");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
 #if REGRESSION_LEVEL_1
 	// light enough for the sanitizer and coverage builds, which run unoptimized: the 64-bit
 	// samples need the ereal oracle every time, which is slow there, so they are at level 2
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(3000, false, reportTestCases), "bposit<16,4,2>", "sampled");
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, true, reportTestCases), "bposit<16,4,2>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(3000, engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "sampled");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::qd_only, reportTestCases), "bposit<16,4,2>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "sampled, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, true, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit16_42>(1000, reportTestCases), "bposit<16,4,2>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16_42>(reportTestCases), "bposit<16,4,2>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit64>(300, reportTestCases), "bposit<64,6,5>", "exact functions");
 #endif
 #if REGRESSION_LEVEL_2
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(false, reportTestCases), "bposit<16,4,2>", "exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive");
 	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(5000, true, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit16_42>(5000, reportTestCases), "bposit<16,4,2>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit64>(2000, reportTestCases), "bposit<64,6,5>", "exact functions");
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(true, reportTestCases), "bposit<16,4,2>", "exhaustive, qd only");
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(false, reportTestCases), "bposit<16,6,5>", "exhaustive");
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(true, reportTestCases), "bposit<16,6,5>", "exhaustive, qd only");
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(false, reportTestCases), "bposit<16,5,2>", "exhaustive");
-	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(true, reportTestCases), "bposit<16,5,2>", "exhaustive, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::qd_only, reportTestCases), "bposit<16,4,2>", "exhaustive, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive, dd then qd");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(engine::dd_then_qd, reportTestCases), "bposit<16,6,5>", "exhaustive, dd then qd");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(engine::libm_then_qd, reportTestCases), "bposit<16,6,5>", "exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(engine::qd_only, reportTestCases), "bposit<16,6,5>", "exhaustive, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(engine::libm_then_qd, reportTestCases), "bposit<16,5,2>", "exhaustive");
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(engine::qd_only, reportTestCases), "bposit<16,5,2>", "exhaustive, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16>(20000, false, reportTestCases), "bposit<16,6,5>", "pow atan2 hypot");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16>(reportTestCases), "bposit<16,6,5>", "pow ties");
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, true, reportTestCases), "bposit<64,6,5>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::qd_only, reportTestCases), "bposit<64,6,5>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "sampled, dd then qd");
 #endif
 #if REGRESSION_LEVEL_3
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32_42>(20000, false, reportTestCases), "bposit<32,4,2>", "sampled");
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32_42>(5000, true, reportTestCases), "bposit<32,4,2>", "sampled, qd only");
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32>(5000, true, reportTestCases), "bposit<32,6,5>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32_42>(20000, engine::libm_then_qd, reportTestCases), "bposit<32,4,2>", "sampled");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32_42>(5000, engine::qd_only, reportTestCases), "bposit<32,4,2>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32>(5000, engine::qd_only, reportTestCases), "bposit<32,6,5>", "sampled, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32>(5000, engine::dd_then_qd, reportTestCases), "bposit<32,6,5>", "sampled, dd then qd");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(2000, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "sampled, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit32>(5000, true, reportTestCases), "bposit<32,6,5>", "pow atan2 hypot, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit32_42>(reportTestCases), "bposit<32,4,2>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit64>(1000, true, reportTestCases), "bposit<64,6,5>", "pow atan2 hypot");

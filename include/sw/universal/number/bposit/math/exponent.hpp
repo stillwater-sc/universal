@@ -27,7 +27,8 @@ bposit<nbits, rs, es, bt> exp(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (above_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::minpos);
-		return evaluate<E>(x, [](double v) { return std::exp(v); }, [&](const qd& xq) { (void)xq; return sw::universal::exp(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::exp(v); }, [](const dd& xd) { return sw::universal::exp(xd); },
+		                      [](const qd& xq) { return sw::universal::exp(xq); });
 	}
 }
 
@@ -39,7 +40,8 @@ bposit<nbits, rs, es, bt> exp2(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (above_range<BP>(double(x))) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x))) return BP(SpecificValue::minpos);
-		return evaluate<E>(x, [](double v) { return std::exp2(v); }, [&](const qd& xq) { (void)xq; return sw::universal::exp(xq * qd_ln2); });
+		return evaluate_dd<E>(x, [](double v) { return std::exp2(v); }, [](const dd& xd) { return sw::universal::exp2(xd); },
+		                      [](const qd& xq) { return sw::universal::exp(xq * qd_ln2); });
 	}
 }
 
@@ -51,7 +53,8 @@ bposit<nbits, rs, es, bt> exp10(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (above_range<BP>(double(x) * 3.3219280948873622)) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x) * 3.3219280948873622)) return BP(SpecificValue::minpos);
-		return evaluate<E>(x, [](double v) { return std::pow(10.0, v); }, [](const qd& xq) { return sw::universal::exp(xq * qd_ln10); });
+		return evaluate_dd<E>(x, [](double v) { return std::pow(10.0, v); }, [](const dd& xd) { return sw::universal::exp10(xd); },
+		                      [](const qd& xq) { return sw::universal::exp(xq * qd_ln10); });
 	}
 }
 
@@ -62,7 +65,8 @@ bposit<nbits, rs, es, bt> expm1(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::expm1(double(x))); }
 	else {
 		if (above_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
-		return evaluate<E>(x, [](double v) { return std::expm1(v); }, [&](const qd& xq) { (void)xq; return expm1_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::expm1(v); }, [](const dd& xd) { return sw::universal::expm1(xd); },
+		                      [](const qd& xq) { return expm1_qd(xq); });
 	}
 }
 

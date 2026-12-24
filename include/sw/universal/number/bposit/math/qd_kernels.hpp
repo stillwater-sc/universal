@@ -19,6 +19,9 @@
 //   cbrt                   Newton in qd from a double seed
 //   hypot                  scaled by a power of two, so the squares stay in range
 //
+// The dd stage of correctly_rounded.hpp uses dd's own functions, except log and log1p: dd's log
+// takes two Newton steps where its 2^-90 budget needs one (log_dd, log1p_dd).
+//
 // Callers have screened out NaR, the domain errors and the results that saturate.
 #include <algorithm>
 #include <cmath>
@@ -61,6 +64,25 @@ qd log1p_kernel(const B& x) {
 	const double v = double(x);
 	if (std::fabs(v) <= 0.25) return log1p_small(to_qd(x));
 	return sw::universal::log(one_plus(x, 1));                        // exact 1 + x
+}
+
+// log(a) in double-double for the dd stage (#2281), a > 0 exact.  dd's own log takes two Newton
+// steps from the double log; one is enough for the 2^-90 budget.  Its error is about e0^2 / 2 for
+// e0 <= 1 ulp of the double log, 2^-105 x0^2 absolute, and the cancellation of a e^-x0 - 1, about
+// 2^-103 absolute: relative to |x0|, below 2^-96 for 2^-6 <= |a - 1| and |x0| <= 416 (the range
+// of the qd engine).  Closer to 1, a - 1 is exact and the atanh series is relative-accurate in
+// about 8 terms.
+inline dd log_dd(const dd& a) {
+	if (std::fabs(a.high() - 1.0) < 0.015625) return multidouble::log1p_small(a - 1.0);
+	const dd x0(std::log(a.high()));
+	return x0 + a * sw::universal::exp(-x0) - 1.0;
+}
+
+// log(1 + a) in double-double for a > -1, a exact: 1 + a is exact past |a| >= 2^-6 up to the
+// limbs below 2^-106 relative, which the budget absorbs
+inline dd log1p_dd(const dd& a) {
+	if (std::fabs(a.high()) < 0.015625) return multidouble::log1p_small(a);
+	return log_dd(dd(1.0) + a);
 }
 
 // e^t - 1, relative-accurate near 0
