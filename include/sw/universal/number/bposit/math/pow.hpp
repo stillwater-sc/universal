@@ -16,6 +16,7 @@
 // arguments, pow(9, 0.5) = 3 and the squares of (p + 1) / 2-bit values; the engine's last
 // step resolves both.
 #include <cmath>
+#include <limits>
 #include <universal/number/bposit/math/qd_kernels.hpp>
 
 namespace sw { namespace universal {
@@ -56,15 +57,34 @@ BP pow_exact(const BP& x, const qd& yq, int parity, double yd, bool y_exact) {
 	else {
 		const bool negative = x.isneg() && parity == 1;
 		const BP ax = abs(x);
-		const double l2 = yd * std::log2(double(ax));                 // log2 of the result, to screen the range
-		if (above_range<BP>(l2)) return BP(negative ? SpecificValue::maxneg : SpecificValue::maxpos);
-		if (below_range<BP>(l2)) return BP(negative ? SpecificValue::minneg : SpecificValue::minpos);
-		if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<BP>) {
-			if (y_exact) {
-				if (auto r = from_libm<BP>(std::pow(double(x), yd))) return *r;
+		// log2 of the result, to screen the range.  In double it is good enough only when x is
+		// exact in double: rounding x - 1 to double's grid is an absolute error in log2(x) that
+		// |y| multiplies (#2299), so wider types screen with the quad-double product that the
+		// evaluation uses.  Past double's range that product is inf or NaN, and its sign is
+		// the sign of y * log(x), known exactly.
+		qd t;
+		double l2;
+		if constexpr (exact_in_double<BP>) {
+			l2 = yd * std::log2(double(ax));
+		}
+		else {
+			t = yq * log_kernel(ax);
+			l2 = t[0] * 1.4426950408889634;
+			if (!(std::fabs(l2) <= std::numeric_limits<double>::max())) {
+				l2 = ((ax > BP(1)) == (yq[0] > 0.0)) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
 			}
 		}
-		const qd v = sw::universal::exp(yq * log_kernel(ax));
+		if (above_range<BP>(l2)) return BP(negative ? SpecificValue::maxneg : SpecificValue::maxpos);
+		if (below_range<BP>(l2)) return BP(negative ? SpecificValue::minneg : SpecificValue::minpos);
+		if constexpr (exact_in_double<BP>) {
+			if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH) {
+				if (y_exact) {
+					if (auto r = from_libm<BP>(std::pow(double(x), yd))) return *r;
+				}
+			}
+			t = yq * log_kernel(ax);
+		}
+		const qd v = sw::universal::exp(t);
 		return from_qd<BP>(negative ? -v : v);
 	}
 }
