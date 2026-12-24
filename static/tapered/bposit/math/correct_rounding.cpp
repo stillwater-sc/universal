@@ -459,6 +459,36 @@ int VerifyPowTies(bool report) {
 	return t.fails;
 }
 
+// pow with x a few ulps from 1 and a large |y|: the result's range was screened in double, whose
+// rounding of x - 1 |y| multiplies, and bposit<64,6,5> saturated in-range results (#2299).  The
+// targets put y * log2(x) inside the range, near its ends and past them, for x above and below 1
+// and both signs of y; a target past the range checks that the saturation stays.
+template<typename B>
+int VerifyPowNearOne(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using sw::universal::pow;
+	Tally t;
+	const int ulp = -static_cast<int>(B::fbits);                    // the spacing just above 1
+	const double targets[] = { 0.5 * B::maxscale, B::maxscale - 4.0, B::maxscale + 4.0, 2.0 * B::maxscale };
+	for (int d : { 1, 3, 9 }) {
+		for (int side : { 1, -1 }) {
+			const double e = side * std::ldexp(static_cast<double>(d), side > 0 ? ulp : ulp - 1);
+			const B x = B(1) + B(e);                                   // exact: below 1 the spacing halves
+			const double lx = e / 0.6931471805599453;                  // log2(1 + e), not from double(x)
+			for (double target : targets) {
+				for (int sign : { 1, -1 }) {
+					const B y = B(sign * target / lx);
+					const B want = round_oracle<B>(pow(exact(x), exact(y)), true);
+					judge("pow near 1", x, pow(x, y), want, report, t);
+					judge("pow near 1 qd", x, bm::pow_exact<engine::qd_only>(x, bm::to_qd(y), bm::integer_parity(y), double(y), false), want, report, t);
+				}
+			}
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " pow near 1, large |y|: " << t.checked << " results\n";
+	return t.fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -501,6 +531,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit16_42>(1000, reportTestCases), "bposit<16,4,2>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16_42>(reportTestCases), "bposit<16,4,2>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit64>(300, reportTestCases), "bposit<64,6,5>", "exact functions");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowNearOne<bposit64>(reportTestCases), "bposit<64,6,5>", "pow near 1");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "pow near 1");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive");

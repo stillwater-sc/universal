@@ -503,7 +503,6 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 
 | type | function | worst ULPs | correctly rounded | cause |
 |---|---|---|---|---|
-| `bposit<64,6,5>` | pow | 9.0e15 | 99.7% | before its quad-double evaluation, `pow` screens the range with y log2 `double(x)`: x = 1 + 9 2^-56 rounds to 1 + 2^-52, the screen sees a result of 2^208 for 2^117, past its 2^192, and returns maxpos (#2299) |
 | `lns<32,24>`, `lns<40,30>` | pow | 1.14, 914 | 99.7%, 95.3% | x through `double` before the fallback to `efloat`, its rounding multiplied by \|y\| |
 | `fixpnt<64,32>` to `fixpnt<256,128>` | pow | 236 to 6.1e73 | 12% to 93% | evaluated in `double` (#2015) |
 | `dd`, `dd_cascade`, `qd`, `qd_cascade` | pow | 103, 7.9 | - | `exp(y * log(x))` at the type's own precision; no correct rounding defined |
@@ -725,10 +724,14 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   user's decisions: these ten functions, that budget). dd's own functions measure within 2^-104
   of the quad-double kernels, and a one-Newton-step dd `log` within 2^-100. The results are
   unchanged; `sqrt` is 4.9 times faster, `exp` 3.7 and `log` 10.4. The baseline was not retaken.
+- **#2299**, 2026-12-24: `bposit<64,6,5>` `pow` screens its range with the quad-double product
+  y log x that its evaluation uses, in place of y log2 `double(x)`, whose rounding of x - 1 |y|
+  multiplied. Types exact in `double` keep the `double` screen. Its row goes from 9.0e15 ULPs
+  and 99.7% correctly rounded to 0.50 ULP and 100%; the other rows are unchanged. The baseline
+  was not retaken.
 
 ## Next steps
 
-- #2299: `bposit<64,6,5>` `pow`'s range screen, through `double`.
 - `lns` `pow` from 32 bits, through `double` (the `pow` section, #2310).
 - `areal` and `dbns` math libraries, so that the classes include them.
 - The double-double stage of #2281 for the other `bposit<64,6,5>` functions: trigonometric,
