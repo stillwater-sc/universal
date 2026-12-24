@@ -328,9 +328,16 @@ in `baseline.txt`), on one core of the i7-12700K:
   `efloat`: `takum<64>` at about half the posit's rate for 0.3 digits more, and `takum_log`
   from 48 bits, where a double has only a few bits to spare past its fraction (4.2e6 at 48 bits
   against 4.1e7 at 40).
-- `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>`. Its correctly rounded engine takes
-  a libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
-  it evaluates every call in quad-double (#2281).
+- `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>` in the baseline. Its correctly rounded
+  engine takes a libm fast path only when the significand fits a `double` (at most 52 fraction
+  bits); with 56 it evaluated every call in quad-double. Since #2281 a double-double stage
+  decides almost every `sqrt`, `exp` and `log` before quad-double:
+  - `sqrt` is 4.9 times faster (3.2e6 evaluations per second), `exp` and `exp2` 3.7 times
+    (7.2e5) and `log` and `log2` 10.4 times (7.7e5), with the same results;
+  - that leaves `bposit<64,6,5>` 3.8 to 13.5 times slower than `bposit<48,6,5>`.
+
+  Those rates are from a run of `--width 48 --width 64 --type bposit<` on the same machine; the
+  committed baseline still has the earlier ones.
 - At 128 bits `dd` is 3.5 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
   `qd` runs at the speed of `cfloat<256,19>` (2.5e5 against 2.8e5) and delivers 7.5 digits fewer.
 
@@ -713,10 +720,16 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   every unary function). Every row of these three families is now correctly rounded but `lns`
   `pow`. The baseline was retaken on main after it; only those rows changed in accuracy, and
   the cost tables were refreshed from the new run.
+- **#2281**, 2026-12-23: `bposit<64,6,5>` `sqrt`, `cbrt` and the `exp` and `log` families gain a
+  double-double stage between libm and quad-double, at an error budget of 2^-90 relative (the
+  user's decisions: these ten functions, that budget). dd's own functions measure within 2^-104
+  of the quad-double kernels, and a one-Newton-step dd `log` within 2^-100. The results are
+  unchanged; `sqrt` is 4.9 times faster, `exp` 3.7 and `log` 10.4. The baseline was not retaken.
 
 ## Next steps
 
 - #2299: `bposit<64,6,5>` `pow`'s range screen, through `double`.
-- `lns` `pow` from 32 bits, through `double` (the `pow` section).
+- `lns` `pow` from 32 bits, through `double` (the `pow` section, #2310).
 - `areal` and `dbns` math libraries, so that the classes include them.
-- A faster path for `bposit<64,6,5>` past 53 bits of significand (#2281).
+- The double-double stage of #2281 for the other `bposit<64,6,5>` functions: trigonometric,
+  hyperbolic, error functions and `pow` still evaluate in quad-double.

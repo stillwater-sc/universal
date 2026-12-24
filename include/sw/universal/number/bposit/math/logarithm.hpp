@@ -26,7 +26,8 @@ bposit<nbits, rs, es, bt> log(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::log(double(x))); }
 	else {
 		if (x.isnar() || x.isneg() || x.iszero()) return BP(SpecificValue::nar);
-		return evaluate<E>(x, [](double v) { return std::log(v); }, [&](const qd& xq) { (void)xq; return log_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::log(v); }, [](const dd& xd) { return log_dd(xd); },
+		                      [&](const qd& xq) { (void)xq; return log_kernel(x); });
 	}
 }
 
@@ -36,7 +37,8 @@ bposit<nbits, rs, es, bt> log2(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::log2(double(x))); }
 	else {
 		if (x.isnar() || x.isneg() || x.iszero()) return BP(SpecificValue::nar);
-		return evaluate<E>(x, [](double v) { return std::log2(v); }, [&](const qd& xq) { (void)xq; return log_kernel(x) * qd_lge; });
+		return evaluate_dd<E>(x, [](double v) { return std::log2(v); }, [](const dd& xd) { return log_dd(xd) * dd_lge; },
+		                      [&](const qd& xq) { (void)xq; return log_kernel(x) * qd_lge; });
 	}
 }
 
@@ -46,7 +48,8 @@ bposit<nbits, rs, es, bt> log10(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::log10(double(x))); }
 	else {
 		if (x.isnar() || x.isneg() || x.iszero()) return BP(SpecificValue::nar);
-		return evaluate<E>(x, [](double v) { return std::log10(v); }, [&](const qd& xq) { (void)xq; return log_kernel(x) / qd_ln10; });
+		return evaluate_dd<E>(x, [](double v) { return std::log10(v); }, [](const dd& xd) { return log_dd(xd) / dd_log10; },
+		                      [&](const qd& xq) { (void)xq; return log_kernel(x) / qd_ln10; });
 	}
 }
 
@@ -57,7 +60,8 @@ bposit<nbits, rs, es, bt> log1p(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar() || !(BP(-1) < x)) return BP(SpecificValue::nar);
 		if (x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::log1p(v); }, [&](const qd& xq) { (void)xq; return log1p_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::log1p(v); }, [](const dd& xd) { return log1p_dd(xd); },
+		                      [&](const qd& xq) { (void)xq; return log1p_kernel(x); });
 	}
 }
 

@@ -25,7 +25,8 @@ bposit<nbits, rs, es, bt> sqrt(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar() || x.isneg()) return BP(SpecificValue::nar);
 		if (x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::sqrt(v); }, [&](const qd& xq) { (void)xq; return sw::universal::sqrt(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::sqrt(v); }, [](const dd& xd) { return sw::universal::sqrt(xd); },
+		                      [](const qd& xq) { return sw::universal::sqrt(xq); });
 	}
 }
 
@@ -35,7 +36,8 @@ bposit<nbits, rs, es, bt> cbrt(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::cbrt(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::cbrt(v); }, [&](const qd& xq) { (void)xq; return cbrt_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::cbrt(v); }, [](const dd& xd) { return sw::universal::cbrt(xd); },
+		                      [](const qd& xq) { return cbrt_qd(xq); });
 	}
 }
 
