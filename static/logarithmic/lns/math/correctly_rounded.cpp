@@ -281,6 +281,24 @@ int VerifyPow(const std::string& tag, unsigned n, bool report) {
 	return fails;
 }
 
+// a Wrapping layout: a result past double's range is maxpos (maxneg) or zero, as libm's inf or 0
+// converted, and within it the exponent wraps by the range rule, as the conversion of the double did
+int VerifyPowWrapping(bool report) {
+	using W = lns<16, 5, std::uint16_t, sw::universal::Behavior::Wrapping>;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cout << "FAIL lns<16,5,Wrapping> " << what << '\n'; } };
+	W big, tiny, maxpos(sw::universal::SpecificValue::maxpos), maxneg(sw::universal::SpecificValue::maxneg);
+	lr::encodeInt(500 * 32, false, big);     // 2^500
+	lr::encodeInt(-500 * 32, false, tiny);   // 2^-500
+	expect(pow(big, 2.1) == maxpos, "pow(2^500, 2.1) = 2^1050 is past double: maxpos");
+	expect(pow(-big, 3.0) == maxneg, "pow(-2^500, 3) = -2^1500: maxneg");
+	expect(pow(tiny, 2.2).iszero(), "pow(2^-500, 2.2) = 2^-1100 is below double: zero");
+	E two(2.0); two.set_precision(kReferenceBits);
+	expect(pow(big, 2.0) == pow_reference(big, two, false), "pow(2^500, 2) = 2^1000 wraps by the range rule");
+	expect(pow(big, 2.0) == W(std::ldexp(1.0, 1000)), "pow(2^500, 2) is the conversion of 2^1000");
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -339,6 +357,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L40>("lns<40,30>", 200, reportTestCases), "lns<40,30> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L48>("lns<48,36>", 200, reportTestCases), "lns<48,36> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowWrapping(reportTestCases), "lns<16,5,Wrapping> pow", test_tag);
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> sampled", test_tag);
