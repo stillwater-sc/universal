@@ -235,15 +235,22 @@ int VerifyPowerFunction(bool reportTestCases, unsigned int maxSamples = 10000) {
 			result = pow(a, b);
 #endif
 			ref = std::pow(da, db);
-			// an exact tie: b = 2^m puts the result's exponent field z = k b on a half-integer, and
-			// through double the reference rounds it by libm's noise; pow rounds it to even (#2310)
-			if (!a.iszero() && !a.isnan() && !a.sign() && !b.iszero() && !b.isnan()) {
+			// two cases where double(b) misleads the reference, decided from b's exact exponent kb (#2310):
+			// |b| = 2^(kb 2^-rbits) is an integer only when kb is a nonnegative multiple of 2^rbits, so a
+			// negative a with any other b has no real power, NaN, even where double(b) rounds to an
+			// integer (past 2^53); and b = 2^m can put the result's exponent field z = k b on a
+			// half-integer, an exact tie, which through double rounds by libm's noise and pow to even
+			if (!a.iszero() && !a.isnan() && !b.iszero() && !b.isnan()) {
 				int64_t ka = 0, kb = 0;
 				constexpr int64_t unit = int64_t(1) << TestType::rbits;
-				if (lns_rounding::exponentInt64(a, ka) && lns_rounding::exponentInt64(b, kb) && kb % unit == 0) {
-					const double z = std::ldexp(static_cast<double>(b.sign() ? -ka : ka), static_cast<int>(kb / unit));
-					const double fl = std::floor(z);
-					if (z - fl == 0.5) lns_rounding::encodeInt(static_cast<int64_t>(std::fmod(fl, 2.0) == 0.0 ? fl : fl + 1.0), false, ref);
+				if (lns_rounding::exponentInt64(a, ka) && lns_rounding::exponentInt64(b, kb)) {
+					const bool powerOfTwo = (kb % unit == 0);
+					if (a.sign() && !(powerOfTwo && kb >= 0)) ref.setnan();
+					else if (!a.sign() && powerOfTwo) {
+						const double z = std::ldexp(static_cast<double>(b.sign() ? -ka : ka), static_cast<int>(kb / unit));
+						const double fl = std::floor(z);
+						if (z - fl == 0.5) lns_rounding::encodeInt(static_cast<int64_t>(std::fmod(fl, 2.0) == 0.0 ? fl : fl + 1.0), false, ref);
+					}
 				}
 			}
 			if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result

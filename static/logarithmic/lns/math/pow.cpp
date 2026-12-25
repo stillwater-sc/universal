@@ -112,6 +112,9 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< lns<8, 2> >(reportTestCases), "lns<8,2>", "pow");
+	// exhaustive: |y| reaches 2^64, where double(y) is an even integer for an irrational y, so a
+	// negative x must still give NaN (#2310)
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< lns<9, 1> >(reportTestCases, 1u << 18), "lns<9,1>", "pow");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<16, 8, std::uint16_t> >(reportTestCases), "lns<16,8>", "pow(x, int)");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<32, 8, std::uint32_t> >(reportTestCases), "lns<32,8>", "pow(x, int)");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerPower< lns<80, 40, std::uint32_t> >(reportTestCases), "lns<80,40>", "pow(x, int)");
