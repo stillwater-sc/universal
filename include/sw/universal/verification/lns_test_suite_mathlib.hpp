@@ -235,6 +235,17 @@ int VerifyPowerFunction(bool reportTestCases, unsigned int maxSamples = 10000) {
 			result = pow(a, b);
 #endif
 			ref = std::pow(da, db);
+			// an exact tie: b = 2^m puts the result's exponent field z = k b on a half-integer, and
+			// through double the reference rounds it by libm's noise; pow rounds it to even (#2310)
+			if (!a.iszero() && !a.isnan() && !a.sign() && !b.iszero() && !b.isnan()) {
+				int64_t ka = 0, kb = 0;
+				constexpr int64_t unit = int64_t(1) << TestType::rbits;
+				if (lns_rounding::exponentInt64(a, ka) && lns_rounding::exponentInt64(b, kb) && kb % unit == 0) {
+					const double z = std::ldexp(static_cast<double>(b.sign() ? -ka : ka), static_cast<int>(kb / unit));
+					const double fl = std::floor(z);
+					if (z - fl == 0.5) lns_rounding::encodeInt(static_cast<int64_t>(std::fmod(fl, 2.0) == 0.0 ? fl : fl + 1.0), false, ref);
+				}
+			}
 			if (result != ref && !(result.isnan() && ref.isnan())) {   // NaN != NaN: a NaN reference matches a NaN result
 				if (result.isnan() && ref.isnan()) return 0; // (s)nan != (s)nan, so the regular equivalance test fails
 				nrOfFailedTests++;
