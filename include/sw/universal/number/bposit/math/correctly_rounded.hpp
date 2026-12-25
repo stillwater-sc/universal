@@ -16,13 +16,14 @@
 //      error interval round to the same b-posit, so does the true value, and that is
 //      the answer.  This decides all but about 2^-20 of the inputs of a 32-bit b-posit.
 //
-//   2. For sqrt, cbrt and the exp and log families, the function is next evaluated in
-//      double-double (dd, about 106 bits) from the exact argument, with an error budget of
-//      2^-90 relative (BPOSIT_MATH_DD_ERROR_EXPONENT).  dd's own functions measure within
-//      2^-104, and the dd log of qd_kernels.hpp within 2^-100, against the qd kernels.  The
-//      same test is applied to that interval.  With 57 bits of significand this decides all
-//      but about 2^-33 of the inputs, so bposit<64,6,5>, whose libm stage never runs, is 3 to
-//      11 times faster than with qd alone (#2281).
+//   2. For sqrt, cbrt, the exp and log families, the trigonometric functions and pow, the
+//      function is next evaluated in double-double (dd, about 106 bits) from the exact
+//      argument, with an error budget of 2^-90 relative (BPOSIT_MATH_DD_ERROR_EXPONENT).  dd's
+//      own functions measure within 2^-104, and the dd log of qd_kernels.hpp within 2^-100,
+//      against the qd kernels; pow's budget is scaled by 1 + |y log x|, since y multiplies the
+//      error of the log.  The same test is applied to that interval.  With 57 bits of
+//      significand this decides all but about 2^-33 of the inputs, so bposit<64,6,5>, whose
+//      libm stage never runs, is several times faster than with qd alone (#2281, #2315).
 //
 //   3. Otherwise the function is evaluated in quad-double (qd, about 212 bits) from the
 //      exact argument, with an error far below 2^-170 relative, and the same test is
@@ -250,14 +251,14 @@ B from_qd(const qd& y, double magnitude_floor = 0.0) {
 	return snap<B>(y);
 }
 
-// The dd stage: a double-double result with a relative error below 2^BPOSIT_MATH_DD_ERROR_EXPONENT.
-// Its limbs are exact in a qd, so the test is decide's, at the dd budget.  A zero, infinite or
-// NaN result is left to the qd stage.
+// The dd stage: a double-double result with a relative error below error_scale times
+// 2^BPOSIT_MATH_DD_ERROR_EXPONENT.  Its limbs are exact in a qd, so the test is decide's, at the
+// dd budget.  A zero, infinite or NaN result is left to the qd stage.
 template<typename B>
-std::optional<B> from_dd(const dd& y) {
+std::optional<B> from_dd(const dd& y, double error_scale = 1.0) {
 	const double hi = y.high();
 	if (!(std::fabs(hi) >= std::numeric_limits<double>::min()) || std::isinf(hi)) return std::nullopt;
-	return decide<B>(qd(hi, y.low(), 0.0, 0.0), qd(std::ldexp(std::fabs(hi), BPOSIT_MATH_DD_ERROR_EXPONENT)));
+	return decide<B>(qd(hi, y.low(), 0.0, 0.0), qd(std::ldexp(std::fabs(hi) * error_scale, BPOSIT_MATH_DD_ERROR_EXPONENT)));
 }
 
 // The fast path: a libm result in double, within BPOSIT_MATH_LIBM_ULPS ulps of the true
@@ -287,7 +288,8 @@ B evaluate(const B& x, Libm libm, Kernel kernel) {
 	return from_qd<B>(kernel(to_qd(x)));
 }
 
-// Ziv with a dd stage between libm and qd: sqrt, cbrt and the exp and log families (#2281)
+// Ziv with a dd stage between libm and qd: sqrt, cbrt, the exp and log families (#2281), asin,
+// acos and atan (#2315)
 template<engine E, typename B, typename Libm, typename DdKernel, typename Kernel>
 B evaluate_dd(const B& x, Libm libm, DdKernel dd_kernel, Kernel kernel) {
 	if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<B>) {
@@ -303,6 +305,18 @@ template<engine E, typename B, typename Libm, typename Kernel>
 B evaluate(const B& x, const B& y, Libm libm, Kernel kernel) {
 	if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<B>) {
 		if (auto r = from_libm<B>(libm(double(x), double(y)))) return *r;
+	}
+	return from_qd<B>(kernel(to_qd(x), to_qd(y)));
+}
+
+// the same with a dd stage, for atan2 (#2315)
+template<engine E, typename B, typename Libm, typename DdKernel, typename Kernel>
+B evaluate_dd(const B& x, const B& y, Libm libm, DdKernel dd_kernel, Kernel kernel) {
+	if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<B>) {
+		if (auto r = from_libm<B>(libm(double(x), double(y)))) return *r;
+	}
+	if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+		if (auto r = from_dd<B>(dd_kernel(to_dd(x), to_dd(y)))) return *r;
 	}
 	return from_qd<B>(kernel(to_qd(x), to_qd(y)));
 }
