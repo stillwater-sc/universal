@@ -15,8 +15,8 @@
 //      comparing that value with the midpoints of the neighboring b-posits, formed exactly
 //      in ereal from the encodings.
 //
-// The library decides most inputs from libm in double, sqrt, cbrt and the exp and log families
-// next in double-double, and the rest in quad-double.  Each function is run three ways: the
+// The library decides most inputs from libm in double, next in double-double (sqrt, cbrt, the
+// exp and log families, the trigonometric functions and pow), and the rest in quad-double.  Each function is run three ways: the
 // default engine, the dd stage with libm off (engine::dd_then_qd), and the quad-double engine
 // alone (engine::qd_only), so the dd and quad-double kernels are verified on every input and not
 // only on the few the earlier stages leave them.  16-bit configurations are exhaustive, 32-bit
@@ -370,9 +370,39 @@ int VerifySampled(unsigned count, engine e, bool report) {
 	return t.fails;
 }
 
+// pow, atan2 and hypot at one engine
+template<typename B>
+B pow_at(engine e, const B& x, const B& y) {
+	namespace bm = sw::universal::bposit_math;
+	const int p = bm::integer_parity(y);
+	switch (e) {
+	case engine::qd_only:    return bm::pow_exact<engine::qd_only>(x, bm::to_qd(y), p, double(y), false);
+	case engine::dd_then_qd: return bm::pow_exact<engine::dd_then_qd>(x, bm::to_qd(y), p, double(y), false);
+	default:                 return sw::universal::pow(x, y);
+	}
+}
+template<typename B>
+B atan2_at(engine e, const B& y, const B& x) {
+	namespace bm = sw::universal::bposit_math;
+	switch (e) {
+	case engine::qd_only:    return bm::atan2<engine::qd_only>(y, x);
+	case engine::dd_then_qd: return bm::atan2<engine::dd_then_qd>(y, x);
+	default:                 return sw::universal::atan2(y, x);
+	}
+}
+template<typename B>
+B hypot_at(engine e, const B& x, const B& y) {
+	namespace bm = sw::universal::bposit_math;
+	switch (e) {
+	case engine::qd_only:    return bm::hypot<engine::qd_only>(x, y);
+	case engine::dd_then_qd: return bm::hypot<engine::dd_then_qd>(x, y);
+	default:                 return sw::universal::hypot(x, y);
+	}
+}
+
 // pow, atan2 and hypot on random pairs
 template<typename B>
-int VerifyBinary(unsigned count, bool qd_only, bool report) {
+int VerifyBinary(unsigned count, engine e, bool report) {
 	namespace bm = sw::universal::bposit_math;
 	using sw::universal::pow; using sw::universal::atan2; using sw::universal::hypot;
 	Tally t;
@@ -385,25 +415,25 @@ int VerifyBinary(unsigned count, bool qd_only, bool report) {
 		// pow: the special cases are pinned in mathlib.cpp; here a nonzero base
 		if (!x.iszero() && !(x.isneg() && bm::integer_parity(y) < 0)) {
 			const bool negative = x.isneg() && bm::integer_parity(y) == 1;
-			const B got = qd_only ? bm::pow_exact<engine::qd_only>(x, bm::to_qd(y), bm::integer_parity(y), double(y), false) : pow(x, y);
+			const B got = pow_at(e, x, y);
 			const B want = ld ? reference<B>(std::pow(a, b), Range::nonzero, negative, [&]() { return pow(exact(x), exact(y)); }, true)
 			                  : round_oracle<B>(pow(exact(x), exact(y)), true);
 			judge("pow", x, got, want, report, t);
 		}
 		if (!x.iszero() && !y.iszero()) {
-			const B got = qd_only ? bm::atan2<engine::qd_only>(y, x) : atan2(y, x);
+			const B got = atan2_at(e, y, x);
 			const B want = ld ? reference<B>(std::atan2(b, a), Range::any, false, [&]() { return atan2(exact(y), exact(x)); })
 			                  : round_oracle<B>(atan2(exact(y), exact(x)));
 			judge("atan2", x, got, want, report, t);
 		}
 		{
-			const B got = qd_only ? bm::hypot<engine::qd_only>(x, y) : hypot(x, y);
+			const B got = hypot_at(e, x, y);
 			const B want = ld ? reference<B>(std::hypot(a, b), Range::finite, false, [&]() { return hypot(exact(x), exact(y)); }, true)
 			                  : round_oracle<B>(hypot(exact(x), exact(y)), true);
 			judge("hypot", x, got, want, report, t);
 		}
 	}
-	if (report) std::cout << "  " << sw::universal::type_tag(B()) << (qd_only ? " qd only" : " libm then qd") << " pow/atan2/hypot: " << t.checked << " results\n";
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << engine_name(e) << " pow/atan2/hypot: " << t.checked << " results\n";
 	return t.fails;
 }
 
@@ -449,6 +479,7 @@ int VerifyPowTies(bool report) {
 		const Oracle e = exact(x) * exact(x);
 		const B want = round_oracle<B>(e, true);
 		judge("pow(x, 2)", x, pow(x, 2), want, report, t);
+		judge("pow(x, 2) dd", x, bm::pow_exact<engine::dd_then_qd>(x, sw::universal::qd(2.0), 0, 2.0, true), want, report, t);
 		judge("pow(x, 2) qd", x, bm::pow_exact<engine::qd_only>(x, sw::universal::qd(2.0), 0, 2.0, true), want, report, t);
 		if (!want.isnar() && exact(want) == e) {
 			judge("pow(x^2, 0.5)", want, pow(want, 0.5), x, report, t);
@@ -480,12 +511,137 @@ int VerifyPowNearOne(bool report) {
 					const B y = B(sign * target / lx);
 					const B want = round_oracle<B>(pow(exact(x), exact(y)), true);
 					judge("pow near 1", x, pow(x, y), want, report, t);
+					judge("pow near 1 dd", x, bm::pow_exact<engine::dd_then_qd>(x, bm::to_qd(y), bm::integer_parity(y), double(y), false), want, report, t);
 					judge("pow near 1 qd", x, bm::pow_exact<engine::qd_only>(x, bm::to_qd(y), bm::integer_parity(y), double(y), false), want, report, t);
 				}
 			}
 		}
 	}
 	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " pow near 1, large |y|: " << t.checked << " results\n";
+	return t.fails;
+}
+
+// sin, cos and tan at the encodings nearest k pi/2 and their neighbors, where the result is
+// as small as the distance from x to k pi/2: the dd stage evaluates them from the reduced
+// argument rounded to dd, whose relative error is then the result's (#2315)
+template<typename B>
+int VerifyTrigNearPio2(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using sw::universal::sin; using sw::universal::cos; using sw::universal::tan;
+	Tally t;
+	std::uint64_t state = 0x3C6EF372FE94F82Bull;
+	for (int i = 0; i < 48; ++i) {
+		// k = 1 .. 24, then k of up to 2^30
+		const double k = (i < 24) ? i + 1.0 : static_cast<double>((lcg(state) >> 34) | 1u);
+		B x(k * 1.5707963267948966);
+		for (int j = 0; j < 3; ++j) --x;
+		for (int j = 0; j < 7; ++j, ++x) {
+			const Oracle ex = exact(x);
+			const B ws = round_oracle<B>(sin(ex)), wc = round_oracle<B>(cos(ex)), wt = round_oracle<B>(tan(ex));
+			judge("sin near k pi/2", x, sin(x), ws, report, t);
+			judge("sin near k pi/2 dd", x, bm::sin<engine::dd_then_qd>(x), ws, report, t);
+			judge("sin near k pi/2 qd", x, bm::sin<engine::qd_only>(x), ws, report, t);
+			judge("cos near k pi/2", x, cos(x), wc, report, t);
+			judge("cos near k pi/2 dd", x, bm::cos<engine::dd_then_qd>(x), wc, report, t);
+			judge("cos near k pi/2 qd", x, bm::cos<engine::qd_only>(x), wc, report, t);
+			judge("tan near k pi/2", x, tan(x), wt, report, t);
+			judge("tan near k pi/2 dd", x, bm::tan<engine::dd_then_qd>(x), wt, report, t);
+			judge("tan near k pi/2 qd", x, bm::tan<engine::qd_only>(x), wt, report, t);
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " sin, cos, tan near k pi/2: " << t.checked << " results\n";
+	return t.fails;
+}
+
+// asin and acos at the encodings next to -1 and 1, where 1 - x^2 cancels: the kernels form
+// 1 - x and 1 + x exactly, in dd as in qd (#2315)
+template<typename B>
+int VerifyArcNearOne(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using sw::universal::asin; using sw::universal::acos;
+	Tally t;
+	for (int side : { 1, -1 }) {
+		B x(side);
+		for (int d = 1; d <= 600; ++d) {
+			if (side > 0) --x; else ++x;                              // d encodings inside +-1
+			if (d > 40 && d % 37 != 0) continue;
+			const Oracle ex = exact(x);
+			const B wa = round_oracle<B>(asin(ex)), wc = round_oracle<B>(acos(ex));
+			judge("asin near 1", x, asin(x), wa, report, t);
+			judge("asin near 1 dd", x, bm::asin<engine::dd_then_qd>(x), wa, report, t);
+			judge("asin near 1 qd", x, bm::asin<engine::qd_only>(x), wa, report, t);
+			judge("acos near 1", x, acos(x), wc, report, t);
+			judge("acos near 1 dd", x, bm::acos<engine::dd_then_qd>(x), wc, report, t);
+			judge("acos near 1 qd", x, bm::acos<engine::qd_only>(x), wc, report, t);
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " asin, acos near +-1: " << t.checked << " results\n";
+	return t.fails;
+}
+
+// The dd stage's error budget, checked directly: each dd kernel of #2315 must lie within
+// 2^BPOSIT_MATH_DD_ERROR_EXPONENT of the qd kernel, relative, and pow within 1 + |y log x| times
+// that.  A kernel past its budget seldom changes a rounding (asin next to 1, where 1 - x^2 would
+// cancel, is off by 2^-78 and rounds wrong once in 2^21), so the parity runs alone cannot see it.
+template<typename B>
+int VerifyDdBudget(unsigned count, bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using sw::universal::dd; using sw::universal::qd;
+	Tally t;
+	double worst = 0.0;
+	const double budget = std::ldexp(1.0, BPOSIT_MATH_DD_ERROR_EXPONENT);
+	auto within = [&](const char* name, const B& x, const dd& got, const qd& want, double scale) {
+		++t.checked;
+		if (want[0] == 0.0) return;
+		const qd d = qd(got.high(), got.low(), 0.0, 0.0) - want;
+		const double e = std::fabs(d[0] / want[0]) / scale;
+		if (e > worst) worst = e;
+		if (e <= budget) return;
+		++t.fails;
+		if (report && t.fails < 12) {
+			std::cerr << "FAIL " << sw::universal::type_tag(x) << ' ' << name << '(' << std::setprecision(20) << static_cast<long double>(x)
+			          << "): dd kernel off by 2^" << std::log2(e) << " relative, budget 2^" << BPOSIT_MATH_DD_ERROR_EXPONENT << '\n';
+		}
+	};
+	auto trig = [&](const B& x) {
+		const auto [q, r] = bm::reduce_pio2(x);
+		qd s, c; bm::sincos_qd(q, r, s, c);
+		dd sd, cd; bm::sincos_dd(q, r, sd, cd);
+		within("sin", x, sd, s, 1.0); within("cos", x, cd, c, 1.0); within("tan", x, sd / cd, s / c, 1.0);
+		within("atan", x, sw::universal::atan(bm::to_dd(x)), sw::universal::atan(bm::to_qd(x)), 1.0);
+	};
+	auto arc = [&](const B& a) {
+		within("asin", a, bm::asin_dd(a), bm::asin_kernel(a), 1.0);
+		within("acos", a, bm::acos_dd(a), bm::acos_kernel(a), 1.0);
+	};
+	std::uint64_t state = 0x6A09E667F3BCC909ull;
+	for (unsigned k = 0; k < count; ++k) {
+		const B x = sample<B>(state, k), y = sample<B>(state, k + 1);
+		if (x.isnar() || x.iszero() || y.isnar() || y.iszero()) continue;
+		trig(x);
+		const B a = (abs(x) > B(1)) ? B(1) / x : x;
+		if (abs(a) < B(1) && !a.iszero()) arc(a);
+		within("atan2", y, sw::universal::atan2(bm::to_dd(y), bm::to_dd(x)), sw::universal::atan2(bm::to_qd(y), bm::to_qd(x)), 1.0);
+		const B ax = abs(x);
+		if (!ax.isone()) {
+			const dd z = bm::ylogx_dd(bm::to_dd(y), ax);
+			const double l2 = z.high() * 1.4426950408889634;
+			if (!bm::above_range<B>(l2) && !bm::below_range<B>(l2)) {
+				within("pow", ax, sw::universal::exp(z), sw::universal::exp(bm::to_qd(y) * bm::log_kernel(ax)), 1.0 + std::fabs(z.high()));
+			}
+		}
+	}
+	// next to k pi/2, and next to -1 and 1
+	for (int k = 1; k <= 64; ++k) {
+		B x(k * 1.5707963267948966);
+		for (int j = 0; j < 3; ++j) --x;
+		for (int j = 0; j < 7; ++j, ++x) trig(x);
+	}
+	for (int side : { 1, -1 }) {
+		B a(side);
+		for (int d = 1; d <= 64; ++d) { if (side > 0) --a; else ++a; arc(a); }
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " dd kernels within budget: " << t.checked << " results, worst 2^" << std::log2(worst) << '\n';
 	return t.fails;
 }
 
@@ -527,16 +683,23 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(3000, engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "sampled");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::qd_only, reportTestCases), "bposit<16,4,2>", "sampled, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "sampled, dd then qd");
-	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, true, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, engine::qd_only, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit16_42>(1000, reportTestCases), "bposit<16,4,2>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16_42>(reportTestCases), "bposit<16,4,2>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit64>(300, reportTestCases), "bposit<64,6,5>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowNearOne<bposit64>(reportTestCases), "bposit<64,6,5>", "pow near 1");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "pow near 1");
+	nrOfFailedTestCases += ReportTestResult(VerifyTrigNearPio2<bposit64>(reportTestCases), "bposit<64,6,5>", "trig near k pi/2");
+	nrOfFailedTestCases += ReportTestResult(VerifyTrigNearPio2<bposit32>(reportTestCases), "bposit<32,6,5>", "trig near k pi/2");
+	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit64>(reportTestCases), "bposit<64,6,5>", "asin acos near +-1");
+	nrOfFailedTestCases += ReportTestResult(VerifyDdBudget<bposit64>(4000, reportTestCases), "bposit<64,6,5>", "dd kernel budget");
+	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "asin acos near +-1");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive");
-	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(5000, true, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(5000, engine::qd_only, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(5000, engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit16_42>(5000, reportTestCases), "bposit<16,4,2>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyExactFunctions<bposit64>(2000, reportTestCases), "bposit<64,6,5>", "exact functions");
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::qd_only, reportTestCases), "bposit<16,4,2>", "exhaustive, qd only");
@@ -546,7 +709,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16>(engine::qd_only, reportTestCases), "bposit<16,6,5>", "exhaustive, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(engine::libm_then_qd, reportTestCases), "bposit<16,5,2>", "exhaustive");
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_52>(engine::qd_only, reportTestCases), "bposit<16,5,2>", "exhaustive, qd only");
-	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16>(20000, false, reportTestCases), "bposit<16,6,5>", "pow atan2 hypot");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16>(20000, engine::libm_then_qd, reportTestCases), "bposit<16,6,5>", "pow atan2 hypot");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16>(20000, engine::dd_then_qd, reportTestCases), "bposit<16,6,5>", "pow atan2 hypot, dd then qd");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit64>(300, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "pow atan2 hypot, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16>(reportTestCases), "bposit<16,6,5>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::qd_only, reportTestCases), "bposit<64,6,5>", "sampled, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "sampled, dd then qd");
@@ -557,9 +722,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32>(5000, engine::qd_only, reportTestCases), "bposit<32,6,5>", "sampled, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32>(5000, engine::dd_then_qd, reportTestCases), "bposit<32,6,5>", "sampled, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(2000, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "sampled, dd then qd");
-	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit32>(5000, true, reportTestCases), "bposit<32,6,5>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit32>(5000, engine::qd_only, reportTestCases), "bposit<32,6,5>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit32>(5000, engine::dd_then_qd, reportTestCases), "bposit<32,6,5>", "pow atan2 hypot, dd then qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit32_42>(reportTestCases), "bposit<32,4,2>", "pow ties");
-	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit64>(1000, true, reportTestCases), "bposit<64,6,5>", "pow atan2 hypot");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit64>(1000, engine::qd_only, reportTestCases), "bposit<64,6,5>", "pow atan2 hypot, qd only");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit64>(1000, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "pow atan2 hypot, dd then qd");
 #endif
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

@@ -13,6 +13,9 @@
 // Angles are in radians.  sin, cos and tan reduce their argument exactly modulo pi/2
 // (reduce_pio2.hpp), so they are correct up to maxpos.  asin and acos are NaR outside
 // [-1, 1].  tan is finite at every b-posit: none is an odd multiple of pi/2.
+//
+// Each has a dd stage before qd (#2315).  sin, cos and tan reduce once, and the dd and qd stages
+// evaluate on the same reduced argument.
 #include <cmath>
 #include <universal/number/bposit/math/qd_kernels.hpp>
 
@@ -20,13 +23,29 @@ namespace sw { namespace universal {
 
 namespace bposit_math {
 
+// Ziv for sin, cos and tan: libm, then one exact reduction x = (q + 4k) pi/2 + r, which the dd
+// and the qd stage both evaluate from
+template<engine E, typename B, typename Libm, typename DdKernel, typename Kernel>
+B evaluate_pio2(const B& x, Libm libm, DdKernel dd_kernel, Kernel kernel) {
+	if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<B>) {
+		if (auto v = from_libm<B>(libm(double(x)))) return *v;
+	}
+	const auto [q, r] = reduce_pio2(x);
+	if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+		if (auto v = from_dd<B>(dd_kernel(q, r))) return *v;
+	}
+	return from_qd<B>(kernel(q, r));
+}
+
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> sin(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if constexpr (!qd_engine<BP>) { return BP(std::sin(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::sin(v); }, [&](const qd& xq) { (void)xq; return sin_kernel(x); });
+		return evaluate_pio2<E>(x, [](double v) { return std::sin(v); },
+		                        [](int q, const qd& r) { dd s, c; sincos_dd(q, r, s, c); return s; },
+		                        [](int q, const qd& r) { qd s, c; sincos_qd(q, r, s, c); return s; });
 	}
 }
 
@@ -36,7 +55,9 @@ bposit<nbits, rs, es, bt> cos(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::cos(double(x))); }
 	else {
 		if (x.isnar()) return x;
-		return evaluate<E>(x, [](double v) { return std::cos(v); }, [&](const qd& xq) { (void)xq; return cos_kernel(x); });
+		return evaluate_pio2<E>(x, [](double v) { return std::cos(v); },
+		                        [](int q, const qd& r) { dd s, c; sincos_dd(q, r, s, c); return c; },
+		                        [](int q, const qd& r) { qd s, c; sincos_qd(q, r, s, c); return c; });
 	}
 }
 
@@ -46,7 +67,9 @@ bposit<nbits, rs, es, bt> tan(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::tan(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::tan(v); }, [&](const qd& xq) { (void)xq; return tan_kernel(x); });
+		return evaluate_pio2<E>(x, [](double v) { return std::tan(v); },
+		                        [](int q, const qd& r) { dd s, c; sincos_dd(q, r, s, c); return s / c; },
+		                        [](int q, const qd& r) { qd s, c; sincos_qd(q, r, s, c); return s / c; });
 	}
 }
 
@@ -58,7 +81,8 @@ bposit<nbits, rs, es, bt> asin(const bposit<nbits, rs, es, bt>& x) {
 		if (x.isnar() || x.iszero()) return x;
 		if (abs(x) > BP(1)) return BP(SpecificValue::nar);
 		if (abs(x) == BP(1)) return from_qd<BP>(x.isneg() ? -qd_pi_2 : qd_pi_2);
-		return evaluate<E>(x, [](double v) { return std::asin(v); }, [&](const qd& xq) { (void)xq; return asin_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::asin(v); }, [&](const dd&) { return asin_dd(x); },
+		                      [&](const qd&) { return asin_kernel(x); });
 	}
 }
 
@@ -71,7 +95,8 @@ bposit<nbits, rs, es, bt> acos(const bposit<nbits, rs, es, bt>& x) {
 		if (abs(x) > BP(1)) return BP(SpecificValue::nar);
 		if (x == BP(1)) return BP(0);
 		if (x == BP(-1)) return from_qd<BP>(qd_pi);
-		return evaluate<E>(x, [](double v) { return std::acos(v); }, [&](const qd& xq) { (void)xq; return acos_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::acos(v); }, [&](const dd&) { return acos_dd(x); },
+		                      [&](const qd&) { return acos_kernel(x); });
 	}
 }
 
@@ -81,7 +106,8 @@ bposit<nbits, rs, es, bt> atan(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::atan(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::atan(v); }, [&](const qd& xq) { (void)xq; return sw::universal::atan(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::atan(v); }, [](const dd& xd) { return sw::universal::atan(xd); },
+		                      [](const qd& xq) { return sw::universal::atan(xq); });
 	}
 }
 
@@ -95,8 +121,9 @@ bposit<nbits, rs, es, bt> atan2(const bposit<nbits, rs, es, bt>& y, const bposit
 		if (y.iszero()) return x.isneg() ? from_qd<BP>(qd_pi) : BP(0);
 		if (x.iszero()) return from_qd<BP>(y.isneg() ? -qd_pi_2 : qd_pi_2);
 		if (x.ispos() && y.scale() - x.scale() < -86) return atan2_tiny(y, x);       // |y / x| < 2^-85
-		return evaluate<E>(y, x, [](double a, double b) { return std::atan2(a, b); },
-		                   [](const qd& a, const qd& b) { return sw::universal::atan2(a, b); });
+		return evaluate_dd<E>(y, x, [](double a, double b) { return std::atan2(a, b); },
+		                      [](const dd& a, const dd& b) { return sw::universal::atan2(a, b); },
+		                      [](const qd& a, const qd& b) { return sw::universal::atan2(a, b); });
 	}
 }
 

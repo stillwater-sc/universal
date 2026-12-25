@@ -330,11 +330,15 @@ in `baseline.txt`), on one core of the i7-12700K:
   against 4.1e7 at 40).
 - `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>` in the baseline. Its correctly rounded
   engine takes a libm fast path only when the significand fits a `double` (at most 52 fraction
-  bits); with 56 it evaluated every call in quad-double. Since #2281 a double-double stage
-  decides almost every `sqrt`, `exp` and `log` before quad-double:
+  bits); with 56 it evaluated every call in quad-double. Since #2281 and #2315 a
+  double-double stage decides almost every call before quad-double:
   - `sqrt` is 4.9 times faster (3.2e6 evaluations per second), `exp` and `exp2` 3.7 times
     (7.2e5) and `log` and `log2` 10.4 times (7.7e5), with the same results;
-  - that leaves `bposit<64,6,5>` 3.8 to 13.5 times slower than `bposit<48,6,5>`.
+  - `sin` and `cos` are 5.0 times faster (1.1e6), `tan` 4.6 times (8.9e5), `atan` 8.4 times
+    (6.7e5) and `pow` 7.7 times (4.2e5), also with the same results. Part of the trigonometric
+    gain is the exact reduction modulo pi/2, which now works on 64-bit words and takes 0.2
+    microseconds in place of 1.5;
+  - that leaves `bposit<64,6,5>` 3.8 to 15 times slower than `bposit<48,6,5>`.
 
   Those rates are from a run of `--width 48 --width 64 --type bposit<` on the same machine; the
   committed baseline still has the earlier ones.
@@ -728,6 +732,15 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   multiplied. Types exact in `double` keep the `double` screen. Its row goes from 9.0e15 ULPs
   and 99.7% correctly rounded to 0.50 ULP and 100%; the other rows are unchanged. The baseline
   was not retaken.
+- **#2315**, 2026-12-25: the double-double stage of #2281 reaches `sin`, `cos`, `tan`, `asin`,
+  `acos`, `atan`, `atan2` and `pow`. sin, cos and tan reduce once, exactly, and evaluate dd on
+  the reduced argument rounded to dd, whose relative error near a zero of sin or cos is the
+  result's; asin and acos form 1 - x and 1 + x exactly, as in quad-double. `pow`'s budget is
+  2^-90 times 1 + |y log x|, since y multiplies the error of the dd log, and its range screen
+  past `double` now uses that dd product, whose error |y log x| 2^-96 is far inside the
+  screen's margin. The kernels measure within 2^-104 of quad-double, `pow` within 2^-100 times
+  1 + |y log x|. The results are unchanged; the rates are in the cost bullet above. The baseline
+  was not retaken.
 - **#2310**, 2026-12-25: `lns` `pow`, in a layout that fits a `double`, is evaluated in the log
   domain. log2|x| is exact from the encoding, so the result's exponent field is y k, rounded to
   the nearest integer: computed in `double` and taken when it is clear of a tie, exact ties
@@ -740,5 +753,5 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
 ## Next steps
 
 - `areal` and `dbns` math libraries, so that the classes include them.
-- The double-double stage of #2281 for the other `bposit<64,6,5>` functions: trigonometric,
-  hyperbolic, error functions and `pow` still evaluate in quad-double.
+- The double-double stage of #2281 and #2315 for the hyperbolic and error functions of
+  `bposit<64,6,5>`, which still evaluate in quad-double (#2316).

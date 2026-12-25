@@ -39,6 +39,11 @@ BPosit pow(double x, double y) {
 
 namespace bposit_math {
 
+// y log x in double-double, for x > 0 and y exact: the range screen past double and the dd stage
+// (#2315).  log_dd is within 2^-96 of log x, relative, so the product is within |y log x| 2^-96.
+template<typename BP>
+dd ylogx_dd(const dd& y, const BP& x) { return y * log_dd(to_dd(x)); }
+
 // x^y for an exact exponent: y as a quad-double, its parity (-1: not an integer, 0: even,
 // 1: odd), and as a double, exact when y_exact is set
 template<engine E, typename BP>
@@ -57,34 +62,41 @@ BP pow_exact(const BP& x, const qd& yq, int parity, double yd, bool y_exact) {
 	else {
 		const bool negative = x.isneg() && parity == 1;
 		const BP ax = abs(x);
+		const dd ydd(yq[0], yq[1]);                                   // y is exact in two limbs
 		// log2 of the result, to screen the range.  In double it is good enough only when x is
 		// exact in double: rounding x - 1 to double's grid is an absolute error in log2(x) that
-		// |y| multiplies (#2299), so wider types screen with the quad-double product that the
-		// evaluation uses.  Past double's range that product is inf or NaN, and its sign is
-		// the sign of y * log(x), known exactly.
-		qd t;
+		// |y| multiplies (#2299).  Wider types screen with the dd product y log x from the exact
+		// x, which the dd stage then uses: its error, |z| 2^-96, is far inside the screen's
+		// margin of 2.  Past double's range that product is inf or NaN, and its sign is the
+		// sign of y * log(x), known exactly.
+		dd z;
 		double l2;
 		if constexpr (exact_in_double<BP>) {
 			l2 = yd * std::log2(double(ax));
 		}
 		else {
-			t = yq * log_kernel(ax);
-			l2 = t[0] * 1.4426950408889634;
+			z = ylogx_dd(ydd, ax);
+			l2 = z.high() * 1.4426950408889634;
 			if (!(std::fabs(l2) <= std::numeric_limits<double>::max())) {
 				l2 = ((ax > BP(1)) == (yq[0] > 0.0)) ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity();
 			}
 		}
 		if (above_range<BP>(l2)) return BP(negative ? SpecificValue::maxneg : SpecificValue::maxpos);
 		if (below_range<BP>(l2)) return BP(negative ? SpecificValue::minneg : SpecificValue::minpos);
-		if constexpr (exact_in_double<BP>) {
-			if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH) {
-				if (y_exact) {
-					if (auto r = from_libm<BP>(std::pow(double(x), yd))) return *r;
-				}
+		if constexpr (exact_in_double<BP> && E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH) {
+			if (y_exact) {
+				if (auto r = from_libm<BP>(std::pow(double(x), yd))) return *r;
 			}
-			t = yq * log_kernel(ax);
 		}
-		const qd v = sw::universal::exp(t);
+		// The dd stage (#2315).  log_dd is within 2^-96 of log x, relative, and y multiplies
+		// that error: z = y log x is within |z| 2^-96 absolute, which exp turns into a relative
+		// error.  The budget is scaled by 1 + |z|; |z| is below 140 inside the range.
+		if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+			if constexpr (exact_in_double<BP>) z = ylogx_dd(ydd, ax);
+			const dd v = sw::universal::exp(z);
+			if (auto r = from_dd<BP>(negative ? -v : v, 1.0 + std::fabs(z.high()))) return *r;
+		}
+		const qd v = sw::universal::exp(yq * log_kernel(ax));
 		return from_qd<BP>(negative ? -v : v);
 	}
 }

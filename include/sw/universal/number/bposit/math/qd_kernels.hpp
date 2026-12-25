@@ -20,7 +20,8 @@
 //   hypot                  scaled by a power of two, so the squares stay in range
 //
 // The dd stage of correctly_rounded.hpp uses dd's own functions, except log and log1p: dd's log
-// takes two Newton steps where its 2^-90 budget needs one (log_dd, log1p_dd).
+// takes two Newton steps where its 2^-90 budget needs one (log_dd, log1p_dd).  sin, cos and tan
+// share the exact reduction with the qd stage, and asin and acos its exact differences.
 //
 // Callers have screened out NaR, the domain errors and the results that saturate.
 #include <algorithm>
@@ -91,12 +92,9 @@ inline qd expm1_qd(const qd& t) {
 	return sw::universal::exp(t) - qd(1.0);
 }
 
-// sin and cos of x, from the exact reduction
-template<typename B>
-void sincos_kernel(const B& x, qd& s, qd& c) {
-	auto [q, r] = reduce_pio2(x);
-	qd sr, cr;
-	sw::universal::sincos(r, sr, cr);
+// sin and cos of x from the reduction x = (q + 4k) pi/2 + r, given sin and cos of r
+template<typename T>
+void sincos_quadrant(int q, const T& sr, const T& cr, T& s, T& c) {
 	switch (q & 3) {
 	case 0: s = sr;  c = cr;  break;
 	case 1: s = cr;  c = -sr; break;
@@ -105,14 +103,22 @@ void sincos_kernel(const B& x, qd& s, qd& c) {
 	}
 }
 
-template<typename B>
-qd sin_kernel(const B& x) { qd s, c; sincos_kernel(x, s, c); return s; }
+// sin and cos of x, from the exact reduction (reduce_pio2)
+inline void sincos_qd(int q, const qd& r, qd& s, qd& c) {
+	qd sr, cr;
+	sw::universal::sincos(r, sr, cr);
+	sincos_quadrant(q, sr, cr, s, c);
+}
 
-template<typename B>
-qd cos_kernel(const B& x) { qd s, c; sincos_kernel(x, s, c); return c; }
-
-template<typename B>
-qd tan_kernel(const B& x) { qd s, c; sincos_kernel(x, s, c); return s / c; }
+// sin and cos in double-double for the dd stage (#2315), from the same exact reduction.  r keeps
+// its relative error of 2^-106 when it is rounded to dd, and near a zero of sin or cos that is
+// the error of the result, so the reduction itself stays in qd.  dd's sincos does no reduction of
+// its own on |r| <= pi/4.
+inline void sincos_dd(int q, const qd& r, dd& s, dd& c) {
+	dd sr, cr;
+	sw::universal::sincos(dd(r[0], r[1]), sr, cr);
+	sincos_quadrant(q, sr, cr, s, c);
+}
 
 // asin(x), |x| < 1: atan2(x, sqrt((1 - x)(1 + x)))
 template<typename B>
@@ -124,6 +130,25 @@ qd asin_kernel(const B& x) {
 template<typename B>
 qd acos_kernel(const B& x) {
 	const qd a = sw::universal::atan2(sw::universal::sqrt(one_plus(x, -1)), sw::universal::sqrt(one_plus(x, 1)));
+	return sw::universal::mul_pwr2(a, 2.0);
+}
+
+// 1 + s x exactly, in double-double: one_plus has two nonzero limbs
+template<typename B>
+dd one_plus_dd(const B& x, int s) {
+	const qd v = one_plus(x, s);
+	return dd(v[0], v[1]);
+}
+
+// asin and acos in double-double for the dd stage, from the same exact differences
+template<typename B>
+dd asin_dd(const B& x) {
+	return sw::universal::atan2(to_dd(x), sw::universal::sqrt(one_plus_dd(x, -1) * one_plus_dd(x, 1)));
+}
+
+template<typename B>
+dd acos_dd(const B& x) {
+	const dd a = sw::universal::atan2(sw::universal::sqrt(one_plus_dd(x, -1)), sw::universal::sqrt(one_plus_dd(x, 1)));
 	return sw::universal::mul_pwr2(a, 2.0);
 }
 

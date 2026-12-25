@@ -20,6 +20,7 @@
 // (Machin's formula for pi to 1408 bits, then floor(2^1281 / pi)), and its leading words
 // agree with fdlibm's ipio2 table.  It serves exponents up to 1280 - 576, which covers the
 // quad-double engine's |scale| <= 600.
+#include <bit>
 #include <cstdint>
 #include <utility>
 #include <universal/number/bposit/math/correctly_rounded.hpp>
@@ -79,36 +80,54 @@ std::pair<int, qd> reduce_pio2(const B& x) {
 		s = P[k + 1] + hi + carry;
 		P[k + 1] = s;                                            // no carry out: P[k + 1] was 0
 	}
-	const int s = j0 + L - 1 - e;                                // fractional bits of P
-	auto bit = [&](int i) -> unsigned { return (i >= 0 && i < 64 * (W + 1)) ? static_cast<unsigned>((P[i / 64] >> (i % 64)) & 1u) : 0u; };
+	const int s = j0 + L - 1 - e;                                // fractional bits of P, 574 to 639
+	constexpr int N = W + 1;
+	auto bit = [&](int i) -> unsigned { return (i >= 0 && i < 64 * N) ? static_cast<unsigned>((P[i / 64] >> (i % 64)) & 1u) : 0u; };
+	// keep the bits [0, s) of a 640-bit word array
+	auto mask_to_s = [&](std::uint64_t (&v)[N]) {
+		for (int k = 0; k < N; ++k) {
+			if (64 * k >= s) v[k] = 0;
+			else if (64 * (k + 1) > s) v[k] &= (std::uint64_t(1) << (s - 64 * k)) - 1u;
+		}
+	};
 
 	int q = static_cast<int>(bit(s) + 2u * bit(s + 1));
 	// the fraction G = P mod 2^s, or 2^s - G when it is at least one half
-	std::uint64_t G[W + 1]{};
-	for (int i = 0; i < s; ++i) if (bit(i)) G[i / 64] |= std::uint64_t(1) << (i % 64);
+	std::uint64_t G[N];
+	for (int k = 0; k < N; ++k) G[k] = P[k];
+	mask_to_s(G);
 	const bool negate = bit(s - 1) != 0u;
 	if (negate) {
 		q = (q + 1) & 3;
 		std::uint64_t carry = 1;                                 // two's complement within s bits
-		for (int k = 0; k <= W; ++k) {
+		for (int k = 0; k < N; ++k) {
 			const std::uint64_t v = ~G[k] + carry;
 			carry = (carry && v == 0) ? 1u : 0u;
 			G[k] = v;
 		}
-		for (int i = s; i < 64 * (W + 1); ++i) G[i / 64] &= ~(std::uint64_t(1) << (i % 64));
+		mask_to_s(G);
 	}
-	auto gbit = [&](int i) -> unsigned { return static_cast<unsigned>((G[i / 64] >> (i % 64)) & 1u); };
-	int msb = s - 1;
-	while (msb >= 0 && gbit(msb) == 0u) --msb;
+	int msb = -1;
+	for (int k = N - 1; k >= 0; --k) {
+		if (G[k] != 0u) { msb = 64 * k + 63 - std::countl_zero(G[k]); break; }
+	}
 	if (msb < 0) return { q, qd(0.0) };
+	// the 53 bits [lo, lo + 53) of G; bits below 0 read as zero
+	auto field53 = [&](int lo) -> std::uint64_t {
+		unsigned shift = 0;
+		if (lo < 0) { shift = static_cast<unsigned>(-lo); lo = 0; }
+		if (shift >= 53u) return 0u;
+		const int w = lo / 64, b = lo % 64;
+		std::uint64_t v = G[w] >> b;
+		if (b != 0 && w + 1 < N) v |= G[w + 1] << (64 - b);
+		return (v << shift) & ((std::uint64_t(1) << 53) - 1u);
+	};
 
 	// G 2^-s in quad-double, from 53-bit chunks summed smallest first
 	qd f(0.0);
 	for (int c = 3; c >= 0; --c) {
 		const int hi = msb - 53 * c;
-		std::uint64_t chunk = 0;
-		for (int i = hi; i > hi - 53; --i) chunk = (chunk << 1) | (i >= 0 ? gbit(i) : 0u);
-		f += qd(std::ldexp(static_cast<double>(chunk), hi - 52 - s));
+		f += qd(std::ldexp(static_cast<double>(field53(hi - 52)), hi - 52 - s));
 	}
 	const qd r = negate ? -(f * qd_pi_2) : f * qd_pi_2;
 	// the reduction ran on |x|: x = -((q + 4k) pi/2 + r) = (-q - 4k) pi/2 - r
