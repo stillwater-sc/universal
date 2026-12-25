@@ -23,30 +23,45 @@ namespace lns_math {
 	// clear of a tie by |z| 2^-46. Otherwise efloat decides, by evaluate's Ziv loop.
 	//
 	// x is finite, nonzero and not 1; negative is the result's sign, the caller having checked that a
-	// negative x has an integer y. y is yd, exact when yExact. wide(W) is |x|^y at about W bits.
-	template<typename Lns, typename Wide>
-	Lns powLogDomain(const Lns& x, double yd, bool yExact, bool negative, Wide&& wide) {
+	// negative x has an integer y. y is yd, exact when yExact. wide(W) is |x|^y at about W bits, and
+	// zWide(W) is z = y k at about W bits, exact for a double y.
+	template<typename Lns, typename Wide, typename ZWide>
+	Lns powLogDomain(const Lns& x, double yd, bool yExact, bool negative, Wide&& wide, ZWide&& zWide) {
 		constexpr int rbits = static_cast<int>(Lns::rbits);
 		Lns r;
 		int64_t k = 0;
 		lns_rounding::exponentInt64(x, k);   // a layout that fits a double has an int64 exponent
 		const double kd = static_cast<double>(k);   // |k| < 1022 2^40: exact
 		const double z = yd * kd;
+		const bool zExact = yExact && std::isfinite(z) && std::fma(yd, kd, -z) == 0.0;
+		const double margin = zExact ? 0.0 : std::fabs(z) * 0x1p-46 + 0x1p-60;
 		// past double's range, where libm overflowed to inf (log2 >= 1024) or underflowed to 0 (log2
 		// at most -1075: 2^-1075 is the tie between 0 and 2^-1074, to even), converted as before:
 		// maxpos or maxneg, and zero, under every Behavior. A Wrapping layout would otherwise wrap them.
-		const double log2Result = std::isfinite(z) ? std::ldexp(z, -rbits) : z;
-		if (!(log2Result < 1024.0)) { r.setinf(negative); return r; }
-		if (log2Result <= -1075.0) { r.setzero(); return r; }
+		// The test is on the exact z: a product within its error of a cutoff is decided in efloat.
+		const double hiCut = std::ldexp(1024.0, rbits), loCut = std::ldexp(-1075.0, rbits);
+		auto exactCompare = [&](double cut) {   // the sign of z - cut, z exact or irrational
+			const E c(cut);
+			for (unsigned W = 256u; ; W = 2u * W) {
+				const E d = zWide(W) - c;
+				if (d.iszero()) return 0;
+				if (W >= lns_rounding::zivCap || abs(d) > ldexp(abs(c), 8 - static_cast<int>(W))) return d.sign() < 0 ? -1 : 1;
+			}
+		};
+		if (!std::isfinite(z)) {
+			if (z > 0.0) r.setinf(negative); else r.setzero();
+			return r;
+		}
+		if (z - margin >= hiCut || (z + margin >= hiCut && exactCompare(hiCut) >= 0)) { r.setinf(negative); return r; }
+		if (z + margin <= loCut || (z - margin <= loCut && exactCompare(loCut) <= 0)) { r.setzero(); return r; }
 		// |z| <= 1075 2^40 < 2^51 from here: every double near it is exact in an int64
-		if (yExact && std::fma(yd, kd, -z) == 0.0) {   // z is exact: round to nearest, ties to even
+		if (zExact) {   // round to nearest, ties to even
 			double n = std::floor(z);
 			const double d = z - n;
 			if (d > 0.5 || (d == 0.5 && std::fmod(n, 2.0) != 0.0)) n += 1.0;
 			lns_rounding::encodeInt(static_cast<int64_t>(n), negative, r);
 			return r;
 		}
-		const double margin = std::fabs(z) * 0x1p-46 + 0x1p-60;
 		const double n = std::floor(z + 0.5);
 		if (std::fabs(z - n) < 0.5 - margin) {
 			lns_rounding::encodeInt(static_cast<int64_t>(n), negative, r);
@@ -88,8 +103,10 @@ lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, lns<nbits, 
 		double yd = powerOfTwo ? std::ldexp(1.0, static_cast<int>(j / unit)) : std::exp2(static_cast<double>(j) / static_cast<double>(unit));
 		if (y.sign()) yd = -yd;
 		const Lns ax = abs(x);
+		const lns_math::E ke(static_cast<long long>(lns_rounding::exponentOf64(ax)));
 		return lns_math::powLogDomain(x, yd, powerOfTwo, negative,
-			[&](unsigned W) { return pow(lns_math::valueOf(ax, W), lns_math::valueOf(y, W)); });
+			[&](unsigned W) { return pow(lns_math::valueOf(ax, W), lns_math::valueOf(y, W)); },
+			[&](unsigned W) { return lns_math::valueOf(y, W) * ke; });
 	}
 	else {
 		return lns_math::binary(x, y, [](double a, double b) { return std::pow(a, b); },
@@ -135,8 +152,10 @@ lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, double y) {
 		const bool negative = x.sign() && std::fmod(y, 2.0) != 0.0;
 		const Lns ax = abs(x);
 		const lns_math::E e(y);
+		const lns_math::E ze = e * lns_math::E(static_cast<long long>(lns_rounding::exponentOf64(ax)));   // exact
 		return lns_math::powLogDomain(x, y, true, negative,
-			[&](unsigned W) { return pow(lns_math::valueOf(ax, W), e); });
+			[&](unsigned W) { return pow(lns_math::valueOf(ax, W), e); },
+			[&](unsigned) { return ze; });
 	}
 	else {
 		const lns_math::E e(y);   // y exactly: an lns(y) would round it (lns(3) is not 3)

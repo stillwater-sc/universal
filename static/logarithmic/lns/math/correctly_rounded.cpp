@@ -295,6 +295,12 @@ int VerifyPowWrapping(bool report) {
 	expect(pow(tiny, 2.2).iszero(), "pow(2^-500, 2.2) = 2^-1100 is below double: zero");
 	expect(pow(W(0.5), 1075.0).iszero(), "pow(0.5, 1075) = 2^-1075, the tie below double's least subnormal: zero");
 	expect(pow(W(0.5), 1074.0) == W(std::ldexp(1.0, -1074)), "pow(0.5, 1074) is the conversion of 2^-1074");
+	// a product that rounds onto a cutoff while the exact z is inside: z = 96 y is 32768 - 2^-39,
+	// which wraps to the field of 1, and -34400 + 2^-39, which wraps too
+	const double yHi = 0x1.5555555555555p+8, yLo = -1075.0 / 3.0;
+	E eHi(yHi), eLo(yLo); eHi.set_precision(kReferenceBits); eLo.set_precision(kReferenceBits);
+	expect(pow(W(8.0), yHi) == pow_reference(W(8.0), eHi, false), "pow(8, 0x1.5555555555555p+8) has an exact log2 just below 1024: wraps");
+	expect(pow(W(8.0), yLo) == pow_reference(W(8.0), eLo, false), "pow(8, -1075/3) has an exact log2 just above -1075: wraps");
 	E two(2.0); two.set_precision(kReferenceBits);
 	expect(pow(big, 2.0) == pow_reference(big, two, false), "pow(2^500, 2) = 2^1000 wraps by the range rule");
 	expect(pow(big, 2.0) == W(std::ldexp(1.0, 1000)), "pow(2^500, 2) is the conversion of 2^1000");
