@@ -21,7 +21,10 @@
 //
 // The dd stage of correctly_rounded.hpp uses dd's own functions, except log and log1p: dd's log
 // takes two Newton steps where its 2^-90 budget needs one (log_dd, log1p_dd).  sin, cos and tan
-// share the exact reduction with the qd stage, and asin and acos its exact differences.
+// share the exact reduction with the qd stage, and asin and acos its exact differences.  The
+// hyperbolic functions repeat the qd forms in dd (#2316), with an expm1 that multiplies by 1/n!
+// where dd's divides by n; erf and erfc are multidouble's forms, with the series dividing by a
+// double and the continued fraction set for dd's precision, which erfc takes from 2 instead of 3.
 //
 // Callers have screened out NaR, the domain errors and the results that saturate.
 #include <algorithm>
@@ -211,6 +214,160 @@ qd atanh_kernel(const B& x) {
 	const qd aq = to_qd(a);
 	const qd r = sw::universal::mul_pwr2(log1p_qd(sw::universal::mul_pwr2(aq, 2.0) / one_plus(a, -1)), 0.5);
 	return x.isneg() ? -r : r;
+}
+
+// a / b in double-double for a double b: one correction step on the double quotient, about 2^-104
+// relative.  dd's operator/(dd, double) promotes b and divides dd by dd, at three times the cost.
+inline dd div_double(const dd& a, double b) {
+	const double q1 = a.high() / b;
+	const double p = q1 * b;
+	const double e = std::fma(q1, b, -p);                         // q1 b = p + e exactly
+	const double q2 = (((a.high() - p) - e) + a.low()) / b;
+	const double s = q1 + q2;
+	return dd(s, q2 - (s - q1));
+}
+
+// e^a - 1 in double-double for |a| < 1/2, relative-accurate near 0: y = a / 2^k at most 2^-4,
+// its Taylor series with the 1/n! of dd's exp, and k doublings e(2y) = e(y) (e(y) + 2), which do
+// not cancel.  dd's expm1 divides by n at every term, 6 times slower; both measure 2^-103.
+inline dd expm1_dd(const dd& a) {
+	int k = 0;
+	dd y = a;
+	while (std::fabs(y.high()) > 0.0625) { y = sw::universal::mul_pwr2(y, 0.5); ++k; }
+	dd p = sw::universal::sqr(y);
+	dd s = y + sw::universal::mul_pwr2(p, 0.5);
+	for (int i = 0; i < dd_inverse_factorial_table_size; ++i) {    // 1/3! to 1/17!: y^17 / 17! < 2^-116 |y|
+		p *= y;
+		const dd t = p * dd_inverse_factorial[i];
+		s += t;
+		if (std::fabs(t.high()) < 0x1p-110 * std::fabs(s.high())) break;
+	}
+	for (int j = 0; j < k; ++j) s = s * (s + dd(2.0));
+	return s;
+}
+
+// The hyperbolic functions in double-double for the dd stage (#2316), in the forms of the qd
+// kernels above: sinh and tanh near 0 from expm1, the inverse functions through log1p_dd of
+// arguments that do not cancel, and 1 - x, x - 1 exact from one_plus_dd.
+inline dd sinh_dd(const dd& x) {
+	const bool negative = x.high() < 0.0;
+	const dd a = negative ? -x : x;
+	dd r;
+	if (a.high() < 0.5) {
+		const dd e = expm1_dd(a);
+		r = sw::universal::mul_pwr2(e + e / (e + dd(1.0)), 0.5);
+	}
+	else {
+		const dd e = sw::universal::exp(a);
+		r = sw::universal::mul_pwr2(e - dd(1.0) / e, 0.5);
+	}
+	return negative ? -r : r;
+}
+
+inline dd cosh_dd(const dd& x) {
+	const dd e = sw::universal::exp(x.high() < 0.0 ? -x : x);
+	return sw::universal::mul_pwr2(e + dd(1.0) / e, 0.5);
+}
+
+// tanh(x) = expm1(2x) / (expm1(2x) + 2) below 1/2, 1 - 2 / (e^2|x| + 1) above, and 1 past 40,
+// where 2 e^-80 is below 2^-114 of it
+inline dd tanh_dd(const dd& x) {
+	const bool negative = x.high() < 0.0;
+	const dd a2 = sw::universal::mul_pwr2(negative ? -x : x, 2.0);
+	dd t;
+	if (a2.high() < 1.0) {
+		const dd e = expm1_dd(a2);
+		t = e / (e + dd(2.0));
+	}
+	else if (a2.high() > 80.0) {
+		t = dd(1.0);
+	}
+	else {
+		t = dd(1.0) - dd(2.0) / (sw::universal::exp(a2) + dd(1.0));
+	}
+	return negative ? -t : t;
+}
+
+// asinh(x) = sign(x) log1p(|x| + x^2 / (1 + sqrt(1 + x^2))), log(2|x|) + 1/(4x^2) when huge
+inline dd asinh_dd(const dd& x) {
+	const bool negative = x.high() < 0.0;
+	const dd a = negative ? -x : x;
+	dd r;
+	if (a.high() > 0x1p60) {
+		r = log_dd(sw::universal::mul_pwr2(a, 2.0)) + dd(0.25) / sw::universal::sqr(a);
+	}
+	else {
+		const dd a2 = sw::universal::sqr(a);
+		r = log1p_dd(a + a2 / (dd(1.0) + sw::universal::sqrt(dd(1.0) + a2)));
+	}
+	return negative ? -r : r;
+}
+
+// acosh(x), x > 1: log1p(t + sqrt(t (t + 2))) with t = x - 1 exact, log(2x) - 1/(4x^2) when huge
+template<typename B>
+dd acosh_dd(const B& x) {
+	const dd xd = to_dd(x);
+	if (xd.high() > 0x1p60) return log_dd(sw::universal::mul_pwr2(xd, 2.0)) - dd(0.25) / sw::universal::sqr(xd);
+	const dd t = -one_plus_dd(x, -1);
+	return log1p_dd(t + sw::universal::sqrt(t * (t + dd(2.0))));
+}
+
+// atanh(x), |x| < 1: sign(x) log1p(2|x| / (1 - |x|)) / 2, 1 - |x| exact
+template<typename B>
+dd atanh_dd(const B& x) {
+	const B a = abs(x);
+	const dd r = sw::universal::mul_pwr2(log1p_dd(sw::universal::mul_pwr2(to_dd(a), 2.0) / one_plus_dd(a, -1)), 0.5);
+	return x.isneg() ? -r : r;
+}
+
+// erfc(a) in double-double for a >= 1, by the continued fraction of multidouble::erfc.  Its depth
+// is set for dd: 640 / a^2 + 14 terms reach 2^-100 (measured against qd's erfc, a = 1 to 20), and
+// 1000 / a^2 + 30 leaves a margin of 1.5 or more.  qd's depth, 4200 / a^2 + 40, is 4 times longer.
+inline dd erfc_cf_dd(const dd& a) {
+	const double x = a.high();
+	const int depth = static_cast<int>(1000.0 / (x * x)) + 30;
+	dd t = a;
+	for (int n = depth; n >= 1; --n) t = a + dd(0.5 * n) / t;
+	return sw::universal::exp(-sw::universal::sqr(a)) * multidouble::constant<dd>(multidouble::constants::one_over_sqrtpi) / t;
+}
+
+// erf(a) for 0 <= a < 6: (2a / sqrt(pi)) e^-a^2 sum_n (2a^2)^n / (2n + 1)!!, multidouble's series
+// with the division by the odd integers in div_double, which makes it 3 times faster
+inline dd erf_positive_dd(const dd& a) {
+	const dd t = sw::universal::mul_pwr2(sw::universal::sqr(a), 2.0);
+	dd term(1.0), sum(1.0);
+	for (int n = 1; n < 4000; ++n) {
+		term = div_double(term * t, static_cast<double>(2 * n + 1));
+		sum += term;
+		if (std::fabs(term.high()) < 0x1p-110 * std::fabs(sum.high())) break;
+	}
+	const dd two_over_sqrtpi = sw::universal::mul_pwr2(multidouble::constant<dd>(multidouble::constants::one_over_sqrtpi), 2.0);
+	return two_over_sqrtpi * a * sw::universal::exp(-sw::universal::sqr(a)) * sum;
+}
+
+// erf and erfc in double-double for the dd stage (#2316), as multidouble's, with three changes:
+// erf_positive_dd, the continued fraction of erfc_cf_dd, and erfc taking it from 2 instead of 3.  1 - erf(x) below 3
+// cancels: at x = 3 it loses 15 bits, and dd's erfc there is off by 2^-88, past the budget.  At 2
+// it loses 8.
+inline dd erf_dd(const dd& x) {
+	const bool negative = x.high() < 0.0;
+	const dd a = negative ? -x : x;
+	dd r;
+	if (a.high() < 6.0)       r = erf_positive_dd(a);
+	else if (a.high() > 27.3) r = dd(1.0);
+	else                      r = dd(1.0) - erfc_cf_dd(a);
+	return negative ? -r : r;
+}
+
+inline dd erfc_dd(const dd& x) {
+	if (x.high() < 0.0) {
+		const dd a = -x;
+		if (a.high() < 6.0)  return dd(1.0) + erf_positive_dd(a);
+		if (a.high() > 27.3) return dd(2.0);
+		return dd(2.0) - erfc_cf_dd(a);
+	}
+	if (x.high() < 2.0) return dd(1.0) - erf_positive_dd(x);
+	return erfc_cf_dd(x);
 }
 
 // the cube root, by Newton from a double seed: 53 -> 106 -> 212 bits, and one more for margin
