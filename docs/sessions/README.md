@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-25**: [bposit<64,6,5> Double-Double Stage, and bposit and lns pow (issues #2281, #2299, #2310)](./2026-12-25_bposit64_dd_stage_and_pow.md)
+  - Status: #2281, #2299 and #2310 closed -- PRs #2311, #2312 and #2313 merged
 - **2026-12-23**: [lns LookupAddSub Correctly Rounded, and the takum_log Level-4 Test (issues #2304, #2305)](./2026-12-23_lns_lookup_correctly_rounded.md)
   - Status: #2304 and #2305 closed -- PRs #2307 and #2308 merged
 - **2026-12-22**: [takum, takum_log and lns Functions Through double (issue #2294)](./2026-12-22_takum_lns_through_double.md)
@@ -377,4 +379,4 @@ ls -1 docs/sessions/*.md | sort
 ---
 
 **Maintained by:** Universal Numbers Library Team
-**Last Updated:** 2026-12-23
+**Last Updated:** 2026-12-25

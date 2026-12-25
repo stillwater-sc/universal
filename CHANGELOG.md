@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **takum_log**: the trigonometric, hyperbolic and error functions return the encoding nearest the exact log value; a large periodic argument keeps its phase, and `acos(1)`, `acosh(1)` are 0 ([#2303](https://github.com/stillwater-sc/universal/pull/2303))
 - **lns**: functions that fit a double are correctly rounded where libm's result lay near a rounding boundary; erf and erfc of `lns<48,36>` and wider evaluate in efloat ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
 - **lns**: `LookupAddSub` add and sub are correctly rounded, equal to the default policy; they differed by one ULP near rounding boundaries (`lns<8,3>` 3.36359 + -4 was -2^(-6/8), is -2^(-5/8)) ([#2308](https://github.com/stillwater-sc/universal/pull/2308))
+- **bposit**: `bposit<64,6,5>` `pow` returns the correctly rounded value for x near 1 and a large |y|, where it returned maxpos or minpos (`pow(1 + 9 2^-56, 6.5e17)` is 1.81e35) ([#2312](https://github.com/stillwater-sc/universal/pull/2312))
+- **lns**: `pow` of a layout that fits a double is correctly rounded, with exact ties to even (`lns<40,30>` was off by up to 914 ULPs); a negative base with a non-integer lns y is NaN even where `double(y)` rounds to an integer ([#2313](https://github.com/stillwater-sc/universal/pull/2313))
 
 ### Added
 
@@ -48,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **lns**: check every libm result, and evaluate erf and erfc through the engine; the width-class baseline is retaken ([#2302](https://github.com/stillwater-sc/universal/pull/2302))
 - **lns**: LookupAddSub correctly rounded through a checked table correction, 1.5 to 9 times faster; the add/sub test reference holds past double's range ([#2308](https://github.com/stillwater-sc/universal/pull/2308))
 - **takum_log**: the level-4 conversion test builds e exactly, as exp(1) ([#2307](https://github.com/stillwater-sc/universal/pull/2307))
+- **bposit**: `pow` screens its range with the quad-double product past double, not through `double(x)` ([#2312](https://github.com/stillwater-sc/universal/pull/2312))
+- **lns**: `pow` evaluated in the log domain for layouts that fit a double, 5 to 24 times faster; the exhaustive pow check's reference decides exact ties and integer exponents from the encoding ([#2313](https://github.com/stillwater-sc/universal/pull/2313))
+
+### Performance
+
+- **bposit**: `bposit<64,6,5>` `sqrt`, `cbrt` and the `exp` and `log` families run a double-double stage before quad-double, with identical results: `sqrt` 4.9, `exp` 3.7 and `log` 10.4 times faster ([#2311](https://github.com/stillwater-sc/universal/pull/2311))
 
 ### CI/CD
 
