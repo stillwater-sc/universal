@@ -152,7 +152,12 @@ lns<nbits, rbits, bt, xtra...> pow(lns<nbits, rbits, bt, xtra...> x, double y) {
 		const bool negative = x.sign() && std::fmod(y, 2.0) != 0.0;
 		const Lns ax = abs(x);
 		const lns_math::E e(y);
-		const lns_math::E ze = e * lns_math::E(static_cast<long long>(lns_rounding::exponentOf64(ax)));   // exact
+		// z = y k exactly: 53 and 51 bits in a 128-bit product. Both operands carry that precision, or
+		// the product would round at the thread's default, set_default_precision(32) included.
+		lns_math::E ye(y), ke(static_cast<long long>(lns_rounding::exponentOf64(ax)));
+		ye.set_precision(128);
+		ke.set_precision(128);
+		const lns_math::E ze = ye * ke;
 		return lns_math::powLogDomain(x, y, true, negative,
 			[&](unsigned W) { return pow(lns_math::valueOf(ax, W), e); },
 			[&](unsigned) { return ze; });

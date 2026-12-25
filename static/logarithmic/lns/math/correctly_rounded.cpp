@@ -301,6 +301,14 @@ int VerifyPowWrapping(bool report) {
 	E eHi(yHi), eLo(yLo); eHi.set_precision(kReferenceBits); eLo.set_precision(kReferenceBits);
 	expect(pow(W(8.0), yHi) == pow_reference(W(8.0), eHi, false), "pow(8, 0x1.5555555555555p+8) has an exact log2 just below 1024: wraps");
 	expect(pow(W(8.0), yLo) == pow_reference(W(8.0), eLo, false), "pow(8, -1075/3) has an exact log2 just above -1075: wraps");
+	// the same at a 32-bit efloat default precision: the exact product must not round at it
+	const W wantHi = pow_reference(W(8.0), eHi, false), wantLo = pow_reference(W(8.0), eLo, false);
+	const unsigned saved = sw::universal::get_default_precision();
+	sw::universal::set_default_precision(32);
+	const W gotHi = pow(W(8.0), yHi), gotLo = pow(W(8.0), yLo);
+	sw::universal::set_default_precision(saved);
+	expect(gotHi == wantHi, "pow(8, 0x1.5555555555555p+8) at a 32-bit efloat default: wraps");
+	expect(gotLo == wantLo, "pow(8, -1075/3) at a 32-bit efloat default: wraps");
 	E two(2.0); two.set_precision(kReferenceBits);
 	expect(pow(big, 2.0) == pow_reference(big, two, false), "pow(2^500, 2) = 2^1000 wraps by the range rule");
 	expect(pow(big, 2.0) == W(std::ldexp(1.0, 1000)), "pow(2^500, 2) is the conversion of 2^1000");
