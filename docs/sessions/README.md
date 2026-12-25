@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-25**: [bposit<64,6,5> Double-Double Stage for the Trigonometric Functions and pow (issue #2315)](./2026-12-25_bposit64_dd_trig_pow.md)
+  - Status: #2315 closed -- PR #2317 merged
 - **2026-12-25**: [bposit<64,6,5> Double-Double Stage, and bposit and lns pow (issues #2281, #2299, #2310)](./2026-12-25_bposit64_dd_stage_and_pow.md)
   - Status: #2281, #2299 and #2310 closed -- PRs #2311, #2312 and #2313 merged
 - **2026-12-23**: [lns LookupAddSub Correctly Rounded, and the takum_log Level-4 Test (issues #2304, #2305)](./2026-12-23_lns_lookup_correctly_rounded.md)
