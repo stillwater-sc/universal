@@ -197,6 +197,124 @@ int VerifySpecialCases(const std::string& tag, bool report) {
 	return fails;
 }
 
+// pow(x, y) of a layout that fits a double went through pow(double(x), double(y)): the rounding of
+// double(x), up to 2^-53 relative, reached the result's exponent y log2|x| multiplied by |y|, 914
+// ULPs at lns<40,30> (#2310). The reference is in the exponent domain, independent of efloat's
+// pow: log2|x| = k 2^-rbits is exact, so the result's field is z = k y, here with y at the reference
+// precision, rounded to the nearest integer, ties to even, then the layout's range rule.
+template<typename L>
+L pow_reference(const L& x, const E& y, bool negative) {
+	int64_t k = 0;
+	lr::exponentInt64(x, k);
+	E kk(static_cast<long long>(k));
+	kk.set_precision(kReferenceBits);
+	L t;
+	lr::encode(lr::nearestEven(kk * y), negative, t);
+	return t;
+}
+
+template<typename L>
+bool check_pow(const std::string& tag, const char* name, const L& x, const L& got, const L& want, bool report) {
+	const bool ok = (want.isnan() && got.isnan()) || got == want;
+	if (!ok && report) std::cout << "FAIL " << tag << ' ' << name << '(' << x << ") = " << got << ", expected " << want << '\n';
+	return ok;
+}
+
+template<typename L>
+int VerifyPow(const std::string& tag, unsigned n, bool report) {
+	int fails = 0;
+	std::mt19937_64 rng(2310);
+	constexpr unsigned ebits = L::nbits - 1u;
+	const double kmax = std::ldexp(1.0, static_cast<int>(ebits) - 1);
+	// x a few units from 1, y large: z = k y aimed inside the range, at its end and past it
+	for (int64_t k : { 1ll, -1ll, 3ll, -3ll, 9ll, -9ll, 1000003ll }) {
+		if (std::fabs(static_cast<double>(k)) >= kmax / 4) continue;
+		L x;
+		lr::encodeInt(k, false, x);
+		for (double target : { 1000.3, 0.37 * kmax, 0.99 * kmax, 1.5 * kmax }) {
+			for (int s : { 1, -1 }) {
+				const L y(s * target / static_cast<double>(k));
+				const E ye = value_of(y);
+				if (!check_pow(tag, "pow near 1", x, pow(x, y), pow_reference(x, ye, false), report)) ++fails;
+				const double yd = s * target / static_cast<double>(k);
+				E yde(yd); yde.set_precision(kReferenceBits);
+				if (!check_pow(tag, "pow(x, double) near 1", x, pow(x, yd), pow_reference(x, yde, false), report)) ++fails;
+			}
+		}
+	}
+	// random x and y, exponents spread so that z covers the range
+	std::uniform_real_distribution<double> ux(-8.0, 8.0), uy(-12.0, 12.0);
+	for (unsigned i = 0; i < n; ++i) {
+		const L x = full<L>(std::exp2(ux(rng)), rng);
+		double v = std::exp2(uy(rng));
+		if (rng() & 1u) v = -v;
+		const L y = full<L>(v, rng);
+		if (x.iszero() || x.isnan() || y.iszero() || y.isnan() || x == L(1.0)) continue;
+		if (!check_pow(tag, "pow", x, pow(x, y), pow_reference(x, value_of(y), false), report)) ++fails;
+		E vd(v); vd.set_precision(kReferenceBits);
+		if (!check_pow(tag, "pow(x, double)", x, pow(x, v), pow_reference(x, vd, false), report)) ++fails;
+	}
+	// exact ties: y = 2^-m with k an odd multiple of 2^(m-1) puts z on a half-integer, to even
+	for (int m = 1; m <= 3; ++m) {
+		for (int64_t odd : { 1ll, 3ll, 5ll, -7ll }) {
+			L x;
+			lr::encodeInt(odd << (m - 1), false, x);
+			const L y = sw::universal::ldexp(L(1.0), -m);
+			E ye(std::ldexp(1.0, -m)); ye.set_precision(kReferenceBits);
+			const L want = pow_reference(x, ye, false);
+			if (!check_pow(tag, "pow tie", x, pow(x, y), want, report)) ++fails;
+			if (!check_pow(tag, "pow(x, double) tie", x, pow(x, std::ldexp(1.0, -m)), want, report)) ++fails;
+		}
+	}
+	// a negative x: an integer y keeps the sign of an odd power, any other y is NaN
+	{
+		const L x(-1.7), one(1.0), two(2.0), four(4.0);
+		if (!check_pow(tag, "pow(-x, 1)", x, pow(x, one), x, report)) ++fails;
+		if (!check_pow(tag, "pow(-x, 2)", x, pow(x, two), pow_reference(x, value_of(two), false), report)) ++fails;
+		if (!check_pow(tag, "pow(-x, 4)", x, pow(x, four), pow_reference(x, value_of(four), false), report)) ++fails;
+		E three(3.0); three.set_precision(kReferenceBits);
+		if (!check_pow(tag, "pow(-x, 3.0)", x, pow(x, 3.0), pow_reference(x, three, true), report)) ++fails;
+		L nan; nan.setnan();
+		if (!check_pow(tag, "pow(-x, lns(3))", x, pow(x, L(3.0)), nan, report)) ++fails;
+		if (!check_pow(tag, "pow(-x, 0.5)", x, pow(x, 0.5), nan, report)) ++fails;
+	}
+	return fails;
+}
+
+// a Wrapping layout: a result past double's range is maxpos (maxneg) or zero, as libm's inf or 0
+// converted, and within it the exponent wraps by the range rule, as the conversion of the double did
+int VerifyPowWrapping(bool report) {
+	using W = lns<16, 5, std::uint16_t, sw::universal::Behavior::Wrapping>;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cout << "FAIL lns<16,5,Wrapping> " << what << '\n'; } };
+	W big, tiny, maxpos(sw::universal::SpecificValue::maxpos), maxneg(sw::universal::SpecificValue::maxneg);
+	lr::encodeInt(500 * 32, false, big);     // 2^500
+	lr::encodeInt(-500 * 32, false, tiny);   // 2^-500
+	expect(pow(big, 2.1) == maxpos, "pow(2^500, 2.1) = 2^1050 is past double: maxpos");
+	expect(pow(-big, 3.0) == maxneg, "pow(-2^500, 3) = -2^1500: maxneg");
+	expect(pow(tiny, 2.2).iszero(), "pow(2^-500, 2.2) = 2^-1100 is below double: zero");
+	expect(pow(W(0.5), 1075.0).iszero(), "pow(0.5, 1075) = 2^-1075, the tie below double's least subnormal: zero");
+	expect(pow(W(0.5), 1074.0) == W(std::ldexp(1.0, -1074)), "pow(0.5, 1074) is the conversion of 2^-1074");
+	// a product that rounds onto a cutoff while the exact z is inside: z = 96 y is 32768 - 2^-39,
+	// which wraps to the field of 1, and -34400 + 2^-39, which wraps too
+	const double yHi = 0x1.5555555555555p+8, yLo = -1075.0 / 3.0;
+	E eHi(yHi), eLo(yLo); eHi.set_precision(kReferenceBits); eLo.set_precision(kReferenceBits);
+	expect(pow(W(8.0), yHi) == pow_reference(W(8.0), eHi, false), "pow(8, 0x1.5555555555555p+8) has an exact log2 just below 1024: wraps");
+	expect(pow(W(8.0), yLo) == pow_reference(W(8.0), eLo, false), "pow(8, -1075/3) has an exact log2 just above -1075: wraps");
+	// the same at a 32-bit efloat default precision: the exact product must not round at it
+	const W wantHi = pow_reference(W(8.0), eHi, false), wantLo = pow_reference(W(8.0), eLo, false);
+	const unsigned saved = sw::universal::get_default_precision();
+	sw::universal::set_default_precision(32);
+	const W gotHi = pow(W(8.0), yHi), gotLo = pow(W(8.0), yLo);
+	sw::universal::set_default_precision(saved);
+	expect(gotHi == wantHi, "pow(8, 0x1.5555555555555p+8) at a 32-bit efloat default: wraps");
+	expect(gotLo == wantLo, "pow(8, -1075/3) at a 32-bit efloat default: wraps");
+	E two(2.0); two.set_precision(kReferenceBits);
+	expect(pow(big, 2.0) == pow_reference(big, two, false), "pow(2^500, 2) = 2^1000 wraps by the range rule");
+	expect(pow(big, 2.0) == W(std::ldexp(1.0, 1000)), "pow(2^500, 2) is the conversion of 2^1000");
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -251,6 +369,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L40>("lns<40,30>", 20, reportTestCases), "lns<40,30> sampled", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L48>("lns<48,36>", 20, reportTestCases), "lns<48,36> sampled", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L64>("lns<64,48>", 40, reportTestCases), "lns<64,48> sampled", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPow<L16>("lns<16,5>", 200, reportTestCases), "lns<16,5> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPow<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPow<L40>("lns<40,30>", 200, reportTestCases), "lns<40,30> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPow<L48>("lns<48,36>", 200, reportTestCases), "lns<48,36> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowWrapping(reportTestCases), "lns<16,5,Wrapping> pow", test_tag);
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> sampled", test_tag);
