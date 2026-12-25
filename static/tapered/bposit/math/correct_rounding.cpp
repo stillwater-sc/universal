@@ -533,7 +533,8 @@ int VerifyTrigNearPio2(bool report) {
 	for (int i = 0; i < 48; ++i) {
 		// k = 1 .. 24, then k of up to 2^30
 		const double k = (i < 24) ? i + 1.0 : static_cast<double>((lcg(state) >> 34) | 1u);
-		B x(k * 1.5707963267948966);
+		// centered on the encoding nearest k pi/2: a double k pi/2 is several encodings off at 64 bits
+		B x = round_oracle<B>(Oracle(k) * oracle_pi() * Oracle(0.5));
 		for (int j = 0; j < 3; ++j) --x;
 		for (int j = 0; j < 7; ++j, ++x) {
 			const Oracle ex = exact(x);
@@ -633,7 +634,7 @@ int VerifyDdBudget(unsigned count, bool report) {
 	}
 	// next to k pi/2, and next to -1 and 1
 	for (int k = 1; k <= 64; ++k) {
-		B x(k * 1.5707963267948966);
+		B x = round_oracle<B>(Oracle(static_cast<double>(k)) * oracle_pi() * Oracle(0.5));
 		for (int j = 0; j < 3; ++j) --x;
 		for (int j = 0; j < 7; ++j, ++x) trig(x);
 	}
