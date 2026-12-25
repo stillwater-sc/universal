@@ -33,11 +33,11 @@ namespace lns_math {
 		const double kd = static_cast<double>(k);   // |k| < 1022 2^40: exact
 		const double z = yd * kd;
 		// past double's range, where libm overflowed to inf (log2 >= 1024) or underflowed to 0 (log2
-		// below -1075), converted as before: maxpos or maxneg, and zero, under every Behavior. A
-		// Wrapping layout would otherwise wrap them.
+		// at most -1075: 2^-1075 is the tie between 0 and 2^-1074, to even), converted as before:
+		// maxpos or maxneg, and zero, under every Behavior. A Wrapping layout would otherwise wrap them.
 		const double log2Result = std::isfinite(z) ? std::ldexp(z, -rbits) : z;
 		if (!(log2Result < 1024.0)) { r.setinf(negative); return r; }
-		if (log2Result < -1075.0) { r.setzero(); return r; }
+		if (log2Result <= -1075.0) { r.setzero(); return r; }
 		// |z| <= 1075 2^40 < 2^51 from here: every double near it is exact in an int64
 		if (yExact && std::fma(yd, kd, -z) == 0.0) {   // z is exact: round to nearest, ties to even
 			double n = std::floor(z);

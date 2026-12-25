@@ -293,6 +293,8 @@ int VerifyPowWrapping(bool report) {
 	expect(pow(big, 2.1) == maxpos, "pow(2^500, 2.1) = 2^1050 is past double: maxpos");
 	expect(pow(-big, 3.0) == maxneg, "pow(-2^500, 3) = -2^1500: maxneg");
 	expect(pow(tiny, 2.2).iszero(), "pow(2^-500, 2.2) = 2^-1100 is below double: zero");
+	expect(pow(W(0.5), 1075.0).iszero(), "pow(0.5, 1075) = 2^-1075, the tie below double's least subnormal: zero");
+	expect(pow(W(0.5), 1074.0) == W(std::ldexp(1.0, -1074)), "pow(0.5, 1074) is the conversion of 2^-1074");
 	E two(2.0); two.set_precision(kReferenceBits);
 	expect(pow(big, 2.0) == pow_reference(big, two, false), "pow(2^500, 2) = 2^1000 wraps by the range rule");
 	expect(pow(big, 2.0) == W(std::ldexp(1.0, 1000)), "pow(2^500, 2) is the conversion of 2^1000");
