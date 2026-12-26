@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **bposit**: `bposit<64,6,5>` `sqrt`, `cbrt` and the `exp` and `log` families run a double-double stage before quad-double, with identical results: `sqrt` 4.9, `exp` 3.7 and `log` 10.4 times faster ([#2311](https://github.com/stillwater-sc/universal/pull/2311))
 - **bposit**: `bposit<64,6,5>` `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and `pow` run a double-double stage before quad-double, with identical results: `sin` and `cos` 5.0, `tan` 4.6, `atan` 8.4 and `pow` 7.7 times faster. The reduction modulo pi/2 works on words and takes 215 ns, was 1490 ([#2317](https://github.com/stillwater-sc/universal/pull/2317))
+- **bposit**: `bposit<64,6,5>` `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `erfc` run a double-double stage before quad-double, with identical results: `tanh` 5.7 and `erf` 7.6 times faster; `bposit<48,6,5>` `erf` 2.3 times faster ([#2319](https://github.com/stillwater-sc/universal/pull/2319))
 
 ### CI/CD
 
