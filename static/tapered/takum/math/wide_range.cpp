@@ -350,6 +350,88 @@ int VerifyInRangeUnchanged(const std::string& tag, bool report) {
 	return t.fails;
 }
 
+// Correctly rounded past double's range (#2324): the result is the takum nearest an efloat
+// reference at 600 bits, not only faithful. Built from a double-double, takum<64,4> log of the
+// takums next to 2^700 missed the nearest encoding 20 times in 20, and exp next to 800 18 in 20.
+using E = sw::universal::takum_math::efloat_t;
+constexpr unsigned kReferenceBits = 600;
+
+template<typename T>
+E exact(const T& t) { return sw::universal::takum_math::argument(t, kReferenceBits); }
+
+template<typename T>
+bool nearest(const T& t, const E& ref) {
+	using sw::universal::SpecificValue;
+	if (t.isnar()) return false;
+	const E d = abs(exact(t) - ref);
+	if (!(t == T(SpecificValue::maxpos))) { T up = t; ++up; if (!up.isnar() && abs(exact(up) - ref) < d) return false; }
+	if (!(t == T(SpecificValue::maxneg))) { T dn = t; --dn; if (!dn.isnar() && abs(exact(dn) - ref) < d) return false; }
+	return true;
+}
+
+template<typename T>
+int VerifyFarCorrectlyRounded(const std::string& tag, bool report) {
+	Tally t{ 0, 0, report, tag };
+	auto check = [&](const T& got, const E& ref, const std::string& what) {
+		++t.checked;
+		if (!nearest(got, ref)) t.fail(what + ": not the nearest takum (got " + std::to_string(double(got)) + ")");
+	};
+	// the takums from x upward, each with a full significand
+	auto walk = [](T x, int k) { for (int i = 0; i < k; ++i) ++x; return x; };
+	for (int k = 0; k < 20; ++k) {
+		const std::string s = "+" + std::to_string(k) + " ulps)";
+		{   // the logarithms of 2^700 + k ulps and 2^-700 + k ulps
+			for (int64_t e : { 700, 3000, -700, -3000 }) {
+				const T x = walk(pow2<T>(e), k + 1);
+				const E ax = exact(x);
+				const std::string a = "(2^" + std::to_string(e) + " " + s;
+				check(log(x),   log(ax),   "log" + a);
+				check(log2(x),  log2(ax),  "log2" + a);
+				check(log10(x), log10(ax), "log10" + a);
+				if (e > 0) {
+					check(log1p(x), log1p(ax), "log1p" + a);
+					check(asinh(x), asinh(ax), "asinh" + a);
+					check(acosh(x), acosh(ax), "acosh" + a);
+				}
+			}
+		}
+		for (double v : { 800.0, 2000.0, -800.0, -2000.0 }) {   // the exponentials past double's range
+			const T x = walk(T(v), k);
+			E ax = exact(x);
+			const std::string a = "(" + std::to_string(v) + " " + s;
+			check(exp(x),   exp(ax),   "exp" + a);
+			check(exp2(x),  exp2(ax),  "exp2" + a);
+			check(sinh(x),  sinh(ax),  "sinh" + a);
+			check(cosh(x),  cosh(ax),  "cosh" + a);
+			if (v > 0.0) check(expm1(x), expm1(ax), "expm1" + a);
+			const T x10 = walk(T(v / 2.0), k);
+			check(exp10(x10), exp10(exact(x10)), "exp10" + a);
+		}
+		{   // pow of a far base, with a far result
+			const T x = walk(pow2<T>(900), k + 1);
+			for (double y : { 1.5, -2.75, 3.0 }) {
+				const T Y(y);
+				E ey = exact(Y);
+				check(pow(x, Y), pow(exact(x), ey), "pow(2^900 " + s + ", " + std::to_string(y) + ")");
+			}
+			check(pow(x, -3), pow(exact(x), -3), "pow(2^900 " + s + ", -3)");
+		}
+		{   // erfc past double's underflow, erf of a tiny argument, and atan2 of far arguments
+			const T x = walk(T(30.0), k);
+			check(erfc(x), erfc(exact(x)), "erfc(30 " + s);
+			const T tiny = walk(pow2<T>(-1100), k + 1);
+			check(erf(tiny), erf(exact(tiny)), "erf(2^-1100 " + s);
+			check(erf(-tiny), erf(exact(-tiny)), "erf(-2^-1100 " + s);
+			const T a = walk(pow2<T>(2000), k + 1), b = walk(pow2<T>(2000) * T(1.75), 3 * k + 1);
+			check(atan2(a, b), atan2(exact(a), exact(b)), "atan2(2^2000, 1.75*2^2000 " + s);
+			check(atan2(-b, a), atan2(exact(-b), exact(a)), "atan2(-1.75*2^2000, 2^2000 " + s);
+			const T c = walk(pow2<T>(-1500), k + 1);
+			check(atan2(c, a), atan2(exact(c), exact(a)), "atan2(2^-1500, 2^2000 " + s);
+		}
+	}
+	return t.fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -410,6 +492,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLogFmodLimits<G24>("takum_log<24,4>", reportTestCases), "takum_log<24,4>", "fmod limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyInRangeUnchanged<L24>("takum<24,4>", reportTestCases), "takum<24,4>", "in range unchanged");
 	nrOfFailedTestCases += ReportTestResult(VerifyInRangeUnchanged<G24>("takum_log<24,4>", reportTestCases), "takum_log<24,4>", "in range unchanged");
+	nrOfFailedTestCases += ReportTestResult(VerifyFarCorrectlyRounded<takum<64, 4, std::uint64_t>>("takum<64,4>", reportTestCases), "takum<64,4>", "far, correctly rounded");
+	nrOfFailedTestCases += ReportTestResult(VerifyFarCorrectlyRounded<L32>("takum<32,4>", reportTestCases), "takum<32,4>", "far, correctly rounded");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

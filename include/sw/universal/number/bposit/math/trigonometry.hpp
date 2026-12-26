@@ -120,7 +120,9 @@ bposit<nbits, rs, es, bt> atan2(const bposit<nbits, rs, es, bt>& y, const bposit
 	else {
 		if (y.iszero()) return x.isneg() ? from_qd<BP>(qd_pi) : BP(0);
 		if (x.iszero()) return from_qd<BP>(y.isneg() ? -qd_pi_2 : qd_pi_2);
-		if (x.ispos() && y.scale() - x.scale() < -86) return atan2_tiny(y, x);       // |y / x| < 2^-85
+		// |y / x| < 2^-84. At scale gaps of -85 and -86 the qd result cannot be told from a midpoint
+		// either, and the engine rounded an exact-midpoint ratio to even, not toward zero (#2324)
+		if (x.ispos() && y.scale() - x.scale() < -84) return atan2_tiny(y, x);
 		return evaluate_dd<E>(y, x, [](double a, double b) { return std::atan2(a, b); },
 		                      [](const dd& a, const dd& b) { return sw::universal::atan2(a, b); },
 		                      [](const qd& a, const qd& b) { return sw::universal::atan2(a, b); });

@@ -222,6 +222,18 @@ double scaled_down(const T& x, int64_t k) {
 template<typename T>
 T absolute(const T& x) { return x.sign() ? -x : x; }
 
+// The linear takum's callers round through takum_math::evaluate, whose efloat engine reaches
+// 2^(2^62), past every takum's range, and rounds correctly at every precision. A result this file
+// would build from a double or a double-double is then left to it (sweep #2322, #2324): built
+// here, takum<64,4> log(2^700 + k ulps) and exp(800 + k ulps) missed the nearest encoding, since a
+// double-double carries no more than a double's accuracy through std::log1p, std::exp2 and the
+// like. What stays here is exact or rigorous: saturation past the takum's range, x or 1 for an
+// argument below 2^-510, the integral and fmod shortcuts, and hypot, which has no efloat path.
+// The logarithmic takum keeps every path: its engine (takum_log_engine.hpp) works in the log
+// domain, which these primitives already are.
+template<typename T>
+inline constexpr bool efloat_decides = !is_takum_log<T>;
+
 // ---------------------------------------------------------------------------
 // exponentials
 // ---------------------------------------------------------------------------
@@ -232,6 +244,7 @@ std::optional<T> exp(const T& x) {
 	if (is_huge(x)) return saturated<T>(!x.sign(), false);   // e^(+/-2^511) is past either end
 	const double dx = double(x);
 	if (dx > -708.0 && dx < 709.0) return std::nullopt;     // a normal double result
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(dd{ dx, 0.0 }, false);
 }
 
@@ -242,6 +255,7 @@ std::optional<T> exp2(const T& x) {
 	if (is_huge(x)) return saturated<T>(!x.sign(), false);
 	const double dx = double(x);
 	if (dx > -1022.0 && dx < 1023.0) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_log2<T>(dd{ dx, 0.0 }, false);
 }
 
@@ -252,6 +266,7 @@ std::optional<T> exp10(const T& x) {
 	if (is_huge(x)) return saturated<T>(!x.sign(), false);
 	const double dx = double(x);
 	if (dx > -307.0 && dx < 308.0) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_log2<T>(mul(dd{ dx, 0.0 }, dd{ log2_10_hi, log2_10_lo }), false);
 }
 
@@ -262,6 +277,7 @@ std::optional<T> expm1(const T& x) {
 	if (is_huge(x)) return x.sign() ? std::optional<T>{} : std::optional<T>{ saturated<T>(true, false) };   // -inf -> -1 in double
 	const double dx = double(x);
 	if (dx < 709.0) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(dd{ dx, 0.0 }, false);                 // e^x - 1 = e^x at this size
 }
 
@@ -275,6 +291,7 @@ std::optional<T> sinh(const T& x) {
 	if (is_huge(x)) return saturated<T>(true, x.sign());
 	const double ax = std::fabs(double(x));
 	if (ax < 709.0) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(add(dd{ ax, 0.0 }, dd{ -ln2_hi, -ln2_lo }), x.sign());   // e^|x| / 2
 }
 
@@ -285,6 +302,7 @@ std::optional<T> cosh(const T& x) {
 	if (is_huge(x)) return saturated<T>(true, false);
 	const double ax = std::fabs(double(x));
 	if (ax < 709.0) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(add(dd{ ax, 0.0 }, dd{ -ln2_hi, -ln2_lo }), false);
 }
 
@@ -293,6 +311,7 @@ std::optional<T> asinh(const T& x) {
 	if (x.isnar() || x.iszero()) return std::nullopt;
 	if (is_tiny(x)) return x;
 	if (!is_huge(x)) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	const dd L = add(ln_abs(x), dd{ ln2_hi, ln2_lo });        // ln(2|x|)
 	return T(x.sign() ? -L.hi : L.hi);
 }
@@ -300,6 +319,7 @@ std::optional<T> asinh(const T& x) {
 template<typename T>
 std::optional<T> acosh(const T& x) {
 	if (!is_huge(x) || x.sign()) return std::nullopt;        // tiny or negative: NaR via double
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return T(add(ln_abs(x), dd{ ln2_hi, ln2_lo }).hi);
 }
 
@@ -323,22 +343,28 @@ std::optional<T> reciprocal_if_tiny(const T& x) { return is_tiny(x) ? std::optio
 template<typename T>
 std::optional<T> log(const T& x) {
 	if (!is_far(x) || x.sign()) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return T(ln_abs(x).hi);
 }
 template<typename T>
 std::optional<T> log2(const T& x) {
 	if (!is_far(x) || x.sign()) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return T(mul(ln_abs(x), dd{ inv_ln2_hi, inv_ln2_lo }).hi);
 }
 template<typename T>
 std::optional<T> log10(const T& x) {
 	if (!is_far(x) || x.sign()) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return T(mul(ln_abs(x), dd{ inv_ln10_hi, inv_ln10_lo }).hi);
 }
 template<typename T>
 std::optional<T> log1p(const T& x) {
 	if (is_tiny(x)) return x;
-	if (is_huge(x) && !x.sign()) return T(ln_abs(x).hi);    // 1 + x == x at 2^511
+	if (is_huge(x) && !x.sign()) {
+		if constexpr (efloat_decides<T>) return std::nullopt;
+		return T(ln_abs(x).hi);                              // 1 + x == x at 2^511
+	}
 	return std::nullopt;
 }
 
@@ -372,6 +398,7 @@ std::optional<T> pow_core(const T& x, double dy, bool yHuge, bool yTiny, bool yN
 		if (L.hi == 0.0 && L.lo == 0.0) return T(1.0);            // |x| == 1
 		return saturated<T>((L.hi > 0.0) != yNegative, false);
 	}
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(mul(L, dd{ dy, 0.0 }), negative);
 }
 
@@ -392,6 +419,7 @@ std::optional<T> pow(const T& x, double y) {
 template<typename T>
 std::optional<T> erf(const T& x) {
 	if (!is_tiny(x)) return std::nullopt;                         // huge: +/-1 in double
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	return from_ln<T>(add(ln_abs(x), dd{ ln_2_over_sqrt_pi_hi, ln_2_over_sqrt_pi_lo }), x.sign());   // 2x / sqrt(pi)
 }
 
@@ -406,6 +434,7 @@ std::optional<T> erfc(const T& x) {
 	if (is_huge(x)) return saturated<T>(false, false);
 	const double dx = double(x);
 	if (std::erfc(dx) >= std::numeric_limits<double>::min()) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	const double u = 1.0 / (2.0 * dx * dx);
 	double term = 1.0, s = 0.0;
 	for (int n = 1; n <= 8; ++n) { term *= -static_cast<double>(2 * n - 1) * u; s += term; }   // S - 1
@@ -426,7 +455,7 @@ std::optional<T> hypot(const T& x, const T& y) {
 	if (!is_far(x) && !is_far(y)) return std::nullopt;
 	if (x.iszero()) return absolute(y);
 	if (y.iszero()) return absolute(x);
-	const int64_t k = std::max(binary_exponent(x), binary_exponent(y));
+	const int64_t k = std::max(binary_exponent(x), binary_exponent(y));   // hypot has no efloat path yet
 	return scaled<T>(std::hypot(scaled_down(x, k), scaled_down(y, k)), k);
 }
 
@@ -438,6 +467,7 @@ template<typename T>
 std::optional<T> atan2(const T& y, const T& x) {
 	if (x.isnar() || y.isnar() || x.iszero() || y.iszero()) return std::nullopt;
 	if (!is_far(x) && !is_far(y)) return std::nullopt;
+	if constexpr (efloat_decides<T>) return std::nullopt;
 	const T q = y / x;
 	if (!q.iszero() && !q.isnar() && binary_exponent(q) < -30) {
 		if (!x.sign()) return q;

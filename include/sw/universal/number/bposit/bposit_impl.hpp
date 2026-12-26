@@ -495,6 +495,25 @@ private:
 		if (isnar())  return std::numeric_limits<Real>::quiet_NaN();
 		const fields d = decode_fields();
 		const std::uint64_t sig = (1ull << d.nf) | d.frac;          // 1.frac, nf + 1 bits
+		// At a normal scale the significand rounds to Real's precision in the word: to nearest, ties
+		// to even, and the scale applied once by ldexp, exact or an overflow to infinity. The general
+		// path below, bit by bit, took 4 to 9 times as long (#2324), and is kept for a subnormal result.
+		using Limits = std::numeric_limits<Real>;
+		if (d.scale >= Limits::min_exponent - 1 && d.scale < Limits::max_exponent) {
+			constexpr unsigned P = static_cast<unsigned>(Limits::digits);
+			std::uint64_t kept = sig;
+			int lsb = d.scale - static_cast<int>(d.nf);                // the weight of kept's last bit
+			if (d.nf + 1u > P) {
+				const unsigned drop = d.nf + 1u - P;                   // 1 .. 63
+				const std::uint64_t rem  = sig & ((1ull << drop) - 1ull);
+				const std::uint64_t half = 1ull << (drop - 1u);
+				kept = sig >> drop;
+				lsb += static_cast<int>(drop);
+				if (rem > half || (rem == half && (kept & 1ull) != 0)) ++kept;   // a carry to 2^P is exact
+			}
+			const Real v = std::ldexp(static_cast<Real>(kept), lsb);
+			return d.negative ? -v : v;
+		}
 		// one rounding, from the full significand: through double, or with the scale applied after a
 		// rounding to Real's precision, a value near a midpoint rounded twice (#2273)
 		return round_bits_to_native<Real>(d.negative, d.scale, d.nf + 1u,

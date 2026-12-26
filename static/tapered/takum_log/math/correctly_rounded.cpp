@@ -107,6 +107,37 @@ int VerifyFunction(const std::string& tag, const char* name, F&& f, G&& g, doubl
 	return fails;
 }
 
+// pow(x, y) for a double y over every encoding: the exact result's log value is y l, so the
+// reference is exact, and a dyadic y puts some L exactly on a midpoint. Where l is exact in a
+// double, pow tries a double y l first (#2324); the ties and the L next to a boundary must still
+// come out as the exact L rounded once.
+template<typename T>
+int VerifyPowDoubleExhaustive(const std::string& tag, bool report) {
+	static_assert(T::nbits <= 20, "exhaustive");
+	int fails = 0;
+	long checked = 0;
+	for (double y : { 2.5, -0.375, 1.37, 3.0, -7.0, 0.1, 0.5 }) {
+		const bool integer = (std::trunc(y) == y);
+		E ey(y); ey.set_precision(kReferenceBits);
+		T x;
+		for (std::uint64_t p = 0; p < (1ull << T::nbits); ++p) {
+			x.setbits(p);
+			if (x.isnar() || x.iszero()) continue;
+			if (x.sign() && !integer) continue;
+			const bool negative = x.sign() && std::fmod(std::fabs(y), 2.0) == 1.0;
+			const Ref ref{ ey * l_of(x), negative, false };
+			++checked;
+			const T got = pow(x, y);
+			if (!nearest(got, ref)) {
+				++fails;
+				if (report && fails < 10) std::cout << "FAIL " << tag << " pow(" << x << ", " << y << ") = " << got << '\n';
+			}
+		}
+	}
+	if (report) std::cout << "  " << tag << " pow(x, double) exhaustive: " << checked << " results\n";
+	return fails;
+}
+
 template<typename T>
 int VerifyCorrectRounding(const std::string& tag, unsigned n, bool report) {
 	int fails = 0;
@@ -251,6 +282,7 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T16>("takum_log<16,3>", reportTestCases), "takum_log<16,3> special", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowDoubleExhaustive<T16>("takum_log<16,3>", reportTestCases), "takum_log<16,3> pow(x, double)", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T32>("takum_log<32,3>", reportTestCases), "takum_log<32,3> special", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T48>("takum_log<48,3>", reportTestCases), "takum_log<48,3> special", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T64>("takum_log<64,3>", reportTestCases), "takum_log<64,3> special", test_tag);

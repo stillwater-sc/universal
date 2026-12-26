@@ -12,7 +12,8 @@
 //     result is closer to a reference computed in efloat at 600 bits, at 16 to 64 bits
 //   - the hard case near 1: log, log2 and log10 of the takums next to 1, and log1p and expm1 next
 //     to 0
-//   - saturation, the genuine zeros and the poles are unchanged
+//   - saturation, the genuine zeros and the poles are unchanged, and NaR propagates through pow
+//   - pow with a negative integer and with a double exponent
 //   - which widths try libm first: takum<57,3> does, takum<58,3> and wider do not
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
@@ -100,6 +101,13 @@ int VerifyCorrectRounding(const std::string& tag, unsigned samples, bool reportT
 			[&](E& ax) { ax.set_precision(kReferenceBits); E ey = exact(y); return pow(ax, ey); }, -10.0, 10.0, true, samples, reportTestCases);
 		fails += VerifyFunction<T>(tag, "pow(x,7)", [](const T& x) { return pow(x, 7); },
 			[](E& ax) { ax.set_precision(kReferenceBits); return pow(ax, 7); }, -6.0, 6.0, true, samples, reportTestCases);
+		// a negative integer and a double exponent (#2324)
+		fails += VerifyFunction<T>(tag, "pow(x,-5)", [](const T& x) { return pow(x, -5); },
+			[](E& ax) { ax.set_precision(kReferenceBits); return pow(ax, -5); }, -6.0, 6.0, true, samples, reportTestCases);
+		fails += VerifyFunction<T>(tag, "pow(x,1.3125)", [](const T& x) { return pow(x, 1.3125); },
+			[](E& ax) { ax.set_precision(kReferenceBits); E ey(1.3125); ey.set_precision(kReferenceBits); return pow(ax, ey); }, -20.0, 20.0, true, samples, reportTestCases);
+		fails += VerifyFunction<T>(tag, "pow(x,-0.1)", [](const T& x) { return pow(x, -0.1); },
+			[](E& ax) { ax.set_precision(kReferenceBits); E ey(-0.1); ey.set_precision(kReferenceBits); return pow(ax, ey); }, -20.0, 20.0, true, samples, reportTestCases);
 	}
 	return fails;
 }
@@ -159,6 +167,25 @@ int VerifySaturationKept(const std::string& tag, bool reportTestCases) {
 	if (!log(T(0.0)).isnar())  { ++fails; if (reportTestCases) std::cout << "FAIL " << tag << " log(0) must be NaR\n"; }
 	if (!log(T(-1.0)).isnar()) { ++fails; if (reportTestCases) std::cout << "FAIL " << tag << " log(-1) must be NaR\n"; }
 	if (!exp(T(SpecificValue::nar)).isnar()) { ++fails; if (reportTestCases) std::cout << "FAIL " << tag << " exp(NaR) must be NaR\n"; }
+	// NaR propagates through every pow overload, also to the power 0 (#2324: pow(NaR, 0) was 1)
+	{
+		const T nar(SpecificValue::nar);
+		auto must_be_nar = [&](const T& got, const char* what) {
+			if (got.isnar()) return;
+			++fails;
+			if (reportTestCases) std::cout << "FAIL " << tag << ' ' << what << " must be NaR, got " << got << '\n';
+		};
+		must_be_nar(pow(nar, T(0.0)), "pow(NaR, T(0))");
+		must_be_nar(pow(nar, 0),      "pow(NaR, 0)");
+		must_be_nar(pow(nar, 0.0),    "pow(NaR, 0.0)");
+		must_be_nar(pow(nar, T(2.0)), "pow(NaR, T(2))");
+		must_be_nar(pow(nar, 3),      "pow(NaR, 3)");
+		must_be_nar(pow(nar, 1.5),    "pow(NaR, 1.5)");
+		must_be_nar(pow(T(2.0), nar), "pow(2, NaR)");
+		expect(pow(T(3.0), T(0.0)), T(1.0), "pow(3, T(0))");
+		expect(pow(T(3.0), 0),      T(1.0), "pow(3, 0)");
+		expect(pow(T(3.0), 0.0),    T(1.0), "pow(3, 0.0)");
+	}
 	return fails;
 }
 
