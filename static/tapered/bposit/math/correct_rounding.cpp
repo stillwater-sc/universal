@@ -580,7 +580,7 @@ int VerifyArcNearOne(bool report) {
 	return t.fails;
 }
 
-// The dd stage's error budget, checked directly: each dd kernel of #2315 must lie within
+// The dd stage's error budget, checked directly: each dd kernel of #2315 and #2316 must lie within
 // 2^BPOSIT_MATH_DD_ERROR_EXPONENT of the qd kernel, relative, and pow within 1 + |y log x| times
 // that.  A kernel past its budget seldom changes a rounding (asin next to 1, where 1 - x^2 would
 // cancel, is off by 2^-78 and rounds wrong once in 2^21), so the parity runs alone cannot see it.
@@ -615,11 +615,30 @@ int VerifyDdBudget(unsigned count, bool report) {
 		within("asin", a, bm::asin_dd(a), bm::asin_kernel(a), 1.0);
 		within("acos", a, bm::acos_dd(a), bm::acos_kernel(a), 1.0);
 	};
+	// the hyperbolic and error functions (#2316), at x and, for acosh and atanh, at |x| or 1/|x|
+	auto hyp = [&](const B& x) {
+		const dd xd = bm::to_dd(x);
+		const qd xq = bm::to_qd(x);
+		const double v = double(x);
+		if (!bm::above_range<B>(std::fabs(v) * 1.4426950408889634)) {
+			within("sinh", x, bm::sinh_dd(xd), bm::sinh_qd(xq), 1.0);
+			within("cosh", x, bm::cosh_dd(xd), bm::cosh_qd(xq), 1.0);
+		}
+		within("tanh", x, bm::tanh_dd(xd), bm::tanh_qd(xq), 1.0);
+		within("asinh", x, bm::asinh_dd(xd), bm::asinh_qd(xq), 1.0);
+		within("erf", x, bm::erf_dd(xd), sw::universal::erf(xq), 1.0);
+		if (v < 26.0) within("erfc", x, bm::erfc_dd(xd), sw::universal::erfc(xq), 1.0);
+		const B a = abs(x);
+		if (a > B(1)) within("acosh", a, bm::acosh_dd(a), bm::acosh_kernel(a), 1.0);
+		const B t = (a > B(1)) ? B(1) / x : x;
+		if (abs(t) < B(1) && !t.iszero()) within("atanh", t, bm::atanh_dd(t), bm::atanh_kernel(t), 1.0);
+	};
 	std::uint64_t state = 0x6A09E667F3BCC909ull;
 	for (unsigned k = 0; k < count; ++k) {
 		const B x = sample<B>(state, k), y = sample<B>(state, k + 1);
 		if (x.isnar() || x.iszero() || y.isnar() || y.iszero()) continue;
 		trig(x);
+		hyp(x);
 		const B a = (abs(x) > B(1)) ? B(1) / x : x;
 		if (abs(a) < B(1) && !a.iszero()) arc(a);
 		within("atan2", y, sw::universal::atan2(bm::to_dd(y), bm::to_dd(x)), sw::universal::atan2(bm::to_qd(y), bm::to_qd(x)), 1.0);
@@ -640,8 +659,17 @@ int VerifyDdBudget(unsigned count, bool report) {
 	}
 	for (int side : { 1, -1 }) {
 		B a(side);
-		for (int d = 1; d <= 64; ++d) { if (side > 0) --a; else ++a; arc(a); }
+		for (int d = 1; d <= 64; ++d) { if (side > 0) --a; else ++a; arc(a); hyp(a); }
 	}
+	// just above 1 (acosh), where erfc changes form (2 and 3) and in its tail, and huge
+	{ B a(1); for (int d = 1; d <= 64; ++d) { ++a; hyp(a); } }
+	for (double c = 1.9; c < 3.2; c += 0.05) hyp(B(c));
+	for (double c : { 0.5, 2.0, 3.0, 6.0 }) {                    // the switches of form, approached from below
+		B a(c);
+		for (int d = 0; d < 64; ++d) { --a; hyp(a); }
+	}
+	for (double c = 4.0; c < 26.0; c += 0.5) { hyp(B(c)); hyp(B(-c)); }
+	for (double c : { 0x1p-40, 0x1p-6, 0x1p30, 0x1p59, 0x1p61, 0x1p100 }) { B a(c); for (int d = 0; d < 8; ++d, ++a) hyp(a); }
 	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " dd kernels within budget: " << t.checked << " results, worst 2^" << std::log2(worst) << '\n';
 	return t.fails;
 }

@@ -330,7 +330,7 @@ in `baseline.txt`), on one core of the i7-12700K:
   against 4.1e7 at 40).
 - `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>` in the baseline. Its correctly rounded
   engine takes a libm fast path only when the significand fits a `double` (at most 52 fraction
-  bits); with 56 it evaluated every call in quad-double. Since #2281 and #2315 a
+  bits); with 56 it evaluated every call in quad-double. Since #2281, #2315 and #2316 a
   double-double stage decides almost every call before quad-double:
   - `sqrt` is 4.9 times faster (3.2e6 evaluations per second), `exp` and `exp2` 3.7 times
     (7.2e5) and `log` and `log2` 10.4 times (7.7e5), with the same results;
@@ -338,7 +338,10 @@ in `baseline.txt`), on one core of the i7-12700K:
     (6.7e5) and `pow` 7.7 times (4.2e5), also with the same results. Part of the trigonometric
     gain is the exact reduction modulo pi/2, which now works on 64-bit words and takes 0.2
     microseconds in place of 1.5;
-  - that leaves `bposit<64,6,5>` 3.8 to 15 times slower than `bposit<48,6,5>`.
+  - `tanh` is 5.7 times faster (1.3e6) and `erf` 7.6 times (6.0e5), with the same results;
+  - `bposit<48,6,5>` `erf` is 2.3 times faster as well (8.2e6): the calls libm's result does not
+    decide now go to the double-double stage, where they went to quad-double;
+  - that leaves `bposit<64,6,5>` 3.8 to 15 times slower than `bposit<48,6,5>` in the baseline.
 
   Those rates are from a run of `--width 48 --width 64 --type bposit<` on the same machine; the
   committed baseline still has the earlier ones.
@@ -741,6 +744,15 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   screen's margin. The kernels measure within 2^-104 of quad-double, `pow` within 2^-100 times
   1 + |y log x|. The results are unchanged; the rates are in the cost bullet above. The baseline
   was not retaken.
+- **#2316**, 2026-12-25: the double-double stage reaches the hyperbolic functions, `erf` and
+  `erfc`, every function but `hypot`, `tgamma` and `lgamma`. The hyperbolic kernels repeat the
+  quad-double forms in dd (`expm1` near 0, `log1p` of arguments that do not cancel, 1 - x and
+  x - 1 exact). `erfc` takes the continued fraction from 2 instead of 3 in dd, since 1 - erf(x)
+  loses 15 bits at 3, which put dd's `erfc` at 2^-88, past the 2^-90 budget. Two dd building
+  blocks were rewritten for speed: `expm1` multiplies by 1/n! where dd's divides by n (6 times
+  faster), and erf's series divides by a double (3 times faster). The kernels measure within
+  2^-96 of quad-double (`erfc` in its tail, most within 2^-100). The results are unchanged;
+  the rates are in the cost bullet above. The baseline was not retaken.
 - **#2310**, 2026-12-25: `lns` `pow`, in a layout that fits a `double`, is evaluated in the log
   domain. log2|x| is exact from the encoding, so the result's exponent field is y k, rounded to
   the nearest integer: computed in `double` and taken when it is clear of a tie, exact ties
@@ -753,5 +765,3 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
 ## Next steps
 
 - `areal` and `dbns` math libraries, so that the classes include them.
-- The double-double stage of #2281 and #2315 for the hyperbolic and error functions of
-  `bposit<64,6,5>`, which still evaluate in quad-double (#2316).

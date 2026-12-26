@@ -12,7 +12,7 @@
 //
 // sinh and cosh saturate beyond the range.  acosh is NaR below 1, and atanh is NaR outside
 // (-1, 1), with poles at +/-1.  Near 0 and 1, where the textbook formulas cancel, the
-// kernels use expm1 and log1p forms (qd_kernels.hpp).
+// kernels use expm1 and log1p forms (qd_kernels.hpp).  Each has a dd stage before qd (#2316).
 #include <cmath>
 #include <universal/number/bposit/math/qd_kernels.hpp>
 
@@ -27,7 +27,7 @@ bposit<nbits, rs, es, bt> sinh(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		if (above_range<BP>(std::fabs(double(x)) * 1.4426950408889634)) return BP(x.isneg() ? SpecificValue::maxneg : SpecificValue::maxpos);
-		return evaluate<E>(x, [](double v) { return std::sinh(v); }, [&](const qd& xq) { (void)xq; return sinh_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::sinh(v); }, [](const dd& xd) { return sinh_dd(xd); }, [](const qd& xq) { return sinh_qd(xq); });
 	}
 }
 
@@ -38,7 +38,7 @@ bposit<nbits, rs, es, bt> cosh(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar()) return x;
 		if (above_range<BP>(std::fabs(double(x)) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
-		return evaluate<E>(x, [](double v) { return std::cosh(v); }, [&](const qd& xq) { (void)xq; return cosh_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::cosh(v); }, [](const dd& xd) { return cosh_dd(xd); }, [](const qd& xq) { return cosh_qd(xq); });
 	}
 }
 
@@ -48,7 +48,7 @@ bposit<nbits, rs, es, bt> tanh(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::tanh(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::tanh(v); }, [&](const qd& xq) { (void)xq; return tanh_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::tanh(v); }, [](const dd& xd) { return tanh_dd(xd); }, [](const qd& xq) { return tanh_qd(xq); });
 	}
 }
 
@@ -58,7 +58,7 @@ bposit<nbits, rs, es, bt> asinh(const bposit<nbits, rs, es, bt>& x) {
 	if constexpr (!qd_engine<BP>) { return BP(std::asinh(double(x))); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::asinh(v); }, [&](const qd& xq) { (void)xq; return asinh_qd(xq); });
+		return evaluate_dd<E>(x, [](double v) { return std::asinh(v); }, [](const dd& xd) { return asinh_dd(xd); }, [](const qd& xq) { return asinh_qd(xq); });
 	}
 }
 
@@ -69,7 +69,7 @@ bposit<nbits, rs, es, bt> acosh(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar() || x < BP(1)) return BP(SpecificValue::nar);
 		if (x == BP(1)) return BP(0);
-		return evaluate<E>(x, [](double v) { return std::acosh(v); }, [&](const qd& xq) { (void)xq; return acosh_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::acosh(v); }, [&](const dd&) { return acosh_dd(x); }, [&](const qd&) { return acosh_kernel(x); });
 	}
 }
 
@@ -80,7 +80,7 @@ bposit<nbits, rs, es, bt> atanh(const bposit<nbits, rs, es, bt>& x) {
 	else {
 		if (x.isnar() || !(abs(x) < BP(1))) return BP(SpecificValue::nar);
 		if (x.iszero()) return x;
-		return evaluate<E>(x, [](double v) { return std::atanh(v); }, [&](const qd& xq) { (void)xq; return atanh_kernel(x); });
+		return evaluate_dd<E>(x, [](double v) { return std::atanh(v); }, [&](const dd&) { return atanh_dd(x); }, [&](const qd&) { return atanh_kernel(x); });
 	}
 }
 

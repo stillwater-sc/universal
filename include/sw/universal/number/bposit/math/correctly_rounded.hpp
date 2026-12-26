@@ -16,14 +16,16 @@
 //      error interval round to the same b-posit, so does the true value, and that is
 //      the answer.  This decides all but about 2^-20 of the inputs of a 32-bit b-posit.
 //
-//   2. For sqrt, cbrt, the exp and log families, the trigonometric functions and pow, the
-//      function is next evaluated in double-double (dd, about 106 bits) from the exact
-//      argument, with an error budget of 2^-90 relative (BPOSIT_MATH_DD_ERROR_EXPONENT).  dd's
-//      own functions measure within 2^-104, and the dd log of qd_kernels.hpp within 2^-100,
-//      against the qd kernels; pow's budget is scaled by 1 + |y log x|, since y multiplies the
-//      error of the log.  The same test is applied to that interval.  With 57 bits of
-//      significand this decides all but about 2^-33 of the inputs, so bposit<64,6,5>, whose
-//      libm stage never runs, is several times faster than with qd alone (#2281, #2315).
+//   2. For sqrt, cbrt, the exp and log families, the trigonometric, hyperbolic and error
+//      functions, atan2 and pow, the function is next evaluated in double-double (dd, about
+//      106 bits) from the exact argument, with an error budget of 2^-90 relative
+//      (BPOSIT_MATH_DD_ERROR_EXPONENT).  The dd kernels measure within 2^-96 of the qd ones
+//      (erfc's tail, where e^-x^2 multiplies the rounding of x^2; most within 2^-100); pow's
+//      budget is scaled by 1 + |y log x|, since y multiplies the error of the log.  The same
+//      test is applied to that interval.  With 57 bits of significand this decides all but
+//      about 2^-33 of the inputs, so bposit<64,6,5>, whose libm stage never runs, is several
+//      times faster than with qd alone (#2281, #2315, #2316).  hypot, tgamma and lgamma have
+//      no dd stage.
 //
 //   3. Otherwise the function is evaluated in quad-double (qd, about 212 bits) from the
 //      exact argument, with an error far below 2^-170 relative, and the same test is
@@ -289,7 +291,7 @@ B evaluate(const B& x, Libm libm, Kernel kernel) {
 }
 
 // Ziv with a dd stage between libm and qd: sqrt, cbrt, the exp and log families (#2281), asin,
-// acos and atan (#2315)
+// acos and atan (#2315), the hyperbolic functions and erf (#2316)
 template<engine E, typename B, typename Libm, typename DdKernel, typename Kernel>
 B evaluate_dd(const B& x, Libm libm, DdKernel dd_kernel, Kernel kernel) {
 	if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<B>) {
