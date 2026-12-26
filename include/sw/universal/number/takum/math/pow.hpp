@@ -25,7 +25,7 @@ takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, const takum<nbits,
 	// a zero base gives a genuine 0 or a genuine pole (0^-y), never a range limit
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), double(y)));
 	if (y.isnar()) return y;
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), double(y)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), takum_wide_range::libm_argument(y)); },
 		[&](unsigned W) { return pow(takum_math::argument(x, W), takum_math::argument(y, W)); }, takum_math::Saturation::both);
 }
 
@@ -36,7 +36,7 @@ takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, int y) {
 		if (auto far = takum_wide_range::pow(x, double(y))) return *far;
 	}
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), double(y)));
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), double(y)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), double(y)); },
 		[&](unsigned W) { return pow(takum_math::argument(x, W), y); }, takum_math::Saturation::both);
 }
 
@@ -47,7 +47,7 @@ takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, double y) {
 		if (auto far = takum_wide_range::pow(x, y)) return *far;
 	}
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), y));
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), y); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), y); },
 		[&](unsigned W) { takum_math::efloat_t e(y); e.set_precision(W); return pow(takum_math::argument(x, W), e); }, takum_math::Saturation::both);
 }
 

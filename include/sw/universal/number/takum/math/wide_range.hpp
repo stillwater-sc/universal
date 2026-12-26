@@ -234,6 +234,18 @@ T absolute(const T& x) { return x.sign() ? -x : x; }
 template<typename T>
 inline constexpr bool efloat_decides = !is_takum_log<T>;
 
+// The argument libm sees: double(x), or a NaN for an argument past double's safe range, whose
+// double drops bits (a subnormal) or is infinite. A NaN result is never accepted by
+// takum_math::evaluate, so efloat decides, from the exact argument: log2(1.25 * 2^-1074) through
+// double(x) == 2^-1074 would be a normal, wrong, -1074 (#2324).
+template<typename T>
+double libm_argument(const T& x) {
+	if constexpr (!T::range_fits_double) {
+		if (is_far(x)) return std::numeric_limits<double>::quiet_NaN();
+	}
+	return double(x);
+}
+
 // ---------------------------------------------------------------------------
 // exponentials
 // ---------------------------------------------------------------------------

@@ -10,7 +10,6 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #pragma once
 #include <cmath>
-#include <limits>
 #include <universal/number/takum/math/wide_range.hpp>
 #include <universal/number/takum/math/efloat_engine.hpp>
 #include <universal/number/takum/math/takum_log_engine.hpp>
@@ -59,13 +58,8 @@ takum<nbits, rbits, bt> atan2(const takum<nbits, rbits, bt>& y, const takum<nbit
 		if (auto far = takum_wide_range::atan2(y, x)) return *far;
 	}
 	if (y.iszero() && x.iszero()) return takum<nbits, rbits, bt>(std::atan2(double(y), double(x)));   // +-0 or +-pi, by the signs
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] {
-			// an argument past double's range has no double: atan2(inf, inf) would be a normal pi/4
-			if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {
-				if (takum_wide_range::is_far(x) || takum_wide_range::is_far(y)) return std::numeric_limits<double>::quiet_NaN();
-			}
-			return std::atan2(double(y), double(x));
-		},
+	// a far argument goes to efloat: atan2(inf, inf) would be a normal pi/4
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atan2(takum_wide_range::libm_argument(y), takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return atan2(takum_math::argument(y, W), takum_math::argument(x, W)); });
 }
 

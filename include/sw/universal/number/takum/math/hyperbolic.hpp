@@ -21,7 +21,7 @@ takum<nbits, rbits, bt> sinh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::sinh(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::sinh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::sinh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return sinh(takum_math::argument(x, W)); }, takum_math::Saturation::overflow);
 }
 
@@ -30,7 +30,7 @@ takum<nbits, rbits, bt> cosh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::cosh(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::cosh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::cosh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return cosh(takum_math::argument(x, W)); }, takum_math::Saturation::overflow);
 }
 
@@ -39,7 +39,7 @@ takum<nbits, rbits, bt> tanh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::tanh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::tanh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return tanh(takum_math::argument(x, W)); });
 }
 
@@ -48,7 +48,7 @@ takum<nbits, rbits, bt> asinh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::asinh(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::asinh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::asinh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return asinh(takum_math::argument(x, W)); });
 }
 
@@ -57,7 +57,7 @@ takum<nbits, rbits, bt> acosh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::acosh(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::acosh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::acosh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return acosh(takum_math::argument(x, W)); });
 }
 
@@ -66,7 +66,7 @@ takum<nbits, rbits, bt> atanh(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::identity_if_tiny(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atanh(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atanh(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return atanh(takum_math::argument(x, W)); });
 }
 

@@ -18,7 +18,7 @@ takum<nbits, rbits, bt> log(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return log(takum_math::argument(x, W)); });
 }
 
@@ -27,7 +27,7 @@ takum<nbits, rbits, bt> log2(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log2(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log2(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log2(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return log2(takum_math::argument(x, W)); });
 }
 
@@ -37,7 +37,7 @@ takum<nbits, rbits, bt> log10(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log10(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log10(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log10(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return log10(takum_math::argument(x, W)); });
 }
 
@@ -47,7 +47,7 @@ takum<nbits, rbits, bt> log1p(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::log1p(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log1p(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::log1p(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return log1p(takum_math::argument(x, W)); });
 }
 

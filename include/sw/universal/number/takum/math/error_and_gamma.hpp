@@ -22,7 +22,7 @@ takum<nbits, rbits, bt> erf(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::erf(x)) return *far;
 	}
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::erf(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::erf(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return erf(takum_math::argument(x, W)); });
 }
 
@@ -33,7 +33,7 @@ takum<nbits, rbits, bt> erfc(const takum<nbits, rbits, bt>& x) {
 		if (auto far = takum_wide_range::erfc(x)) return *far;
 	}
 	// glibc documents erfc to 5 ulps on x86_64: twice that, as kLibmUlps is for the other functions
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::erfc(double(x)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::erfc(takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return erfc(takum_math::argument(x, W)); }, takum_math::Saturation::both, 10);
 }
 

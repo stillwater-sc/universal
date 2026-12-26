@@ -416,6 +416,25 @@ int VerifyFarCorrectlyRounded(const std::string& tag, bool report) {
 			}
 			check(pow(x, -3), pow(exact(x), -3), "pow(2^900 " + s + ", -3)");
 		}
+		{   // arguments whose double drops bits, a double subnormal: a narrow takum tries libm first,
+			// and log2(1.25 * 2^-1074) through double(x) == 2^-1074 came back -1074 (#2324 review)
+			for (int64_t e : { -1074, -1070, -1060, -1040 }) {
+				const T x = walk(pow2<T>(e) * T(1.25), k);
+				const E ax = exact(x);
+				const std::string a = "(1.25*2^" + std::to_string(e) + " " + s;
+				check(log(x),   log(ax),   "log" + a);
+				check(log2(x),  log2(ax),  "log2" + a);
+				check(log10(x), log10(ax), "log10" + a);
+				const T half(0.5);
+				E eh = exact(half);
+				check(pow(x, half), pow(ax, eh), "pow" + a + ", T(0.5))");
+				check(pow(x, 0.5), pow(ax, eh), "pow" + a + ", 0.5)");
+				check(pow(x, -2), pow(ax, -2), "pow" + a + ", -2)");
+				check(asinh(x), asinh(ax), "asinh" + a);
+				check(erf(x), erf(ax), "erf" + a);
+				check(atan2(x, T(3.0)), atan2(ax, exact(T(3.0))), "atan2" + a + ", 3)");
+			}
+		}
 		{   // erfc past double's underflow, erf of a tiny argument, and atan2 of far arguments
 			const T x = walk(T(30.0), k);
 			check(erfc(x), erfc(exact(x)), "erfc(30 " + s);
