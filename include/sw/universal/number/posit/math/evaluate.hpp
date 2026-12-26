@@ -16,8 +16,10 @@
 // fraction, so the test fails about once in 2^28 evaluations.
 //
 // An exact result that sits on a posit tie point never passes the test, at any W. efloat forms exact
-// results exactly (exp2 of an integer, hypot of a Pythagorean triple), so after the last retry y is
-// rounded as it is, ties to even, which is correct for an exact result; an inexact result as close to
+// results exactly (exp2 of an integer, hypot of a Pythagorean triple) and raises no Inexact flag for
+// them, so a y formed without Inexact is rounded as it is, ties to even, at the first try (#2323: a
+// tie ran all four tries, to 8W). Should a function form an exact result through a rounding step, it
+// still ends after the last retry, rounded as it is, which is correct; an inexact result as close to
 // a tie as 2^-(8 W) relative is not expected for these functions (the table maker's dilemma literature
 // puts the hardest cases near 2^-(2 p)).
 //
@@ -67,12 +69,21 @@ namespace sw { namespace universal {
 			const efloat_environment_guard environment;
 			unsigned W = Posit::fbits + 1u + 30u;
 			Posit p;
+			// a y whose scale lies this far past the posit's range saturates, and so do y +- 1 ulp
+			constexpr std::int64_t beyond = static_cast<std::int64_t>(Posit::nbits) * (std::int64_t(1) << Posit::es) + 2;
 			for (int attempt = 0; ; ++attempt) {
+				clear_efloat_exceptions();
 				const E y = f(W);
+				const bool exact = !has_efloat_exception(ExceptionFlag::Inexact);
 				if (y.isinf() && saturation != Saturation::none) return Posit(y.sign() < 0 ? SpecificValue::maxneg : SpecificValue::maxpos);
 				if (y.iszero() && saturation == Saturation::both) return Posit(y.sign() < 0 ? SpecificValue::minneg : SpecificValue::minpos);
 				from_efloat(p, y);
 				if (y.iszero() || y.isnan() || y.isinf() || attempt == 3) break;
+				// y is the exact result: rounded once, into the posit. A result on a tie point never
+				// passes the test below, and ran it four times, to 8W (#2323).
+				if (exact) break;
+				// The scale is 64 bits wide: narrowed to int, posit<32,2> exp(-2^40) wrapped (#2323).
+				if (y.scale() > beyond || y.scale() < -beyond) break;
 				// y +- 1 ulp of y's precision: exact at that precision, also where y - ulp leaves y's binade
 				const E ulp = ldexp(E(1), static_cast<int>(y.scale()) - static_cast<int>(y.get_precision()) + 1);
 				Posit below, above;

@@ -183,12 +183,26 @@ inline std::string hex_format(Float f) {
 }
 
 
+// A posit with no fraction bits (nbits <= es + 3) as the posit<es + 4, es> of the same value: appending
+// zero bits to an encoding keeps its value, and the wider posit carries a fraction bit, so it prints
+// through the exact decimal path. Through double, posit<12,9>'s maxpos, 2^5120, printed as inf (#2323).
+template<unsigned nbits, unsigned es, typename bt>
+inline posit<es + 4u, es, bt> posit_with_fraction_bit(const posit<nbits, es, bt>& p) {
+	static_assert(nbits <= es + 4u && es + 4u <= 64u, "posit_with_fraction_bit: a posit with no fraction bits, es <= 60");
+	posit<es + 4u, es, bt> w;
+	w.setbits(static_cast<std::uint64_t>(p.encoding()) << (es + 4u - nbits));
+	return w;
+}
+
 // convert a posit value to a string using "nar" as designation of NaR
 template<unsigned nbits, unsigned es, typename bt>
 inline std::string to_string(const posit<nbits, es, bt>& p, std::streamsize precision = 17) {
 	if (p.isnar()) return std::string("nar");
 	constexpr unsigned pfbits = posit<nbits, es, bt>::fbits;
-	if constexpr (pfbits == 0) {
+	if constexpr (pfbits == 0 && es + 4u <= 64u) {
+		return to_string(posit_with_fraction_bit(p), precision);
+	}
+	else if constexpr (pfbits == 0) {
 		std::ostringstream oss;
 		oss << std::setprecision(precision) << static_cast<double>(p);
 		return oss.str();
@@ -417,8 +431,13 @@ bool parse(const std::string& txt, posit<nbits, es, bt>& p) {
 		// Fold d2b's residual guard/sticky into the lowest bit so convert_'s
 		// own sticky accumulator picks them up.
 		if (d.guard_bit || d.sticky_bit) frac.setbit(0, true);
-		convert_<nbits, es, bt, extractBits>(d.negative,
-			static_cast<int>(d.binary_scale), frac, p);
+		// the scale is 64 bits wide: narrowed to int, 1e1000000000 wrapped to a negative scale and
+		// parsed as minpos (#2323). A scale past the posit's range saturates either way, so it is
+		// clamped a few binades past maxpos's scale before the narrowing.
+		constexpr long long maxScale = static_cast<long long>(nbits - 2u) * (1ll << es) + 4ll;
+		const long long scale = (d.binary_scale > maxScale) ? maxScale
+		                      : ((d.binary_scale < -maxScale) ? -maxScale : static_cast<long long>(d.binary_scale));
+		convert_<nbits, es, bt, extractBits>(d.negative, static_cast<int>(scale), frac, p);
 		return true;
 	}
 }

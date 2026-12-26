@@ -19,6 +19,7 @@
 //   - operator>> wrote to std::cerr on a parse failure.
 #include <universal/utility/directives.hpp>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -58,6 +59,37 @@ namespace sw { namespace universal {
 		fails += VerifyExponentRange<16, 1>(reportTestCases);
 		fails += VerifyExponentRange<32, 2>(reportTestCases);
 		fails += VerifyExponentRange<12, 4>(reportTestCases);
+		// digits counts the fraction bits and the hidden bit, also where the posit keeps no fraction
+		// bit: posit<4,2> gave 0 and posit<5,2> 1 (#2323)
+		static_assert(std::numeric_limits<posit<4, 2>>::digits == 1 && std::numeric_limits<posit<5, 2>>::digits == 1, "no fraction bits: 1 digit");
+		static_assert(std::numeric_limits<posit<3, 1>>::digits == 1 && std::numeric_limits<posit<3, 0>>::digits == 1, "no fraction bits: 1 digit");
+		static_assert(std::numeric_limits<posit<2, 0>>::digits == 1 && std::numeric_limits<posit<6, 2>>::digits == 2, "posit<6,2> keeps one fraction bit");
+		static_assert(std::numeric_limits<posit<8, 0>>::digits == 6 && std::numeric_limits<posit<32, 2>>::digits == 28, "fbits + 1");
+		static_assert(std::numeric_limits<posit<4, 2>>::digits10 == std::numeric_limits<posit<5, 2>>::digits10, "digits10 agrees");
+		static_assert(std::numeric_limits<posit<4, 2>>::max_digits10 == std::numeric_limits<posit<5, 2>>::max_digits10, "max_digits10 agrees");
+		// posit<2,0> is 0, 1, -1 and NaR: past 1 is NaR, so epsilon is the gap below 1, as ulp() gives
+		const posit<2, 0> eps = std::numeric_limits<posit<2, 0>>::epsilon();
+		fails += report(!eps.isnar() && eps == posit<2, 0>(1), "posit<2,0> epsilon is 1, not NaR", reportTestCases);
+		fails += report(std::numeric_limits<posit<3, 0>>::epsilon() == posit<3, 0>(1), "posit<3,0> epsilon is 1", reportTestCases);
+		return fails;
+	}
+
+	// A posit with no fraction bits prints exactly, through the wider posit of the same value, not
+	// through double: posit<12,9>'s maxpos, 2^5120, printed as inf (#2323)
+	int VerifyNoFractionBitPrinting(bool reportTestCases) {
+		int fails = 0;
+		const posit<12, 9> big(SpecificValue::maxpos);
+		std::ostringstream os;
+		os << big;
+		fails += report(os.str() == "1.87749e+1541", "posit<12,9> maxpos prints as 2^5120, got " + os.str(), reportTestCases);
+		const std::string text = to_string(big, 6);
+		fails += report(text.rfind("1.87749", 0) == 0 && text.find("e+1541") != std::string::npos, "to_string(posit<12,9> maxpos) is 2^5120, got " + text, reportTestCases);
+		std::ostringstream small;
+		small << posit<12, 9>(SpecificValue::minneg);
+		fails += report(small.str() == "-5.32626e-1542", "posit<12,9> minneg prints as -2^-5120, got " + small.str(), reportTestCases);
+		std::ostringstream narrow;
+		narrow << std::setw(6) << posit<4, 2>(SpecificValue::maxpos) << '|' << posit<4, 2>(0.0625) << '|' << posit<3, 1>(-1.0);
+		fails += report(narrow.str() == "   256|0.0625|-1", "posit<4,2> and posit<3,1> print their values, got " + narrow.str(), reportTestCases);
 		return fails;
 	}
 
@@ -89,6 +121,29 @@ namespace sw { namespace universal {
 		posit<16, 1> nar;
 		nar.setnar();
 		fails += report(nar.reciprocal().isnar(), "reciprocal of NaR is NaR", reportTestCases);
+		// rsqrt rounds once: the posit reciprocal of the posit sqrt rounded twice, and
+		// rsqrt(posit<12,1>(2^-17)), exactly 362.04, gave 352, not 368 (#2323). The reference is
+		// double's 1 / sqrt(x): an error near 2^-52 relative, far inside the posit's grid, and none of
+		// these values but the powers of 4 lies on a posit tie.
+		fails += report(rsqrt(posit<12, 1>(std::ldexp(1.0, -17))) == posit<12, 1>(368), "rsqrt(posit<12,1>(2^-17)) is 368", reportTestCases);
+		auto rsqrtExhaustive = [&](auto proto) {
+			using P = decltype(proto);
+			constexpr unsigned n = P::nbits;
+			int bad = 0;
+			for (unsigned i = 1; i < (1u << (n - 1)); ++i) {   // every positive posit
+				P a;
+				a.setbits(i);
+				const P expected(1.0 / std::sqrt(double(a)));
+				if (rsqrt(a) != expected) {
+					++bad;
+					if (reportTestCases && bad < 10) std::cerr << "FAIL rsqrt(" << a << ") = " << rsqrt(a) << ", expected " << expected << '\n';
+				}
+			}
+			return bad;
+		};
+		fails += rsqrtExhaustive(posit<12, 1>{});
+		fails += rsqrtExhaustive(posit<16, 2>{});
+		fails += report(rsqrt(posit<16, 1>(-4)).isnar() && rsqrt(posit<16, 1>(0)).isnar(), "rsqrt of a negative or 0 is NaR", reportTestCases);
 		// every posit<10,1>: 1/x, rounded once, as the division gives it
 		for (unsigned i = 0; i < 1024u; ++i) {
 			posit<10, 1> a;
@@ -193,6 +248,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLimits(reportTestCases), test_tag, "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyAttributeHelpers(reportTestCases), test_tag, "useed and fraction_value");
 	nrOfFailedTestCases += ReportTestResult(VerifyReciprocalAndRsqrt(reportTestCases), test_tag, "reciprocal and rsqrt");
+	nrOfFailedTestCases += ReportTestResult(VerifyNoFractionBitPrinting(reportTestCases), test_tag, "printing without fraction bits");
 	nrOfFailedTestCases += ReportTestResult(VerifyReciprocation<posit<8, 0>>(reportTestCases), test_tag, "VerifyReciprocation posit<8,0>");
 	nrOfFailedTestCases += ReportTestResult((VerifyUlpAtMaxpos<16, 1>(reportTestCases)), test_tag, "ulp posit<16,1>");
 	nrOfFailedTestCases += ReportTestResult((VerifyUlpAtMaxpos<32, 2>(reportTestCases)), test_tag, "ulp posit<32,2>");
