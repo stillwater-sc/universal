@@ -9,6 +9,7 @@
 // Correctly rounded at every nbits (#1855): computed by efloat's correctly rounded math library and
 // rounded once into the posit by posit_limbs::evaluate, which applies Ziv's test on the posit side.
 // No native floating-point type is involved, so the posit's whole precision and range hold.
+#include <utility>   // std::swap
 #include <universal/number/posit/math/evaluate.hpp>
 
 namespace sw { namespace universal {
