@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <universal/utility/directives.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -55,6 +56,10 @@ namespace {
 			const auto y = f(width);
 			from_efloat(p, y);
 			if (y.iszero() || y.isnan() || y.isinf()) return p;
+			// a y this far past the posit's range saturates, and so do y +- 2 ulps; the scale is 64 bits
+			// wide and narrowed to int below (#2323)
+			constexpr std::int64_t beyond = static_cast<std::int64_t>(Posit::nbits) * (std::int64_t(1) << Posit::es) + 2;
+			if (y.scale() > beyond || y.scale() < -beyond) return p;
 			auto wide(y);
 			wide.set_precision(y.get_precision() + 4u);
 			const auto two = ldexp(decltype(wide)(1), static_cast<int>(y.scale()) - static_cast<int>(y.get_precision()) + 2);
@@ -175,17 +180,105 @@ namespace {
 		using namespace posit_limbs;
 		const Posit got = hypot(x, y, z);
 		if (x.isnar() || y.isnar() || z.isnar()) return got.isnar() ? 0 : Fail(reportTestCases, "hypot3", x, got, Posit(SpecificValue::nar));
-		// the reference sums the exact squares at 8 times the width of evaluate's first try
+		// the reference sums the exact squares exactly, at a precision that spans all three, and takes
+		// the root at 8 times the width of evaluate's first try or wider. Summed at a fixed width, as
+		// hypot did, a square below it was dropped, which turned a sum just above a tie into the tie
+		// (#2323).
 		const Posit want = Reference<Posit>([&](unsigned W) {
-			auto s = efloat_detail::exact_product(to_efloat(x), to_efloat(x));
-			s.set_precision(8u * W);
-			s = s + efloat_detail::exact_product(to_efloat(y), to_efloat(y));
-			s = s + efloat_detail::exact_product(to_efloat(z), to_efloat(z));
-			auto r = sqrt(s);
-			r.set_precision(W);
-			return r;
+			const auto a = efloat_detail::exact_product(to_efloat(x), to_efloat(x));
+			const auto b = efloat_detail::exact_product(to_efloat(y), to_efloat(y));
+			const auto c = efloat_detail::exact_product(to_efloat(z), to_efloat(z));
+			std::int64_t top = std::numeric_limits<std::int64_t>::min(), bottom = std::numeric_limits<std::int64_t>::max();
+			for (const auto* t : { &a, &b, &c }) {
+				if (t->iszero()) continue;
+				top = std::max<std::int64_t>(top, t->scale());
+				bottom = std::min<std::int64_t>(bottom, efloat_detail::lowest_bit(*t));
+			}
+			auto s = a;
+			s.set_precision((top < bottom) ? 8u * W : std::max<unsigned>(8u * W, static_cast<unsigned>(top - bottom + 4)));
+			s = s + b;
+			s = s + c;
+			return sqrt(s);   // at the sum's precision: rounded to W, a root just above a tie became the tie
 		});
 		return (got == want) ? 0 : Fail(reportTestCases, "hypot3", x, got, want);
+	}
+
+	// A sum of squares on a posit tie point with a tiny third square above it rounds up (#2323): the
+	// Pythagorean pair a = (m^2 - n^2) 2^-59, b = 2mn 2^-59 has hypot(a, b) = (m^2 + n^2) 2^-59, which
+	// for these m, n has 60 significant bits, one more than posit<64,3> keeps in [1, 2): a tie, which
+	// rounds to even, down. With minpos as the third argument the exact value lies just above the tie
+	// and rounds up. The 2W-bit sum dropped minpos^2, and the root rounded to W bits before the posit
+	// rounding turned a value just above the tie into the tie: both rounded down. a and b are parsed
+	// from their exact decimal expansions, which parse() rounds once, here not at all.
+	int VerifyTernaryTies(bool reportTestCases) {
+		using Posit = posit<64, 3>;
+		int fails = 0;
+		struct Case { const char* a; const char* b; std::uint64_t tie; };   // tie: hypot(a, b), the even neighbour below
+		const Case cases[] = {
+			// m = 536883257, n = 536883256
+			{ "0.00000000186268797781885542264035393600352108478546142578125", "1.0000459873747868655424753114857594482600688934326171875", 0x40000c0e29153c78ull },
+			// m = 536883257, n = 536883254
+			{ "0.00000000558806392304822541206021924153901636600494384765625", "1.000045983649410906435317514251437387429177761077880859375", 0x40000c0de914dc0aull },
+		};
+		const Posit minpos(SpecificValue::minpos);
+		for (const Case& c : cases) {
+			Posit a, b;
+			if (!parse(c.a, a) || !parse(c.b, b)) { ++fails; continue; }
+			auto expect = [&](const Posit& got, std::uint64_t want, const char* what) {
+				if (got.encoding() != want) {
+					++fails;
+					if (reportTestCases) std::cerr << "FAIL " << what << " = " << to_hex(got.bits()) << ", expected " << std::hex << want << std::dec << '\n';
+				}
+			};
+			expect(hypot(a, b), c.tie, "hypot(a, b), a tie, to even");
+			expect(hypot(a, b, Posit(0)), c.tie, "hypot(a, b, 0), a tie, to even");
+			expect(hypot(a, b, minpos), c.tie + 1u, "hypot(a, b, minpos), just above a tie");
+			expect(hypot(minpos, a, b), c.tie + 1u, "hypot(minpos, a, b), just above a tie");
+			expect(hypot(a, -minpos, b), c.tie + 1u, "hypot(a, -minpos, b), just above a tie");
+			fails += VerifyTernary(a, b, minpos, reportTestCases);
+			fails += VerifyTernary(b, minpos, a, reportTestCases);
+		}
+		// Pythagorean pairs at posit<32,2> and posit<128,4>, with and without a tiny third square,
+		// against the exact reference
+		auto pairs = [&](auto proto, long long mm, long long nn, int shift) {
+			using P = decltype(proto);
+			const P sc(std::ldexp(1.0, shift));
+			const P pa = P(mm * mm - nn * nn) * sc, pb = P(2 * mm * nn) * sc;
+			const P tiny(SpecificValue::minpos);
+			return VerifyTernary(pa, pb, tiny, reportTestCases) + VerifyTernary(pa, pb, P(0), reportTestCases);
+		};
+		fails += pairs(posit<32, 2>{}, 4096, 2049, -24);
+		fails += pairs(posit<32, 2>{}, 6000, 3001, -26);
+		fails += pairs(posit<128, 4>{}, 2000000000, 1000000001, -60);
+		return fails;
+	}
+
+	// evaluate() stops at the first try for an exact result, and for one far past the posit's range:
+	// a tie never passes Ziv's test and ran 4 times, to 8W, and posit<32,2> exp(-2^40) narrowed the
+	// result's 64-bit scale to int (#2323)
+	int VerifyEvaluateStops(bool reportTestCases) {
+		using namespace posit_limbs;
+		int fails = 0;
+		auto count = [&](auto proto, const char* what, auto&& f, Saturation saturation, auto expected) {
+			using P = decltype(proto);
+			int calls = 0;
+			const P got = evaluate<P>([&](unsigned W) { ++calls; return f(W); }, saturation);
+			if (calls != 1 || got != expected) {
+				++fails;
+				if (reportTestCases) std::cerr << "FAIL " << what << ": " << calls << " evaluations, " << got << " (expected " << P(expected) << ")\n";
+			}
+		};
+		using P64 = posit<64, 3>;
+		P64 x;
+		x = (std::ldexp(1.0, 30) - 1.0) * std::ldexp(1.0, -29);   // x^2 lies on a posit<64,3> tie point
+		count(P64{}, "x^2 on a tie", [&](unsigned) { return efloat_detail::exact_product(to_efloat(x), to_efloat(x)); }, Saturation::none, P64(x * x));
+		using P32 = posit<32, 2>;
+		const P32 big(-std::ldexp(1.0, 40));
+		count(P32{}, "exp(-2^40)", [&](unsigned W) { return exp(argument(big, W)); }, Saturation::both, P32(SpecificValue::minpos));
+		count(P32{}, "exp(2^40)", [&](unsigned W) { return exp(argument(-big, W)); }, Saturation::both, P32(SpecificValue::maxpos));
+		fails += (exp(big) == P32(SpecificValue::minpos)) ? 0 : 1;
+		fails += (pow(x, P64(2)) == x * x) ? 0 : 1;
+		return fails;
 	}
 
 	template<typename Posit>
@@ -448,6 +541,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustivePairs<posit< 5, 1>>(reportTestCases), "posit< 5,1> hypot", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustivePairs<posit< 6, 2>>(reportTestCases), "posit< 6,2> hypot", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExact<posit<16, 1>>(reportTestCases), "posit<16,1> exact", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyTernaryTies(reportTestCases), "hypot3 on ties", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEvaluateStops(reportTestCases), "evaluate stops", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExact<posit<32, 2>>(reportTestCases), "posit<32,2> exact", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExact<posit<64, 3>>(reportTestCases), "posit<64,3> exact", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyExact<posit<128, 4>>(reportTestCases), "posit<128,4> exact", test_tag);

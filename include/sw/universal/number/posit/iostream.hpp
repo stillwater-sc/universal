@@ -58,8 +58,13 @@ inline std::ostream& operator<<(std::ostream& ostr, const posit<nbits, es, bt>& 
 	}
 
 	constexpr unsigned pfbits = posit<nbits, es, bt>::fbits;
-	if constexpr (pfbits == 0) {
-		// degenerate posit with no fraction bits: format via double
+	if constexpr (pfbits == 0 && es + 4u <= 64u) {
+		// no fraction bits: printed as the wider posit of the same value, exactly, with the stream's
+		// own format (#2323); through double, a value past double's range printed as inf
+		return ostr << posit_with_fraction_bit(p);
+	}
+	else if constexpr (pfbits == 0) {
+		// degenerate posit with no fraction bits and es > 60: format via double
 		std::ostringstream oss;
 		oss.precision(prec);
 		if (bFixed) oss << std::fixed;

@@ -42,6 +42,7 @@ posit<nbits,es,bt> nextafter(posit<nbits,es,bt> x, posit<nbits, es, bt> target) 
 // x to posit<256,5>, which rounds a wider x and turned the direction around for x next to target
 template<unsigned nbits, unsigned es, typename bt>
 posit<nbits,es,bt> nexttoward(posit<nbits,es,bt> x, posit<256, 5> target) {
+	using Posit = posit<nbits, es, bt>;
 	if (x.isnar() || target.isnar()) { x.setnar(); return x; }
 	using namespace posit_fused;
 	constexpr std::size_t Nx = capacity<nbits, es, bt>();
@@ -52,8 +53,10 @@ posit<nbits,es,bt> nexttoward(posit<nbits,es,bt> x, posit<256, 5> target) {
 	t.negative = !t.negative;
 	const term<N> diff = add(from_posit<N>(x), t, F, 0);   // its sign is exact: the collapse never flips it
 	if (diff.zero) return x;
-	if (diff.negative) ++x;   // x < target
-	else --x;
+	// a target past maxpos or maxneg: x stays there, as nextafter does at the ends; the next
+	// encoding past maxpos, and the one before maxneg, is NaR (#2323)
+	if (diff.negative) { if (x != Posit(SpecificValue::maxpos)) ++x; }   // x < target
+	else { if (x != Posit(SpecificValue::maxneg)) --x; }
 	return x;
 }
 

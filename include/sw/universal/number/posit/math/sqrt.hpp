@@ -12,6 +12,7 @@
 #include <universal/native/ieee754.hpp>   // posit.hpp users get to_binary(float) and friends through here
 #include <universal/internal/limbs/limb_kernels.hpp>   // sqrtrem, for posits wider than 64 bits
 #include <universal/number/posit/posit_limbs.hpp>
+#include <universal/number/posit/math/evaluate.hpp>   // rsqrt, rounded once in efloat
 
 namespace sw { namespace universal {
 
@@ -129,11 +130,23 @@ namespace sw { namespace universal {
 		}
 	}
 
-	// reciprocal sqrt
+	// reciprocal sqrt, rounded once (#2323): 1 / sqrt(a) is formed in efloat at 2W bits, within an ulp
+	// at 2W plus 1/2 ulp at W of the exact value, inside the 1 ulp at W that evaluate() tests. The
+	// posit reciprocal of the posit sqrt rounded twice: rsqrt(posit<12,1>(2^-17)), exactly 362.04,
+	// gave 352, not 368. NaR, 0 and a negative a give NaR, as before.
 	template<unsigned nbits, unsigned es, typename bt>
 	inline posit<nbits, es, bt> rsqrt(const posit<nbits, es, bt>& a) {
-		posit<nbits, es, bt> v = sqrt(a);
-		return v.reciprocal();
+		using Posit = posit<nbits, es, bt>;
+		if (a.isnar() || a.iszero() || a.isneg()) return Posit(SpecificValue::nar);
+		return posit_limbs::evaluate<Posit>([&](unsigned W) {
+			const auto x = posit_limbs::argument(a, 2u * W);
+			auto one = x;
+			one = 1;
+			one.set_precision(2u * W);
+			auto r = one / sqrt(x);
+			r.set_precision(W);
+			return r;
+		});
 	}
 
 }} // namespace sw::universal

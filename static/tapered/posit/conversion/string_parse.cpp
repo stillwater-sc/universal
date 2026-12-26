@@ -222,6 +222,45 @@ try {
 		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: posit<128,4> wide decimal\n";
 	}
 
+	// ----- decimal exponents past the posit's range saturate (#2323) -----
+	// The parsed binary scale is 64 bits wide; narrowed to int, 1e1000000000 wrapped to a negative
+	// scale and parsed as minpos, and 1e-1000000000 as maxpos.
+	{
+		int start = nrOfFailedTestCases;
+		auto check = [&](auto p, const char* s, SpecificValue expected) {
+			using Posit = decltype(p);
+			if (!parse(s, p) || p != Posit(expected)) {
+				++nrOfFailedTestCases;
+				if (reportTestCases) std::cout << "  \"" << s << "\" -> " << to_binary(p) << '\n';
+			}
+		};
+		for (const char* s : { "1e100000", "1e1000000000", "9.9e999999999" }) {
+			check(posit<32, 2>{}, s, SpecificValue::maxpos);
+			check(posit<128, 2>{}, s, SpecificValue::maxpos);
+		}
+		for (const char* s : { "1e-100000", "1e-1000000000", "-0.5e-999999999" }) {
+			const bool negative = (s[0] == '-');
+			check(posit<32, 2>{}, s, negative ? SpecificValue::minneg : SpecificValue::minpos);
+			check(posit<128, 2>{}, s, negative ? SpecificValue::minneg : SpecificValue::minpos);
+		}
+		check(posit<128, 2>{}, "1e700000000", SpecificValue::maxpos);
+		check(posit<32, 2>{}, "-1e1000000000", SpecificValue::maxneg);
+		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: decimal exponents past the range\n";
+	}
+
+	// ----- a decimal tie rounds to even, and anything past it rounds up -----
+	// posit<8,0> keeps 5 fraction bits at 1: 1.015625 is halfway between 1 and 1.03125.
+	{
+		int start = nrOfFailedTestCases;
+		using Posit = posit<8, 0>;
+		Posit p;
+		if (!parse("1.015625", p) || p != Posit(1.0)) ++nrOfFailedTestCases;
+		if (!parse("1.0156250000000000000000000000001", p) || p != Posit(1.03125)) ++nrOfFailedTestCases;
+		if (!parse("1.0156249999999999999999999999999", p) || p != Posit(1.0)) ++nrOfFailedTestCases;
+		if (!parse("1.046875", p) || p != Posit(1.0625)) ++nrOfFailedTestCases;   // the tie between 1.03125 and 1.0625: up, to even
+		if (nrOfFailedTestCases - start > 0) std::cout << "FAIL: posit<8,0> decimal ties\n";
+	}
+
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 }

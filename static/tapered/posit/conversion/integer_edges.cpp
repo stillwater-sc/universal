@@ -47,6 +47,35 @@ namespace sw { namespace universal {
 		return fails;
 	}
 
+	// An integer operand of the arithmetic operators converts into the posit exactly rounded. The
+	// member += -= *= /= and the free + and - with the integer on the left took it through double,
+	// which drops the bits of 2^60 + 1 past 53 (#2323); the free * and / already did not.
+	int VerifyIntegerOperands(bool reportTestCases) {
+		int fails = 0;
+		using P = posit<128, 2>;
+		const long long big = (1ll << 60) + 1;
+		const P exact(big), zero(0), one(1);
+		fails += report((big + zero) == exact, "2^60 + 1 + posit<128,2>(0)", reportTestCases);
+		fails += report((zero + big) == exact, "posit<128,2>(0) + (2^60 + 1)", reportTestCases);
+		fails += report((big - zero) == exact, "2^60 + 1 - posit<128,2>(0)", reportTestCases);
+		fails += report((zero - big) == -exact, "posit<128,2>(0) - (2^60 + 1)", reportTestCases);
+		fails += report((big * one) == exact, "(2^60 + 1) * posit<128,2>(1)", reportTestCases);
+		fails += report((one * big) == exact, "posit<128,2>(1) * (2^60 + 1)", reportTestCases);
+		fails += report((exact / one) == exact && (big / one) == exact, "(2^60 + 1) / posit<128,2>(1), both ways", reportTestCases);
+		P a = zero; a += big;
+		fails += report(a == exact, "posit<128,2>(0) += 2^60 + 1", reportTestCases);
+		a = zero; a -= big;
+		fails += report(a == -exact, "posit<128,2>(0) -= 2^60 + 1", reportTestCases);
+		a = one; a *= big;
+		fails += report(a == exact, "posit<128,2>(1) *= 2^60 + 1", reportTestCases);
+		a = exact; a /= big;
+		fails += report(a == one, "posit<128,2>(2^60 + 1) /= 2^60 + 1", reportTestCases);
+		const unsigned long long ubig = std::numeric_limits<std::uint64_t>::max();
+		a = zero; a += ubig;
+		fails += report(a == P(ubig), "posit<128,2>(0) += UINT64_MAX", reportTestCases);
+		return fails;
+	}
+
 	int VerifyIntegerCasts(bool reportTestCases) {
 		int fails = 0;
 		using P = posit<128, 2>;
@@ -144,6 +173,7 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyWideIntegerConstruction(reportTestCases), test_tag, "integer -> posit > 64 bits");
 	nrOfFailedTestCases += ReportTestResult(VerifyIntegerCasts(reportTestCases), test_tag, "posit -> int/long/long long");
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegerOperands(reportTestCases), test_tag, "integer operands of + - * /");
 	nrOfFailedTestCases += ReportTestResult((VerifyCastExhaustive<12, 2, int>(reportTestCases)), test_tag, "(int)posit<12,2>");
 	nrOfFailedTestCases += ReportTestResult((VerifyCastExhaustive<10, 3, int>(reportTestCases)), test_tag, "(int)posit<10,3>");
 	nrOfFailedTestCases += ReportTestResult((VerifyCastExhaustive<12, 4, long long>(reportTestCases)), test_tag, "(long long)posit<12,4>");

@@ -26,7 +26,10 @@ namespace std {
 		} 
 		static constexpr Posit epsilon() { // return smallest effective increment from 1.0
 			Posit one{ 1 }, incr{ 1 };
-			return ++incr - one;
+			++incr;
+			// in posit<2,0> 1 is maxpos and the next encoding is NaR: the gap below 1 then, as ulp() does (#2323)
+			if (incr.isnar()) { Posit below{ 1 }; --below; return one - below; }
+			return incr - one;
 		}
 		static constexpr Posit round_error() { // return largest rounding error
 			return Posit(0.5);
@@ -44,7 +47,9 @@ namespace std {
 			return Posit(NAR);
 		}
 
-		static constexpr int digits = ((es + 2) > nbits) ? 0 : (int(nbits) - 3 - int(es) + 1);
+		// the fraction bits and the hidden bit: posit<4,2> and posit<5,2> both keep none past the hidden
+		// bit, and gave 0 and 1 (#2323)
+		static constexpr int digits = int(Posit::fbits) + 1;
 		static constexpr int digits10 = sw::universal::decimal_digits10(digits);
 		static constexpr int max_digits10 = sw::universal::decimal_max_digits10(digits);
 		static constexpr bool is_signed = true;

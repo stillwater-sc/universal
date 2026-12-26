@@ -633,13 +633,6 @@ public:
 	}
 #endif
 
-	// assignment for value type
-	template<unsigned vbits>
-	posit& operator=(const blocksignificand<vbits, bt>& rhs) {
-		clear();
-		convert(rhs, *this);
-		return *this;
-	}
 	
 	// negation operator
 	constexpr posit operator-() const {
@@ -722,10 +715,20 @@ public:
 	constexpr posit& operator+=(double rhs) {
 		return *this += posit<nbits, es, bt>(rhs);
 	}
+	// an integer operand converts into the posit exactly rounded, not through double, which drops the
+	// bits of a long long past 53: posit<128,2> += 2^60 + 1 added 2^60 (#2323)
+	template<typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
+	constexpr posit& operator+=(Int rhs) {
+		return *this += posit<nbits, es, bt>(rhs);
+	}
 	constexpr posit& operator-=(const posit& rhs) {
 		return *this += (-rhs);
 	}
 	constexpr posit& operator-=(double rhs) {
+		return *this -= posit<nbits, es, bt>(rhs);
+	}
+	template<typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
+	constexpr posit& operator-=(Int rhs) {
 		return *this -= posit<nbits, es, bt>(rhs);
 	}
 	constexpr posit& operator*=(const posit& rhs) {
@@ -770,6 +773,10 @@ public:
 		return *this;
 	}
 	constexpr posit& operator*=(double rhs) {
+		return *this *= posit<nbits, es, bt>(rhs);
+	}
+	template<typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
+	constexpr posit& operator*=(Int rhs) {
 		return *this *= posit<nbits, es, bt>(rhs);
 	}
 	constexpr posit& operator/=(const posit& rhs) {
@@ -837,6 +844,10 @@ public:
 		return *this;
 	}
 	constexpr posit& operator/=(double rhs) {
+		return *this /= posit<nbits, es, bt>(rhs);
+	}
+	template<typename Int, std::enable_if_t<std::is_integral_v<Int>, int> = 0>
+	constexpr posit& operator/=(Int rhs) {
 		return *this /= posit<nbits, es, bt>(rhs);
 	}
 	
@@ -1530,380 +1541,6 @@ private:
 	template<unsigned nnbits, unsigned ees, typename bbt>
 	friend constexpr bool operator>=(const posit<nnbits, ees, bbt>& lhs, const posit<nnbits, ees, bbt>& rhs);
 
-#if POSIT_ENABLE_LITERALS
-	// posit - literal logic functions
-
-	// posit - signed char
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, signed char rhs);
-
-	// posit - char
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, char rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, char rhs);
-
-	// posit - short
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, short rhs);
-
-	// posit - unsigned short
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, unsigned short rhs);
-
-	// posit - int
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, int rhs);
-
-	// posit - unsigned int
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, unsigned int rhs);
-
-	// posit - long
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, long rhs);
-
-	// posit - unsigned long long
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, unsigned long rhs);
-
-	// posit - long long
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, long long rhs);
-
-	// posit - unsigned long long
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, unsigned long long rhs);
-
-	// posit - float
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, float rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, float rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, float rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, float rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, float rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, float rhs);
-
-	// posit - double
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, double rhs);
-
-#if LONG_DOUBLE_SUPPORT
-	// posit - long double
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(const posit<nnbits, ees, bbt>& lhs, long double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(const posit<nnbits, ees, bbt>& lhs, long double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (const posit<nnbits, ees, bbt>& lhs, long double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (const posit<nnbits, ees, bbt>& lhs, long double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(const posit<nnbits, ees, bbt>& lhs, long double rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(const posit<nnbits, ees, bbt>& lhs, long double rhs);
-#endif
-
-	// literal - posit logic functions
-
-	// signed char - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(signed char lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// char - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(char lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(char lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// short - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(short lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// unsigned short - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(unsigned short lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// int - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(int lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// unsigned int - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(unsigned int lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// long - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(long lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// unsigned long - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(unsigned long lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// long long - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(long long lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// unsigned long long - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(unsigned long long lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// float - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(float lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(float lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (float lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (float lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(float lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(float lhs, const posit<nnbits, ees, bbt>& rhs);
-
-	// double - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(double lhs, const posit<nnbits, ees, bbt>& rhs);
-
-#if LONG_DOUBLE_SUPPORT
-	// long double - posit
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator==(long double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator!=(long double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator< (long double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator> (long double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator<=(long double lhs, const posit<nnbits, ees, bbt>& rhs);
-	template<unsigned nnbits, unsigned ees, typename bbt>
-	friend bool operator>=(long double lhs, const posit<nnbits, ees, bbt>& rhs);
-#endif
-
-#endif // POSIT_ENABLE_LITERALS
 
 };
 
@@ -2005,683 +1642,116 @@ constexpr inline posit<nbits, es, bt> operator/(const posit<nbits, es, bt>& lhs,
 
 #if POSIT_ENABLE_LITERALS
 
-// posit - signed char logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, signed char rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
+// non-posit: native integer and floating point types
+template <typename T>
+constexpr bool is_intrinsic_numerical = std::is_integral<T>::value || std::is_floating_point<T>::value;
+
+template <typename T, typename U = void>
+using enable_intrinsic_numerical = std::enable_if_t<is_intrinsic_numerical<T>, U>;
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+// posit - native comparisons, exact (#2323)
+//
+// The native operand used to be converted into the posit first, which rounds and saturates:
+// posit<8,0>(64) == 1000 and posit<8,0>(1) == 1.01 were true. Now the values are compared, as
+// fixpnt does (#2262) and as C++ compares a float with a double. v is rounded to the posit nearest
+// it, t. Rounding is monotone, so p < t puts p below v and t < p puts it above; only p == t needs
+// more, the sign of v - t:
+//   - a floating-point v: either the posit's grid at v's binade is at least as fine as Real's,
+//     and then v is on it and t is v, or it is coarser, and then t is a multiple of a power of two
+//     no finer than Real's grid and is exact in Real (a t rounded up past Real's largest finite
+//     value converts to inf, which still orders it above v). Saturated at maxpos or minpos, t is a
+//     power of two inside Real's range. So Real(t) is t, and v - Real(t) decides. (An IBM
+//     double-double long double is not contiguous: there this holds for posits of at most 106
+//     significand bits.)
+//   - an integer v != 0: t is an integer, |t| >= 1, by the same argument with Real's grid replaced
+//     by the integers, and it converts back exactly unless it lies past Int's range.
+// A NaN is unordered (2). NaR sits below every number, as it does among the posits, and +-inf
+// above and below every posit. The result is -1, 0 or 1 as p is below, at or above v.
+template<unsigned nbits, unsigned es, typename bt, typename Native>
+inline int posit_compare_native(const posit<nbits, es, bt>& p, Native v) {
+	static_assert(is_intrinsic_numerical<Native>, "posit_compare_native: a native integer or floating-point type");
+	using Posit = posit<nbits, es, bt>;
+	if constexpr (std::is_same_v<Native, bool>) {
+		return posit_compare_native(p, static_cast<int>(v));
+	}
+	else if constexpr (std::is_integral_v<Native>) {
+		if (p.isnar()) return -1;
+		if (v == Native(0)) return p.iszero() ? 0 : (p.isneg() ? -1 : 1);
+		const Posit t(v);
+		if (p < t) return -1;
+		if (t < p) return 1;
+		constexpr int digits = std::numeric_limits<Native>::digits;   // value bits: 63 for long long, 64 for unsigned long long
+		if (t.scale() >= digits) {
+			// |t| >= 2^digits: past Int's range, but for t == -2^digits == min() of a signed Int
+			if (!t.isneg()) return 1;
+			if constexpr (std::is_signed_v<Native>) {
+				if (t.scale() == digits && t.ispowerof2()) return (v == std::numeric_limits<Native>::min()) ? 0 : -1;
+			}
+			return -1;
+		}
+		if constexpr (std::is_signed_v<Native>) {
+			const long long back = static_cast<long long>(t);   // exact: an integer inside long long's range
+			const long long w = static_cast<long long>(v);
+			return (w > back) ? -1 : ((w < back) ? 1 : 0);
+		}
+		else {
+			// the cast saturates an unsigned value to max() - 1, max() being the integer NaR (#2073):
+			// a t in [2^63, 2^64) is taken as 2^63 plus the rest, which is exact in the posit, as the
+			// posit keeps at least as many bits at a smaller binade above 1
+			unsigned long long back = 0;
+			if (t.scale() >= 63) {
+				const Posit top(1ull << 63);
+				back = (1ull << 63) + static_cast<unsigned long long>(t - top);
+			}
+			else {
+				back = static_cast<unsigned long long>(t);
+			}
+			const unsigned long long w = static_cast<unsigned long long>(v);
+			return (w > back) ? -1 : ((w < back) ? 1 : 0);
+		}
+	}
+	else {
+		if (v != v) return 2;
+		if (p.isnar()) return -1;
+		if (v == std::numeric_limits<Native>::infinity()) return -1;
+		if (v == -std::numeric_limits<Native>::infinity()) return 1;
+		if (v == Native(0)) return p.iszero() ? 0 : (p.isneg() ? -1 : 1);
+		const Posit t(v);
+		if (p < t) return -1;
+		if (t < p) return 1;
+		const Native back = static_cast<Native>(t);   // exact, see above
+		return (v > back) ? -1 : ((v < back) ? 1 : 0);
+	}
 }
 
-// signed char - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(signed char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
+// posit - native logic operators
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator==(const posit<nbits, es, bt>& lhs, Native rhs) { return posit_compare_native(lhs, rhs) == 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator!=(const posit<nbits, es, bt>& lhs, Native rhs) { return posit_compare_native(lhs, rhs) != 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator< (const posit<nbits, es, bt>& lhs, Native rhs) { return posit_compare_native(lhs, rhs) == -1; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator> (const posit<nbits, es, bt>& lhs, Native rhs) { return posit_compare_native(lhs, rhs) == 1; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator<=(const posit<nbits, es, bt>& lhs, Native rhs) { const int c = posit_compare_native(lhs, rhs); return c == -1 || c == 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator>=(const posit<nbits, es, bt>& lhs, Native rhs) { const int c = posit_compare_native(lhs, rhs); return c == 1 || c == 0; }
 
-// posit - char logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, char rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, char rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, char rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, char rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, char rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, char rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// char - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(char lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(char lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(char lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(char lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - short logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, short rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, short rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, short rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, short rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, short rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, short rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// short - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(short lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (short lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (short lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - unsigned short logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, unsigned short rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// unsigned short - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(unsigned short lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - int logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, int rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, int rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, int rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, int rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, int rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, int rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// int - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(int lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(int lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(int lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - unsigned int logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return operator<(posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, unsigned int rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// unsigned int - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(unsigned int lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - long logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, long rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, long rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, long rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, long rhs) {
-	return operator<(posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, long rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, long rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// long - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(long lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - unsigned long logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return operator<(posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, unsigned long rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// unsigned long - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(unsigned long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - unsigned long long logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, unsigned long long rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// unsigned long long - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(unsigned long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - long long logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, long long rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, long long rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (const posit<nbits, es, bt>& lhs, long long rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (const posit<nbits, es, bt>& lhs, long long rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, long long rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, long long rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// long long - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(long long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (long long lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (long long lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(long long lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - float logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, float rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, float rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (const posit<nbits, es, bt>& lhs, float rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (const posit<nbits, es, bt>& lhs, float rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, float rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, float rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// float  - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(float lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(float lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (float lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (float lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(float lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(float lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-// posit - double logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, double rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, double rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (const posit<nbits, es, bt>& lhs, double rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (const posit<nbits, es, bt>& lhs, double rhs) {
-	return operator< (posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, double rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, double rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// double  - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(double lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator< (double lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator> (double lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-
-#if LONG_DOUBLE_SUPPORT
-// posit - long double logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return lhs == posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return !operator==(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return lhs < posit<nbits, es, bt>(rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return operator<(posit<nbits, es, bt>(rhs), lhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return !operator>(lhs, posit<nbits, es, bt>(rhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(const posit<nbits, es, bt>& lhs, long double rhs) {
-	return !operator<(lhs, posit<nbits, es, bt>(rhs));
-}
-
-// long double  - posit logic operators
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator==(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) == rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator!=(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator==(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return posit<nbits, es, bt>(lhs) < rhs;
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return operator<(rhs, posit<nbits, es, bt>(lhs));
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator<=(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator>(posit<nbits, es, bt>(lhs), rhs);
-}
-template<unsigned nbits, unsigned es, typename bt>
-inline bool operator>=(long double lhs, const posit<nbits, es, bt>& rhs) {
-	return !operator<(posit<nbits, es, bt>(lhs), rhs);
-}
-#endif
+// native - posit logic operators
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator==(Native lhs, const posit<nbits, es, bt>& rhs) { return posit_compare_native(rhs, lhs) == 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator!=(Native lhs, const posit<nbits, es, bt>& rhs) { return posit_compare_native(rhs, lhs) != 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator< (Native lhs, const posit<nbits, es, bt>& rhs) { return posit_compare_native(rhs, lhs) == 1; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator> (Native lhs, const posit<nbits, es, bt>& rhs) { return posit_compare_native(rhs, lhs) == -1; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator<=(Native lhs, const posit<nbits, es, bt>& rhs) { const int c = posit_compare_native(rhs, lhs); return c == 1 || c == 0; }
+template<unsigned nbits, unsigned es, typename bt, typename Native, typename = enable_intrinsic_numerical<Native>>
+inline bool operator>=(Native lhs, const posit<nbits, es, bt>& rhs) { const int c = posit_compare_native(rhs, lhs); return c == -1 || c == 0; }
 
 // BINARY ADDITION
 template<unsigned nbits, unsigned es, typename bt>
@@ -2690,14 +1760,6 @@ inline posit<nbits, es, bt> operator+(const posit<nbits, es, bt>& lhs, double rh
 	sum += posit<nbits, es, bt>(rhs);
 	return sum;
 }
-
-// TODO: need to find a place in traits
-// non-posit: native integer and floating point types
-template <typename T>
-constexpr bool is_intrinsic_numerical = std::is_integral<T>::value || std::is_floating_point<T>::value;
-
-template <typename T, typename U = void>
-using enable_intrinsic_numerical = std::enable_if_t<is_intrinsic_numerical<T>, U>;
 
 // More generic alternative to avoid ambiguities with intrinsic +
 template<unsigned nbits, unsigned es, typename bt, typename Value, typename = enable_intrinsic_numerical<Value> >
@@ -2714,9 +1776,24 @@ inline posit<nbits, es, bt> operator+(double lhs, const posit<nbits, es, bt>& rh
 	return sum;
 }
 
+// the native operand on the left: an integer converts exactly rounded, not through double (#2323)
+template<unsigned nbits, unsigned es, typename bt, typename Value, typename = enable_intrinsic_numerical<Value>>
+inline posit<nbits, es, bt> operator+(Value lhs, const posit<nbits, es, bt>& rhs) {
+	posit<nbits, es, bt> sum(lhs);
+	sum += rhs;
+	return sum;
+}
+
 // BINARY SUBTRACTION
 template<unsigned nbits, unsigned es, typename bt>
 inline posit<nbits, es, bt> operator-(double lhs, const posit<nbits, es, bt>& rhs) {
+	posit<nbits, es, bt> diff(lhs);
+	diff -= rhs;
+	return diff;
+}
+
+template<unsigned nbits, unsigned es, typename bt, typename Value, typename = enable_intrinsic_numerical<Value>>
+inline posit<nbits, es, bt> operator-(Value lhs, const posit<nbits, es, bt>& rhs) {
 	posit<nbits, es, bt> diff(lhs);
 	diff -= rhs;
 	return diff;
@@ -2753,6 +1830,13 @@ inline posit<nbits, es, bt> operator*(Value lhs, const posit<nbits, es, bt>& rhs
     
 template<unsigned nbits, unsigned es, typename bt>
 inline posit<nbits, es, bt> operator*(const posit<nbits, es, bt>& lhs, double rhs) {
+	posit<nbits, es, bt> mul(lhs);
+	mul *= posit<nbits, es, bt>(rhs);
+	return mul;
+}
+
+template<unsigned nbits, unsigned es, typename bt, typename Value, typename = enable_intrinsic_numerical<Value>>
+inline posit<nbits, es, bt> operator*(const posit<nbits, es, bt>& lhs, Value rhs) {
 	posit<nbits, es, bt> mul(lhs);
 	mul *= posit<nbits, es, bt>(rhs);
 	return mul;

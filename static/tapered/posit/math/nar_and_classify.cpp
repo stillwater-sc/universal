@@ -114,6 +114,16 @@ namespace sw { namespace universal {
 		posit<256, 5> between(1.0);
 		between += posit<256, 5>(std::ldexp(1.0, -40));
 		fails += report(nexttoward(one, between) == next, "nexttoward(posit<16,1>(1), 1 + 2^-40) steps up", reportTestCases);
+		// a target past maxpos or maxneg: x stays at the end, as nextafter does; it stepped into NaR (#2323)
+		using N = posit<8, 0>;
+		const N maxpos(SpecificValue::maxpos), maxneg(SpecificValue::maxneg);
+		fails += report(nexttoward(maxpos, posit<256, 5>(1000)) == maxpos, "nexttoward(posit<8,0> maxpos, 1000) is maxpos", reportTestCases);
+		fails += report(nexttoward(maxneg, posit<256, 5>(-1000)) == maxneg, "nexttoward(posit<8,0> maxneg, -1000) is maxneg", reportTestCases);
+		N below_max(maxpos);
+		--below_max;
+		fails += report(nexttoward(below_max, posit<256, 5>(1000)) == maxpos, "nexttoward(posit<8,0> below maxpos, 1000) is maxpos", reportTestCases);
+		fails += report(nexttoward(maxpos, posit<256, 5>(1)) == below_max, "nexttoward(posit<8,0> maxpos, 1) steps down", reportTestCases);
+		fails += report(nextafter(maxpos, N(SpecificValue::maxpos)) == maxpos, "nextafter(maxpos, maxpos) is maxpos", reportTestCases);
 		return fails;
 	}
 
