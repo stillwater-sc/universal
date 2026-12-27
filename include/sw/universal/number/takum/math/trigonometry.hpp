@@ -58,7 +58,8 @@ takum<nbits, rbits, bt> atan2(const takum<nbits, rbits, bt>& y, const takum<nbit
 		if (auto far = takum_wide_range::atan2(y, x)) return *far;
 	}
 	if (y.iszero() && x.iszero()) return takum<nbits, rbits, bt>(std::atan2(double(y), double(x)));   // +-0 or +-pi, by the signs
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atan2(double(y), double(x)); },
+	// a far argument goes to efloat: atan2(inf, inf) would be a normal pi/4
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::atan2(takum_wide_range::libm_argument(y), takum_wide_range::libm_argument(x)); },
 		[&](unsigned W) { return atan2(takum_math::argument(y, W), takum_math::argument(x, W)); });
 }
 

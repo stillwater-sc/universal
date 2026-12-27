@@ -391,8 +391,8 @@ inline qd hypot_qd(const qd& x, const qd& y, const qd& z = qd(0.0)) {
 	return sw::universal::ldexp(sw::universal::sqrt(sw::universal::sqr(xs) + sw::universal::sqr(ys) + sw::universal::sqr(zs)), k);
 }
 
-// atan2(y, x) for x > 0 and |y / x| < 2^-85.  atan(q) = q (1 - q^2/3 + ...) lies within
-// 2^-170 of q, inside the engine's ambiguity band, so the general rule (ambiguous means on a
+// atan2(y, x) for x > 0 and |y / x| < 2^-84.  atan(q) = q (1 - q^2/3 + ...) lies within
+// 2^-168 of q (relative), too close for the engine to tell apart from q, so the general rule (ambiguous means on a
 // midpoint) would be wrong whenever q itself is exactly a midpoint: atan(q) is then just
 // below it in magnitude, and rounds toward zero.  Otherwise q is at least 2^-120 (relative)
 // from every midpoint, being a ratio of two b-posits, and atan(q) rounds as q does.

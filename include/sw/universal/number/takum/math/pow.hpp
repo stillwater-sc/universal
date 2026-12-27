@@ -5,6 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <universal/number/takum/math/wide_range.hpp>
 #include <universal/number/takum/math/saturate.hpp>
@@ -17,33 +18,36 @@ namespace sw { namespace universal {
 
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, const takum<nbits, rbits, bt>& y) {
+	if (x.isnar()) return x;   // NaR propagates, as takum_log does: pow(NaR, 0) was 1 (#2324)
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::pow(x, y)) return *far;
 	}
 	// a zero base gives a genuine 0 or a genuine pole (0^-y), never a range limit
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), double(y)));
 	if (y.isnar()) return y;
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), double(y)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), takum_wide_range::libm_argument(y)); },
 		[&](unsigned W) { return pow(takum_math::argument(x, W), takum_math::argument(y, W)); }, takum_math::Saturation::both);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, int y) {
+	if (x.isnar()) return x;   // NaR propagates, as takum_log does: pow(NaR, 0) was 1 (#2324)
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::pow(x, double(y))) return *far;
 	}
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), double(y)));
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), double(y)); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), double(y)); },
 		[&](unsigned W) { return pow(takum_math::argument(x, W), y); }, takum_math::Saturation::both);
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> pow(const takum<nbits, rbits, bt>& x, double y) {
+	if (x.isnar()) return x;   // NaR propagates, as takum_log does: pow(NaR, 0) was 1 (#2324)
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::pow(x, y)) return *far;
 	}
 	if (x.iszero()) return takum<nbits, rbits, bt>(std::pow(double(x), y));
-	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(double(x), y); },
+	return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(takum_wide_range::libm_argument(x), y); },
 		[&](unsigned W) { takum_math::efloat_t e(y); e.set_precision(W); return pow(takum_math::argument(x, W), e); }, takum_math::Saturation::both);
 }
 
@@ -126,7 +130,7 @@ inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x,
 		[&](unsigned W) { lm::E yv = lm::magnitude(y, W); if (y.sign()) yv = -yv; return yv * lm::exact_l(lx, W); });
 }
 
-// A double exponent is dyadic, so y l is exact: one rounding, no Ziv test (#2286)
+// A double exponent is dyadic, so y l is exact in efloat (#2286); a double y l tries first (#2324)
 template<unsigned nbits, unsigned rbits, typename bt>
 inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, double y) {
 	if constexpr (!takum_log<nbits, rbits, bt>::range_fits_double) {   // #1626
@@ -144,10 +148,23 @@ inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, dou
 		if (std::trunc(y) != y) { result.setnar(); return result; }   // no real value
 		negative = std::fmod(std::fabs(y), 2.0) == 1.0;              // an odd integer power
 	}
-	// y (53 bits) times l (at most 33 + 63 bits) fits 160 bits exactly
-	lm::E L(y); L.set_precision(160);
-	L = L * lm::exact_l(to_log_value(x), 160);
-	return lm::encode<TL>(L, negative);
+	// L = y l, exact in efloat: y (53 bits) times l (at most 33 + 63 bits) fits 160 bits. Where l is
+	// exact in a double, y l in double is within half an ulp of it, far inside evaluate()'s margin,
+	// and decides all but the L next to a rounding boundary: efloat ran on every call, at 3.5 times
+	// the cost of exp at takum_log<16> (#2324). Wider, the exact L is rounded once, without a Ziv
+	// loop, whose margin would be sized to its W and not to the exact L.
+	const takum_log_value lx = to_log_value(x);
+	auto exact_L = [&](unsigned W) {
+		const unsigned P = std::max(W, 160u);
+		lm::E L(y); L.set_precision(P);
+		return L * lm::exact_l(lx, P);
+	};
+	if constexpr (lm::double_fast_path<TL>) {
+		return lm::evaluate<TL>(negative, [&] { return y * to_double(lx); }, exact_L);
+	}
+	else {
+		return lm::encode<TL>(exact_L(160u), negative);
+	}
 }
 
 // Exact integer power via repeated squaring; no double round-trip.

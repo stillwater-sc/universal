@@ -20,7 +20,7 @@ takum<nbits, rbits, bt> exp(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::exp(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::exp(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::exp(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return exp(takum_math::argument(x, W)); }, takum_math::Saturation::both);
 }
 
@@ -29,7 +29,7 @@ takum<nbits, rbits, bt> exp2(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::exp2(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::exp2(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::exp2(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return exp2(takum_math::argument(x, W)); }, takum_math::Saturation::both);
 }
 
@@ -39,7 +39,7 @@ takum<nbits, rbits, bt> exp10(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::exp10(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(10.0, double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::pow(10.0, takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return exp10(takum_math::argument(x, W)); }, takum_math::Saturation::both);
 }
 
@@ -49,7 +49,7 @@ takum<nbits, rbits, bt> expm1(const takum<nbits, rbits, bt>& x) {
 	if constexpr (!takum<nbits, rbits, bt>::range_fits_double) {   // #1626
 		if (auto far = takum_wide_range::expm1(x)) return *far;
 	}
-    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::expm1(double(x)); },
+    return takum_math::evaluate<takum<nbits, rbits, bt>>([&] { return std::expm1(takum_wide_range::libm_argument(x)); },
         [&](unsigned W) { return expm1(takum_math::argument(x, W)); }, takum_math::Saturation::overflow);
 }
 

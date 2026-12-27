@@ -288,6 +288,10 @@ try {
 		VerifySaturation<32, 3>(reportTestCases), "takum_log<32,3>", "saturation direction");
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyIntegersInexact<32, 3>(reportTestCases), "takum_log<32,3>", "integers are inexact");
+	// six conversions: the widest format, where the trailing field outgrows a double, belongs in the
+	// level everybody runs (#2324)
+	nrOfFailedTestCases += ReportTestResult(
+		VerifyIntegersInexact<64, 3>(reportTestCases), "takum_log<64,3>", "integers are inexact");
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyRoundTrip<12, 3>(reportTestCases), "takum_log<12,3>", "round trip");
 	nrOfFailedTestCases += ReportTestResult(
@@ -317,8 +321,6 @@ try {
 #if REGRESSION_LEVEL_4
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyRoundTrip<20, 3>(reportTestCases), "takum_log<20,3>", "round trip");
-	nrOfFailedTestCases += ReportTestResult(
-		VerifyIntegersInexact<64, 3>(reportTestCases), "takum_log<64,3>", "integers are inexact");
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyMonotonic<64, 3>(reportTestCases), "takum_log<64,3>", "encoding is monotonic");
 #endif

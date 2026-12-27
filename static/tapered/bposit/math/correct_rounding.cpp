@@ -580,6 +580,34 @@ int VerifyArcNearOne(bool report) {
 	return t.fails;
 }
 
+// atan2(y, x) where y / x is exactly the midpoint of two neighboring b-posits c and c+, at the
+// scale gaps around the atan2_tiny gate.  atan(q) lies just below q in magnitude, so the answer is
+// the neighbor nearer zero; a quad-double result cannot be told from the midpoint, and the engine
+// rounded it to even.  The gate at -86 left gaps -85 and -86 to the engine (#2324): half wrong.
+template<typename B>
+int VerifyAtan2Midpoints(engine e, bool report) {
+	Tally t;
+	long skipped = 0;
+	for (int gap = -80; gap >= -88; --gap) {
+		for (int xs : { 40, 70 }) {
+			const B x(std::ldexp(1.0, xs));
+			for (int k = 0; k < 24; ++k) {
+				B c(std::ldexp(1.0 + 0.0371 * k + 0x1p-40 * k, gap));
+				if (k % 2 == 1) ++c;                                 // odd and even c alike
+				B cp(c); ++cp;
+				// y = (c + c+) x / 2: exact, since y's binade holds a bit more than c's
+				const B y = (c * x + cp * x) / B(2);
+				if (!(exact(y) == (exact(c) + exact(cp)) * exact(x) * Oracle(0.5)) || y.scale() - x.scale() != gap) { ++skipped; continue; }
+				judge("atan2 midpoint", y, atan2_at(e, y, x), c, report, t);
+				judge("atan2 midpoint", y, atan2_at(e, -y, x), B(-c), report, t);
+			}
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << engine_name(e) << " atan2 at exact midpoints: " << t.checked << " results, " << skipped << " skipped\n";
+	if (t.checked < 300) { std::cerr << "FAIL atan2 midpoint construction: only " << t.checked << " cases\n"; ++t.fails; }
+	return t.fails;
+}
+
 // The dd stage's error budget, checked directly: each dd kernel of #2315 and #2316 must lie within
 // 2^BPOSIT_MATH_DD_ERROR_EXPONENT of the qd kernel, relative, and pow within 1 + |y log x| times
 // that.  A kernel past its budget seldom changes a rounding (asin next to 1, where 1 - x^2 would
@@ -633,12 +661,34 @@ int VerifyDdBudget(unsigned count, bool report) {
 		const B t = (a > B(1)) ? B(1) / x : x;
 		if (abs(t) < B(1) && !t.iszero()) within("atanh", t, bm::atanh_dd(t), bm::atanh_kernel(t), 1.0);
 	};
+	// the roots and the exponential and logarithm families (#2281), against the qd kernels the
+	// engine falls back to
+	auto exps = [&](const B& x) {
+		const dd xd = bm::to_dd(x);
+		const qd xq = bm::to_qd(x);
+		const double v = double(x);
+		if (!x.isneg()) within("sqrt", x, sw::universal::sqrt(xd), sw::universal::sqrt(xq), 1.0);
+		within("cbrt", x, sw::universal::cbrt(xd), bm::cbrt_qd(xq), 1.0);
+		if (!bm::above_range<B>(v * 1.4426950408889634) && !bm::below_range<B>(v * 1.4426950408889634)) {
+			within("exp", x, sw::universal::exp(xd), sw::universal::exp(xq), 1.0);
+		}
+		if (!bm::above_range<B>(v) && !bm::below_range<B>(v)) {
+			within("exp2", x, sw::universal::exp2(xd), sw::universal::exp(xq * sw::universal::qd_ln2), 1.0);
+		}
+		if (!bm::above_range<B>(v * 3.3219280948873622) && !bm::below_range<B>(v * 3.3219280948873622)) {
+			within("exp10", x, sw::universal::exp10(xd), sw::universal::exp(xq * sw::universal::qd_ln10), 1.0);
+		}
+		if (!bm::above_range<B>(v * 1.4426950408889634)) within("expm1", x, sw::universal::expm1(xd), bm::expm1_qd(xq), 1.0);
+		if (x.ispos() && !x.isone()) within("log", x, bm::log_dd(xd), bm::log_kernel(x), 1.0);
+		if (B(-1) < x) within("log1p", x, bm::log1p_dd(xd), bm::log1p_kernel(x), 1.0);
+	};
 	std::uint64_t state = 0x6A09E667F3BCC909ull;
 	for (unsigned k = 0; k < count; ++k) {
 		const B x = sample<B>(state, k), y = sample<B>(state, k + 1);
 		if (x.isnar() || x.iszero() || y.isnar() || y.iszero()) continue;
 		trig(x);
 		hyp(x);
+		exps(x);
 		const B a = (abs(x) > B(1)) ? B(1) / x : x;
 		if (abs(a) < B(1) && !a.iszero()) arc(a);
 		within("atan2", y, sw::universal::atan2(bm::to_dd(y), bm::to_dd(x)), sw::universal::atan2(bm::to_qd(y), bm::to_qd(x)), 1.0);
@@ -670,6 +720,23 @@ int VerifyDdBudget(unsigned count, bool report) {
 	}
 	for (double c = 4.0; c < 26.0; c += 0.5) { hyp(B(c)); hyp(B(-c)); }
 	for (double c : { 0x1p-40, 0x1p-6, 0x1p30, 0x1p59, 0x1p61, 0x1p100 }) { B a(c); for (int d = 0; d < 8; ++d, ++a) hyp(a); }
+	// where the exp and log kernels change form: |x - 1| = 2^-6 for log, |x| = 2^-6 for log1p,
+	// +-0.5 for expm1, and the ends of the exp family's range
+	for (double c : { 1.0 - 0x1p-6, 1.0 + 0x1p-6, 0x1p-6, -0x1p-6, 0.5, -0.5, 1.0, 2.0 }) {
+		B a(c);
+		for (int d = 0; d < 4; ++d) --a;
+		for (int d = 0; d < 8; ++d, ++a) exps(a);
+	}
+	{
+		// the x whose exp2, exp and exp10 lie at maxpos's and minpos's binades
+		for (double scale : { 1.0, 0.6931471805599453, 0.30102999566398120 }) {
+			for (int end : { B::maxscale, B::minscale }) {
+				B a(static_cast<double>(end) * scale);
+				for (int d = 0; d < 4; ++d) --a;
+				for (int d = 0; d < 8; ++d, ++a) exps(a);
+			}
+		}
+	}
 	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " dd kernels within budget: " << t.checked << " results, worst 2^" << std::log2(worst) << '\n';
 	return t.fails;
 }
@@ -723,6 +790,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTrigNearPio2<bposit32>(reportTestCases), "bposit<32,6,5>", "trig near k pi/2");
 	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit64>(reportTestCases), "bposit<64,6,5>", "asin acos near +-1");
 	nrOfFailedTestCases += ReportTestResult(VerifyDdBudget<bposit64>(4000, reportTestCases), "bposit<64,6,5>", "dd kernel budget");
+	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "atan2 midpoints");
+	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::qd_only, reportTestCases), "bposit<64,6,5>", "atan2 midpoints, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "asin acos near +-1");
 #endif
 #if REGRESSION_LEVEL_2

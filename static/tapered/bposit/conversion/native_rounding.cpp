@@ -17,6 +17,7 @@
 #include <iostream>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -98,6 +99,53 @@ int VerifyEncodedMidpoints(bool reportTestCases, unsigned& checked) {
 		}
 	}
 	return nrOfFailedTestCases;
+}
+
+// The word-level fast path of to_native (#2324) against the bit-serial general rounding it
+// stands in for: the same value for every encoding, at every scale, also where the general path
+// still takes over (subnormal results). The bit patterns are random: 2^-k of them fall in
+// regime runs of length k, so the long regimes are reached as well.
+template<typename B, typename Real>
+int VerifyFastPathAgrees(unsigned samples, bool reportTestCases) {
+	if constexpr (std::is_same_v<Real, long double> && !long_double_midpoints_supported()) {
+		return ReportLongDoubleMidpointsSkipped(sw::universal::type_tag(B()), reportTestCases);   // IBM double-double
+	}
+	else {
+		int fails = 0;
+		std::uint64_t state = 0x9E3779B97F4A7C15ull;
+		auto general = [](const B& b) {
+			const auto d = b.decode_fields();
+			const std::uint64_t sig = (1ull << d.nf) | d.frac;
+			return sw::universal::round_bits_to_native<Real>(d.negative, d.scale, d.nf + 1u,
+				[&](unsigned i) { return ((sig >> (d.nf - i)) & 1ull) != 0; });
+		};
+		auto check = [&](const B& b) {
+			if (b.isnar() || b.iszero()) return;
+			const Real got = static_cast<Real>(b), want = general(b);
+			if (got == want && std::signbit(got) == std::signbit(want)) return;
+			++fails;
+			if (reportTestCases && fails < 8) std::cerr << "FAIL " << sw::universal::type_tag(b) << ' ' << sw::universal::to_binary(b) << ": fast " << got << ", general " << want << '\n';
+		};
+		B b;
+		if constexpr (B::nbits <= 16) {
+			for (std::uint64_t p = 0; p < (1ull << B::nbits); ++p) { b.setbits(p); check(b); }
+		}
+		else {
+			for (unsigned i = 0; i < samples; ++i) {
+				state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+				b.setbits(state); check(b);
+				// the neighbors of a rounding boundary k bits up: low bits 0111.., 1000.. (a tie) and 1000..1
+				// k from a mix of the state: its own top bits are the sign and regime, which fix the
+				// rounding position, and would tie k to it
+				const unsigned k = 1u + static_cast<unsigned>(((state * 0x2545F4914F6CDD1Dull) >> 32) % 40u);
+				const std::uint64_t low = (1ull << k) - 1ull, half = 1ull << (k - 1u);
+				b.setbits((state & ~low) | (half - 1ull)); check(b);
+				b.setbits((state & ~low) | half);          check(b);
+				b.setbits((state & ~low) | (half + 1ull)); check(b);
+			}
+		}
+		return fails;
+	}
 }
 
 // into long double (#2276). A bposit has at most 62 significand bits, so every normal value is
@@ -204,6 +252,14 @@ try {
 		nrOfFailedTestCases += ReportTestResult(f, "bposit<16,5,2>", "exact values");
 	}
 	nrOfFailedTestCases += ReportTestResult(VerifyLongDoubleMidpoints(reportTestCases), "bposit<64,4,13>", "long double midpoints");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<16, 5, 2>, float>(0, reportTestCases), "bposit<16,5,2>", "fast path, float");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<32, 5, 2>, float>(1u << 16, reportTestCases), "bposit<32,5,2>", "fast path, float");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<32, 6, 5>, float>(1u << 16, reportTestCases), "bposit<32,6,5>", "fast path, float");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<64, 6, 5>, float>(1u << 16, reportTestCases), "bposit<64,6,5>", "fast path, float");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<64, 6, 5>, double>(1u << 16, reportTestCases), "bposit<64,6,5>", "fast path, double");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<64, 2, 0>, double>(1u << 16, reportTestCases), "bposit<64,2,0>", "fast path, double");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<64, 4, 13>, double>(1u << 16, reportTestCases), "bposit<64,4,13>", "fast path, double");
+	nrOfFailedTestCases += ReportTestResult(VerifyFastPathAgrees<bposit<64, 6, 5>, long double>(1u << 16, reportTestCases), "bposit<64,6,5>", "fast path, long double");
 #endif
 #if REGRESSION_LEVEL_2
 #endif
