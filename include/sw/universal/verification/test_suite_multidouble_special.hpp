@@ -113,6 +113,18 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			const double ref[6] = { -0x1.28aacdd8c4b60p-1007, -0x0.000000000188dp-1022, 0.0, 0.0, 0.0, 0.0 };
 			expect(agreement(tgamma(x), six(ref), 0.0) >= precision<Real> - 22.0, "tgamma(-171 + 2^-20) = -8.449e-304");
 		}
+		// a small negative argument whose value needs every limb (#2321): the reflection took sin(pi x)
+		// from x - floor(x) = 1 - |x|, which rounded the low limbs away.  Gamma(x) = 1/x - gamma + O(x)
+		// and lgamma(x) = -log|x| - gamma x + O(x^2), whose remainders are below 2^-219 relative here
+		{
+			Real x(0.0);
+			for (int e : { -110, -170, -230, -290 }) x += Real(-std::ldexp(1.0, e));
+			const Oracle xo = to_oracle(x);
+			Oracle gamma(0.0);
+			for (double c : multidouble::constants::euler_gamma) gamma += Oracle(c);
+			expect(agreement(tgamma(x), Oracle(1.0) / xo - gamma, 0.0) >= precision<Real> - 22.0, "tgamma(-2^-110 - 2^-170 - ...) = 1/x - gamma");
+			expect(agreement(lgamma(x), -log(-xo) - gamma * xo, 1.0) >= precision<Real> - 22.0, "lgamma(-2^-110 - 2^-170 - ...) = -log|x| - gamma x");
+		}
 		// erf is odd, and erf + erfc = 1
 		for (double x : { 0.1, 0.7, 1.3, 2.9, 3.1, 5.0, 7.5 }) {
 			expect(erf(Real(-x)) == -erf(Real(x)), "erf is odd");

@@ -10,7 +10,8 @@
 // quad-double engine; the evaluation in double (shim.hpp) serves the rest.  libm's erfc and
 // tgamma are given wider error bounds (8 and 16 ulps) than the other functions, and lgamma's
 // is counted in ulps of max(|lgamma|, 1), because libm's lgamma is only accurate in absolute
-// terms near its zeros.  erf and erfc have a dd stage before qd (#2316); tgamma and lgamma do not.
+// terms near its zeros.  All four have a dd stage before qd: erf and erfc (#2316), tgamma and
+// lgamma (#2321), whose dd error is counted in units of max(|lgamma|, 1) where it cancels.
 //
 // erfc is positive everywhere, so it saturates to minpos instead of underflowing.  tgamma has
 // poles at 0 and the negative integers (NaR), is nonzero elsewhere, and saturates at both ends,
@@ -95,6 +96,9 @@ bposit<nbits, rs, es, bt> tgamma(const bposit<nbits, rs, es, bt>& x) {
 		if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<BP>) {
 			if (auto r = from_libm<BP>(std::tgamma(double(x)), 16.0)) return *r;
 		}
+		if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+			if (auto r = from_dd<BP>(tgamma_dd(to_dd(x)))) return *r;
+		}
 		return from_qd<BP>(sw::universal::tgamma(to_qd(x)));
 	}
 }
@@ -110,6 +114,11 @@ bposit<nbits, rs, es, bt> lgamma(const bposit<nbits, rs, es, bt>& x) {
 		if (above_range<BP>(std::log2(std::fabs(l)))) return BP(l > 0 ? SpecificValue::maxpos : SpecificValue::maxneg);
 		if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<BP>) {
 			if (auto r = from_libm<BP>(std::lgamma(double(x)), 8.0, 1.0)) return *r;
+		}
+		if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+			double floor = 0.0;
+			const dd l = lgamma_dd(to_dd(x), floor);
+			if (auto r = from_dd<BP>(l, 1.0, floor)) return *r;
 		}
 		return from_qd<BP>(sw::universal::lgamma(to_qd(x)), x.isneg() ? 0x1p-25 : 0.0);
 	}

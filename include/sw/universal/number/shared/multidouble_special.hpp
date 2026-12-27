@@ -255,18 +255,21 @@ namespace sw { namespace universal { namespace multidouble {
 			return lgamma_stirling(y) - log(product);
 		}
 
-		// sin(pi x) for a non-integer x, from the exact fractional part
+		// sin(pi x) for a non-integer x, = (-1)^n sin(pi f) with n the nearest integer and f = x - n,
+		// |f| <= 1/2 (a hair more where the leading limb is a half).  n is taken off limb by limb, and
+		// each step is exact: the leading limb less its nearest integer is a double, and the limbs
+		// below it are unchanged.  x - floor(x) was not: for a small negative x it is 1 - |x|, which
+		// rounds away the low limbs of x (#2321).
 		template<typename Real>
 		Real sin_pi(const Real& x) {
-			const Real n = multidouble::floor(x);
-			Real f = x - n;                                    // in (0, 1)
-			if (f > Real(0.5)) f = Real(1.0) - f;              // sin(pi f) = sin(pi (1 - f))
-			const Real s = sin(constant<Real>(constants::pi) * f);
-			// sin(pi x) = (-1)^n sin(pi f): the parity of n, from its limbs
+			Real f = x;
 			bool odd = false;
-			for (int i = 0; i < limbs<Real>; ++i) {
-				if (std::fabs(n[i]) < 9007199254740992.0 && std::fmod(n[i], 2.0) != 0.0) odd = !odd;
+			for (int i = 0; i <= limbs<Real> && std::fabs(f[0]) > 0.5; ++i) {
+				const double n = std::nearbyint(f[0]);
+				f -= Real(n);
+				if (std::fabs(n) < 9007199254740992.0 && std::fmod(n, 2.0) != 0.0) odd = !odd;   // 2^53 and up are even
 			}
+			const Real s = sin(constant<Real>(constants::pi) * f);
 			return odd ? Real(-s) : s;
 		}
 

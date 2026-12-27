@@ -8,7 +8,7 @@
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
 // range fits the quad-double engine, |scale| <= 600; the evaluation in double of phase 1
-// (shim.hpp) serves the rest.
+// (shim.hpp) serves the rest.  Libm, then double-double (#2321), then quad-double.
 #include <cmath>
 #include <universal/number/bposit/math/qd_kernels.hpp>
 
@@ -22,8 +22,9 @@ bposit<nbits, rs, es, bt> hypot(const bposit<nbits, rs, es, bt>& x, const bposit
 	if (x.isnar() || y.isnar()) return BP(SpecificValue::nar);
 	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::hypot(double(x), double(y))); }
 	else {
-		return evaluate<E>(x, y, [](double a, double b) { return std::hypot(a, b); },
-		                   [](const qd& a, const qd& b) { return hypot_qd(a, b); });
+		return evaluate_dd<E>(x, y, [](double a, double b) { return std::hypot(a, b); },
+		                      [](const dd& a, const dd& b) { return hypot_dd(a, b); },
+		                      [](const qd& a, const qd& b) { return hypot_qd(a, b); });
 	}
 }
 
@@ -35,6 +36,9 @@ bposit<nbits, rs, es, bt> hypot(const bposit<nbits, rs, es, bt>& x, const bposit
 	else {
 		if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<BP>) {
 			if (auto r = from_libm<BP>(std::hypot(double(x), double(y), double(z)))) return *r;
+		}
+		if constexpr (E != engine::qd_only && BPOSIT_MATH_DD_PASS) {
+			if (auto r = from_dd<BP>(hypot_dd(to_dd(x), to_dd(y), to_dd(z)))) return *r;
 		}
 		return from_qd<BP>(hypot_qd(to_qd(x), to_qd(y), to_qd(z)));
 	}
