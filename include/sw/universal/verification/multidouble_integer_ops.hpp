@@ -116,6 +116,17 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		if constexpr (std::is_signed_v<Wide>) {
 			check(Real(0.0) + static_cast<Wide>(-1) == Real(-1.0), "a small negative wide integer");
 		}
+		// signed zeros: -0 - 0 keeps the sign the type's own -0 - 0 gives (-0 in IEEE 754), and w - x
+		// for an exact zero is +0
+		{
+			const Wide z = 0, w = static_cast<Wide>(12345);
+			const Real nz(-0.0), x(12345.0);
+			const bool own = std::signbit(double(nz - Real(0.0)));
+			check(std::signbit(double(nz - z)) == own && !std::signbit(double(nz + z)), "-0 - 0 and -0 + 0 as the type gives them");
+			Real y = nz; y -= z; check(std::signbit(double(y)) == own, "y = -0; y -= 0 as the type gives it");
+			check(!std::signbit(double(z - nz)) && !std::signbit(double(z - Real(0.0))), "0 - (-0) and 0 - 0 are +0");
+			check(!std::signbit(double(w - x)) && !std::signbit(double(x - w)), "an exact cancellation is +0");
+		}
 		nrOfFailedTests += VerifyWideIntegerResiduals<Real, Wide>(tag, reportTestCases);
 		return nrOfFailedTests;
 	}

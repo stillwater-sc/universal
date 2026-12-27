@@ -1406,7 +1406,12 @@ template<std::integral Integer>
 constexpr dd dd_add_wide_integer(const dd& x, Integer w, bool subtract) {
 	if (!is_finite_cx(x.high())) return subtract ? x - dd_from_integer(w) : x + dd_from_integer(w);
 	const integer_split_limbs r = expansion_to_pair(wide_integer_sum(x.high(), x.low(), w, subtract));
-	if (r.high == 0.0) return dd(0.0);   // an exact zero is +0, as x - x is
+	if (r.high == 0.0) {
+		// a zero w: the type's own x - 0 or x + 0 decides the sign (-0 - 0 is -0 in IEEE 754);
+		// an exact cancellation is +0, as x - x is
+		if (w == 0) return subtract ? x - dd_from_integer(w) : x + dd_from_integer(w);
+		return dd(0.0);
+	}
 	return dd(r.high, r.low);
 }
 
@@ -1428,7 +1433,7 @@ template<std::integral Integer> constexpr dd operator-(const dd& lhs, Integer rh
 template<std::integral Integer> constexpr dd operator*(const dd& lhs, Integer rhs) { return lhs * dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd operator/(const dd& lhs, Integer rhs) { return lhs / dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd operator+(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) return dd_add_wide_integer(rhs, lhs, false); else return dd_from_integer(lhs) + rhs; }
-template<std::integral Integer> constexpr dd operator-(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) return -dd_add_wide_integer(rhs, lhs, true); else return dd_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr dd operator-(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const dd r = dd_add_wide_integer(rhs, lhs, true); return r.iszero() ? dd(0.0) : -r; } else return dd_from_integer(lhs) - rhs; }
 template<std::integral Integer> constexpr dd operator*(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) * rhs; }
 template<std::integral Integer> constexpr dd operator/(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) / rhs; }
 
