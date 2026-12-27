@@ -402,4 +402,39 @@ namespace sw { namespace universal { namespace multidouble {
 		return scale_or_inf(exp(r.template to<Real>()), static_cast<int>(m));
 	}
 
+	// pow(x, y) with the C99 Annex F special cases.  exp(y log x) alone gave pow(-2, 2) = NaN,
+	// pow(1, inf) = NaN, pow(NaN, 0) = NaN and pow(-0, 3) = +0 (#2325).  A negative base with an
+	// integer y is |x|^y, negated for an odd y; y is an integer when its exact floor is y, and odd
+	// when y/2 (exact) is not.  The remaining cases are exp(y log x) on the type's own exp and log.
+	template<typename Real>
+	Real pow(const Real& x, const Real& y) {
+		const Real one(1.0), zero(0.0);
+		const double inf = std::numeric_limits<double>::infinity();
+		if (y.iszero() || x == one) return one;                // even for a NaN y or x
+		if (x.isnan() || y.isnan()) return Real(std::numeric_limits<double>::quiet_NaN());
+		const bool yInteger = !y.isinf() && multidouble::floor(y) == y;
+		const Real half_y = y * 0.5;
+		const bool yOdd = yInteger && multidouble::floor(half_y) != half_y;
+		const bool xNegative = std::signbit(x[0]);
+		if (x.iszero()) {
+			if (y < zero) return Real((yOdd && xNegative) ? -inf : inf);   // a pole
+			return Real((yOdd && xNegative) ? -0.0 : 0.0);
+		}
+		if (y.isinf()) {
+			if (x == Real(-1.0)) return one;
+			const bool below = (x < one) && (x > Real(-1.0));     // |x| < 1
+			return Real((below == (y < zero)) ? inf : 0.0);
+		}
+		if (x.isinf()) {
+			if (y < zero) return Real((xNegative && yOdd) ? -0.0 : 0.0);
+			return Real((xNegative && yOdd) ? -inf : inf);
+		}
+		if (xNegative) {
+			if (!yInteger) return Real(std::numeric_limits<double>::quiet_NaN());
+			const Real r = exp(y * log(-x));
+			return yOdd ? -r : r;
+		}
+		return exp(y * log(x));
+	}
+
 }}}  // namespace sw::universal::multidouble

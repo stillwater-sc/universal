@@ -10,6 +10,7 @@
 #include <string>
 #include <universal/number/qd/qd.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/multidouble_pow_specials.hpp>
 
 // generate specific test case
 template<typename Ty>
@@ -112,6 +113,8 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;   // ignore errors
 #else
+
+	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyPowSpecialCases<qd>("qd", reportTestCases), "qd", "pow special cases");
 
 	nrOfFailedTestCases += ReportTestResult(VerifyQdPow(reportTestCases), "qd", test_tag);
 

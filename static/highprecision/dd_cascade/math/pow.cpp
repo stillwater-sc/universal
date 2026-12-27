@@ -8,6 +8,7 @@
 #include <random>
 #include <universal/number/dd_cascade/dd_cascade.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/multidouble_pow_specials.hpp>
 
 // overload the uniform distribution for double-double cascade
 
@@ -319,6 +320,8 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;   // ignore errors
 #else
+
+	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyPowSpecialCases<dd_cascade>("dd_cascade", reportTestCases), "dd_cascade", "pow special cases");
 
 	// this is very sad: we are loosing 10 bits of precision when running in Release as compared to Debug:
 /*

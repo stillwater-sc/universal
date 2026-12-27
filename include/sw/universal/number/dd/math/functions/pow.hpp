@@ -8,6 +8,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cmath>
+#include <universal/number/shared/multidouble_exact.hpp>   // multidouble::pow (#2325)
 
 namespace sw { namespace universal {
 
@@ -16,7 +17,7 @@ namespace sw { namespace universal {
 
     // power function
     inline dd pow(const dd& a, const dd& b) {
-        return exp(b * log(a));
+        return multidouble::pow(a, b);   // with the C99 Annex F special cases (#2325)
     }
 	
 	// power function of a dd to double
