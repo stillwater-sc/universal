@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **lns**: `LookupAddSub` add and sub are correctly rounded, equal to the default policy; they differed by one ULP near rounding boundaries (`lns<8,3>` 3.36359 + -4 was -2^(-6/8), is -2^(-5/8)) ([#2308](https://github.com/stillwater-sc/universal/pull/2308))
 - **bposit**: `bposit<64,6,5>` `pow` returns the correctly rounded value for x near 1 and a large |y|, where it returned maxpos or minpos (`pow(1 + 9 2^-56, 6.5e17)` is 1.81e35) ([#2312](https://github.com/stillwater-sc/universal/pull/2312))
 - **lns**: `pow` of a layout that fits a double is correctly rounded, with exact ties to even (`lns<40,30>` was off by up to 914 ULPs); a negative base with a non-integer lns y is NaN even where `double(y)` rounds to an integer ([#2313](https://github.com/stillwater-sc/universal/pull/2313))
+- **posit**: comparisons with native integers and floats are exact (`posit<8,0>(64) == 1000` is false, `posit<8,0>(1) < 1.01` true, `p == NaN` false for every p, NaR included); `rsqrt` and 3-argument `hypot` are correctly rounded (`posit<12,1>` `rsqrt(2^-17)` was 352, is 368); integer operands of posit arithmetic convert exactly, not through double (`posit<128,2> += 2^60 + 1` added 2^60); `nexttoward` past maxpos stays at maxpos (was NaR) ([#2326](https://github.com/stillwater-sc/universal/pull/2326))
+- **takum**: `pow(NaR, 0)` is NaR (was 1); far-range `exp`, `log`, `pow`, hyperbolic, `erf`, `erfc` and `atan2` of the linear takum are correctly rounded (`takum<64,4>` missed the nearest encoding); bposit `atan2` at scale gaps -85 and -86 rounds an exact midpoint toward zero ([#2327](https://github.com/stillwater-sc/universal/pull/2327))
+- **dd, dd_cascade**: compare, add and subtract an `__int128` exactly (`dd(0) + w` compared equal to a 127-bit w); `pow` of dd, qd, dd_cascade, td_cascade and qd_cascade follows C99 Annex F (`pow(-2, 2)` = 4, `pow(1, inf)` = 1, `pow(NaN, 0)` = 1, `pow(-0, 3)` = -0) ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 
 ### Added
 
@@ -52,12 +55,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **takum_log**: the level-4 conversion test builds e exactly, as exp(1) ([#2307](https://github.com/stillwater-sc/universal/pull/2307))
 - **bposit**: `pow` screens its range with the quad-double product past double, not through `double(x)` ([#2312](https://github.com/stillwater-sc/universal/pull/2312))
 - **lns**: `pow` evaluated in the log domain for layouts that fit a double, 5 to 24 times faster; the exhaustive pow check's reference decides exact ties and integer exponents from the encoding ([#2313](https://github.com/stillwater-sc/universal/pull/2313))
+- **posit**: Exact native comparisons, integer operands, rsqrt and hypot rounding; parse clamps a huge decimal exponent, fbits=0 posits print exactly, `numeric_limits::digits` is fbits + 1 ([#2326](https://github.com/stillwater-sc/universal/pull/2326))
+- **takum**: Far arguments correctly rounded through efloat, never libm of a lossy double; NaR pow; bposit atan2 tiny-gap gate ([#2327](https://github.com/stillwater-sc/universal/pull/2327))
+- **math**: Exact wide-integer operands for dd, C99 pow specials for the multi-doubles ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
+- **math**: The width-class benchmark samples the partial bottom binade of each domain (`lns<8,6>` had no input below 1); the baseline is retaken whole, and a new ctest `mathlib_width_check` compares the 4-, 8- and 10-bit accuracy results with it in CI_LITE ([#2330](https://github.com/stillwater-sc/universal/pull/2330))
 
 ### Performance
 
 - **bposit**: `bposit<64,6,5>` `sqrt`, `cbrt` and the `exp` and `log` families run a double-double stage before quad-double, with identical results: `sqrt` 4.9, `exp` 3.7 and `log` 10.4 times faster ([#2311](https://github.com/stillwater-sc/universal/pull/2311))
 - **bposit**: `bposit<64,6,5>` `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and `pow` run a double-double stage before quad-double, with identical results: `sin` and `cos` 5.0, `tan` 4.6, `atan` 8.4 and `pow` 7.7 times faster. The reduction modulo pi/2 works on words and takes 215 ns, was 1490 ([#2317](https://github.com/stillwater-sc/universal/pull/2317))
 - **bposit**: `bposit<64,6,5>` `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh`, `erf` and `erfc` run a double-double stage before quad-double, with identical results: `tanh` 5.7 and `erf` 7.6 times faster; `bposit<48,6,5>` `erf` 2.3 times faster ([#2319](https://github.com/stillwater-sc/universal/pull/2319))
+- **bposit**: `to_native` rounds in the word at a normal scale: 10-14 ns instead of 41-164 ns, identical results; takum_log `pow(x, double)` 66-70 ns instead of 327-353 ns at 16 and 32 bits ([#2327](https://github.com/stillwater-sc/universal/pull/2327))
+- **ereal, lns**: ereal to a native type returns from a compensated sum with an error bound, 52 ns instead of 444 ns at 19 limbs; `lns<48,40>` `pow` 5 to 8 times faster from a tighter log-domain margin; same results ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 
 ### CI/CD
 
@@ -66,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Documentation
 
 - Record the QA sweep #2257 fixes: multi-doubles (#2259), fixed-point (#2258) and follow-ups (#2260)
+- Record the QA sweep #2322 fixes: posit (#2323), bposit/takum/takum_log (#2324), follow-ups (#2325), and the width-benchmark bottom binade (#2328)
 
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 
