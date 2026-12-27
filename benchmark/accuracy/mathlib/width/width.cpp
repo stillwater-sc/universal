@@ -168,11 +168,14 @@ int main(int argc, char** argv)
 try {
 	namespace wc = sw::universal::mathlib_benchmark::width;
 	wc::register_narrow();
+#if !defined(MATHLIB_WIDTH_NARROW_ONLY)
+	// the baseline check (#2328) links the driver with class_narrow.cpp alone
 	wc::register_16_28();
 	wc::register_32_48();
 	wc::register_64();
 	wc::register_128();
 	wc::register_256();
+#endif
 
 	Config cfg;
 	cfg.linear = 256;   // the far bins of exp and exp2
