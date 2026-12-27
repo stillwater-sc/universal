@@ -305,17 +305,17 @@ in `baseline.txt`), on one core of the i7-12700K:
 
 | family | 8 to 16 bits | 20 to 32 bits | 40 and 48 bits | 64 bits | 128 bits | 256 bits |
 |---|---|---|---|---|---|---|
-| native, `bfloat16` | `bfloat16` 2.2e8 | `float` 8.2e8 |  | `double` 4.4e8 |  |  |
-| `cfloat` | 6.1e7 to 6.7e7 | 5.9e7 to 6.3e7 | 3.4e7 to 3.6e7 | 7.6e7 | 5.1e5 | 2.8e5 |
-| `takum` | 4.4e7 to 4.8e7 | 2.0e7 to 4.4e7 | 1.6e7 to 1.8e7 | 2.5e6 |  |  |
-| `takum_log` | 4.5e7 to 5.3e7 | 4.5e7 | 4.2e6 to 4.1e7 | 5.5e6 |  |  |
-| `fixpnt` | 6.2e7 to 7.0e7 | 1.7e7 to 4.4e7 | 1.1e7 to 1.6e7 | 6.3e6 | 2.6e6 | 1.6e6 |
-| `lns` | 2.6e7 to 4.1e7 | 7.8e6 to 1.1e7 | 1.0e6 to 6.0e6 | 7.1e5 |  |  |
-| `bposit` | 2.2e7 to 2.6e7 | 1.4e7 to 1.9e7 | 6.9e6 to 7.2e6 | 2.1e5 |  |  |
-| posit | 5.1e6 to 6.9e6 | 5.0e6 to 5.4e6 | 4.6e6 | 4.3e6 | 2.5e6 | 1.6e6 |
-| multi-component |  |  |  |  | `dd` 1.8e6, `dd_cascade` 8.2e5 | `qd` 2.5e5, `qd_cascade` 1.5e5 |
+| native, `bfloat16` | `bfloat16` 2.3e8 | `float` 8.3e8 |  | `double` 4.6e8 |  |  |
+| `cfloat` | 6.2e7 to 6.7e7 | 6.1e7 to 6.4e7 | 3.4e7 to 3.7e7 | 7.7e7 | 5.2e5 | 2.9e5 |
+| `takum` | 4.4e7 to 4.9e7 | 1.9e7 to 4.5e7 | 1.7e7 to 1.9e7 | 2.5e6 |  |  |
+| `takum_log` | 4.6e7 to 5.4e7 | 4.5e7 to 4.6e7 | 4.2e6 to 4.2e7 | 5.6e6 |  |  |
+| `fixpnt` | 6.5e7 to 7.0e7 | 1.6e7 to 4.4e7 | 1.2e7 to 1.7e7 | 6.4e6 | 2.6e6 | 1.5e6 |
+| `lns` | 2.7e7 to 4.4e7 | 7.8e6 to 1.1e7 | 1.0e6 to 6.2e6 | 7.2e5 |  |  |
+| `bposit` | 3.2e7 to 3.3e7 | 3.3e7 to 3.4e7 | 2.8e7 | 1.3e6 |  |  |
+| posit | 5.2e6 to 6.9e6 | 5.1e6 to 5.4e6 | 4.7e6 | 4.3e6 | 2.5e6 | 1.7e6 |
+| multi-component |  |  |  |  | `dd` 1.8e6, `dd_cascade` 8.5e5 | `qd` 2.7e5, `qd_cascade` 1.6e5 |
 
-- The natives and `bfloat16` run in hardware or close to it: 3.3 to 13 times faster than the
+- The natives and `bfloat16` run in hardware or close to it: 3.4 to 13 times faster than the
   fastest emulated type of their width.
 - The posit buys its extra digits with its engine: its math library evaluates in `efloat` at
   the posit's precision (#1855), which costs it a factor of 7 to 18 against `cfloat` at every
@@ -327,26 +327,27 @@ in `baseline.txt`), on one core of the i7-12700K:
   to 2.9e7 at 16 bits. Where the double cannot hold the result's extra bits, they evaluate in
   `efloat`: `takum<64>` at about half the posit's rate for 0.3 digits more, and `takum_log`
   from 48 bits, where a double has only a few bits to spare past its fraction (4.2e6 at 48 bits
-  against 4.1e7 at 40).
-- `bposit<64,6,5>` is 30 to 34 times slower than `bposit<48,6,5>` in the baseline. Its correctly rounded
-  engine takes a libm fast path only when the significand fits a `double` (at most 52 fraction
-  bits); with 56 it evaluated every call in quad-double. Since #2281, #2315 and #2316 a
-  double-double stage decides almost every call before quad-double:
-  - `sqrt` is 4.9 times faster (3.2e6 evaluations per second), `exp` and `exp2` 3.7 times
-    (7.2e5) and `log` and `log2` 10.4 times (7.7e5), with the same results;
-  - `sin` and `cos` are 5.0 times faster (1.1e6), `tan` 4.6 times (8.9e5), `atan` 8.4 times
-    (6.7e5) and `pow` 7.7 times (4.2e5), also with the same results. Part of the trigonometric
-    gain is the exact reduction modulo pi/2, which now works on 64-bit words and takes 0.2
-    microseconds in place of 1.5;
-  - `tanh` is 5.7 times faster (1.3e6) and `erf` 7.6 times (6.0e5), with the same results;
-  - `bposit<48,6,5>` `erf` is 2.3 times faster as well (8.2e6): the calls libm's result does not
-    decide now go to the double-double stage, where they went to quad-double;
-  - that leaves `bposit<64,6,5>` 3.8 to 15 times slower than `bposit<48,6,5>` in the baseline.
+  against 4.2e7 at 40).
+- `bposit<64,6,5>` is 22 times slower than `bposit<48,6,5>` on `sqrt`, `exp` and `log` (1.3e6
+  against 2.8e7), and 14 to 63 times on a single function. Its correctly rounded engine takes a
+  libm fast path only when the significand fits a `double` (at most 52 fraction bits); with 56
+  it evaluated every call in quad-double. Since #2281, #2315 and #2316 a double-double stage
+  decides almost every call before quad-double. Against the baseline of 2026-12-22, before them:
+  - `sqrt` is 4.7 times faster (3.0e6 evaluations per second), `exp` and `exp2` 4.4 times
+    (8.7e5 and 8.4e5) and `log` and `log2` 10.4 times (7.7e5 and 7.6e5), with the same results;
+  - `sin` and `cos` are 4.9 and 5.0 times faster (1.1e6), `tan` 4.6 times (8.9e5), `atan` 8.4
+    times (6.7e5) and `pow` 7.9 times (4.2e5), also with the same results. Part of the
+    trigonometric gain is the exact reduction modulo pi/2, which now works on 64-bit words and
+    takes 0.2 microseconds in place of 1.5;
+  - `tanh` is 5.7 times faster (1.3e6) and `erf` 7.6 times (6.0e5), with the same results.
 
-  Those rates are from a run of `--width 48 --width 64 --type bposit<` on the same machine; the
-  committed baseline still has the earlier ones.
+  The narrower b-posits gained as well, from the word-level conversion to `double` of #2327:
+  1.0 to 1.6 times at 14 bits, 2.7 to 6.7 times at 40 bits and 3.2 to 7.6 times at 48 bits,
+  most on `exp` and `exp2`. `bposit<48,6,5>` `erf` runs
+  at 2.3e7, 6.3 times its 3.6e6 of 2026-12-22, which also takes the double-double stage of
+  #2316 for the calls libm's result does not decide.
 - At 128 bits `dd` is 3.5 times faster than `cfloat<128,15>`, for 2.1 digits fewer. At 256 bits
-  `qd` runs at the speed of `cfloat<256,19>` (2.5e5 against 2.8e5) and delivers 7.5 digits fewer.
+  `qd` runs at the speed of `cfloat<256,19>` (2.7e5 against 2.9e5) and delivers 7.5 digits fewer.
 
 ### The functions of phase 2
 
@@ -392,7 +393,7 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 | `fixpnt<64,32>` | exp2 | 507 | 93.8% | evaluated in `double` (#2015) |
 | `fixpnt<128,64>`, `fixpnt<256,128>` | all five | up to 3.0e60 | 1% to 77% | evaluated in `double` (#2015) |
 | `float` | log2 | 0.63 | 97.2% | the platform's libm (glibc `log2f`) is not correctly rounded |
-| `double`, `cfloat<64,11>` | tanh | 1.34 | 91.3% | the platform's libm (glibc `tanh`), which `cfloat<64,11>` calls |
+| `double`, `cfloat<64,11>` | tanh | 1.34 | 90.9% | the platform's libm (glibc `tanh`), which `cfloat<64,11>` calls |
 | `double`, `cfloat<64,11>` | exp2 | 0.50 | 99.8% | the platform's libm (glibc `exp2`): one result of 576 next to a midpoint, rounded to the farther neighbour |
 | `dd`, `dd_cascade` | log2, atan, erf | up to 2.15 | - | `dd` defines no correct rounding; the error is in epsilon() relative |
 
@@ -403,9 +404,9 @@ the `sqrt` and `exp` rows above.
 The cost follows phase 1, with three differences. The posit's `efloat` engine is 1.7 to 5.3 times
 slower on these functions than on `sqrt`, `exp` and `log` (1.0e6 to 1.6e6 evaluations per second
 at every width). `takum`'s `atan`, `tanh` and `erf` are checked as its `exp` and `log` are (#2294),
-so it runs at 2.6e7 to 3.2e7 to 48 bits, and `takum<64>` in `efloat` at 1.5e6; `takum_log` at
-1.9e7 to 2.0e7 to 40 bits, and `lns<48,36>` and `lns<64,48>`, whose `erf` now evaluates in
-`efloat`, at 1.0e5 to 1.8e5. `cfloat<128,15>` and `cfloat<256,19>` run 1.5 and 1.7 times faster than on phase 1.
+so it runs at 1.8e7 to 3.6e7 to 48 bits, and `takum<64>` in `efloat` at 8.2e5 to 2.6e6; `takum_log`
+at 1.3e7 to 1.9e7 to 40 bits, and `lns<48,36>` and `lns<64,48>`, whose `erf` now evaluates in
+`efloat`, at 5.7e4 to 9.2e4. `cfloat<128,15>` and `cfloat<256,19>` run 1.5 and 1.7 times faster than on phase 1.
 
 ### sin, cos and tan
 
@@ -458,11 +459,11 @@ The results that are not correctly rounded, or are past 0.5 ULP:
 `takum_log<8>` `sin` (0.51 ULP) is past 0.5 ULP and correctly rounded, in log2.
 
 The cost differs from phase 1 where the reduction runs long: `double` evaluates `sin`, `cos`
-and `tan` at 9.1e7 a second, 5 times slower than its `sqrt`, `exp` and `log`, because most
+and `tan` at 9.3e7 a second, 5 times slower than its `sqrt`, `exp` and `log`, because most
 inputs need glibc's large-argument reduction; posit runs at 3.7e5 to 1.3e6, 3.7 to 5.6 times
 slower than on phase 1. `lns` from 28 bits falls back to `efloat` on many inputs, 11 to 40
 times slower than on phase 1. `takum_log` from 20 bits reduces a large x in `efloat`, 54 to
-105 times slower than on phase 1 to 40 bits (3.9e5 to 8.3e5 a second), and 13 and 26 times at
+105 times slower than on phase 1 to 40 bits (4.0e5 to 8.4e5 a second), and 13 and 26 times at
 48 and 64 bits; to 16 bits it stays on its `double` path, 3 times slower than on phase 1.
 `takum` runs 1.5 times slower than on phase 1 to 28 bits, and `takum<64>`, in `efloat`, 2.4
 times.
@@ -518,7 +519,7 @@ The posit from 20 to 48 bits and at 256 (0.56 to 0.79 ULP), and `takum_log<8>` a
 
 `pow` costs `double` 3.4 times its `sqrt`, `exp` and `log` (1.4e8 a second), and the posit 4.0
 to 6.7 times (4.2e5 to 1.3e6). `takum_log` from 48 bits and `takum<64>` are 3.9 to 6.9 times
-slower than on phase 1, and `lns<48,36>` and `lns<64,48>` 28 to 40 times (2.5e4 a second).
+slower than on phase 1, and `lns<48,36>` and `lns<64,48>` 28 to 40 times (2.6e4 a second).
 `cfloat<128,15>` and `cfloat<256,19>` run at about their phase 1 speed.
 
 ### The 4-bit class
@@ -761,6 +762,20 @@ correctly rounded: sqrt 8 of 8, exp 16 of 16, log 7 of 7, exp2 16 of 16, log2 7 
   ULP and 100%, `lns<40,30>` from 914 ULPs and 95.3% to the same, and every `lns` layout up to
   40 bits evaluates `pow` 5 to 24 times faster, the product of two doubles in place of libm's
   `pow`. The baseline was not retaken.
+- **#2328**, 2026-12-27: the inputs reach the partial bottom binade of a domain. The draws took
+  their exponents from ceil(log2 of the bottom), so a domain starting inside a binade was never
+  sampled below its first power of 2: `lns<8,6>` to `lns<16,12>`, whose ranges start just above
+  2^-1, 2^-2 and 2^-4 (2^-0.98 to 2^-3.9998), and every type of the 48- and 64-bit classes, whose domain starts at
+  2^-183.94. `lns<8,6>` had no |x| below 1, and its `exp` and `exp2` drew 512 of their 576
+  inputs. The rows whose bottom is a power of 2 draw the same inputs as before. The baseline is
+  retaken whole, so it now holds the results and rates of #2281 to #2327: `bposit<64,6,5>` `pow`
+  at 0.50 ULP (#2299), `lns<32,24>` and `lns<40,30>` `pow` at 0.50 ULP (#2310), the double-double
+  stage of `bposit<64,6,5>` and the faster b-posit conversion (#2327). The digits tables are
+  unchanged to the tenth of a digit; `double` and `cfloat<64,11>` `tanh` moved from 91.3% to
+  90.9% correctly rounded, with the new inputs at the bottom of the domain. The cost tables and
+  the figures are from the new run. A ctest, `mathlib_width_check`, now builds the narrow
+  classes and compares their accuracy columns and the 4-bit tables with the committed baseline,
+  on x86_64 Linux, where the baseline's libm is.
 
 ## Next steps
 

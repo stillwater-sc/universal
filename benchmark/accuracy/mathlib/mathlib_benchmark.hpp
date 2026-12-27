@@ -584,7 +584,9 @@ namespace sw { namespace universal { namespace mathlib_benchmark {
 		auto add = [&](const T& x) { if (inside(x)) { xs.push_back(x); return true; } return false; };
 
 		auto uniform_int = [&](int a, int b) { return std::uniform_int_distribution<int>(a, std::max(a, b))(rng); };
-		const int elo = static_cast<int>(std::ceil(lo2)), ehi = static_cast<int>(std::floor(hi2));   // inside() drops what lies past max()
+		// the binades the domain meets: the bottom one can be partial (lns<8,6> starts at 2^-0.98, the
+		// 48- and 64-bit classes at 2^-183.94), and inside() drops what falls below 2^lo2 or past max()
+		const int elo = static_cast<int>(std::floor(lo2)), ehi = static_cast<int>(std::floor(hi2));
 
 		// Every draw below takes the exponent before the significand, in its own statement: the
 		// order in which a call's arguments are evaluated is unspecified (gcc right to left, clang

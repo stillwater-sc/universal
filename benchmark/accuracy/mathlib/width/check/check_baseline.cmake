@@ -1,0 +1,76 @@
+# check_baseline.cmake: run the narrow-class width benchmark and compare its accuracy columns with
+# the committed baseline (#2328). Invoked by ctest with -DEXE, -DBASELINE_CSV, -DBASELINE_TABLE and
+# -DWORKDIR.
+foreach(_v EXE BASELINE_CSV BASELINE_TABLE WORKDIR)
+  if(NOT DEFINED ${_v})
+    message(FATAL_ERROR "check_baseline.cmake needs -D${_v}")
+  endif()
+endforeach()
+
+set(_csv "${WORKDIR}/check.csv")
+set(_table "${WORKDIR}/check_table4.md")
+execute_process(COMMAND "${EXE}" --width 4 --width 8 --width 10 --reps 1 --csv "${_csv}" --table "${_table}"
+                RESULT_VARIABLE _rc OUTPUT_QUIET ERROR_VARIABLE _err)
+if(NOT _rc EQUAL 0)
+  message(FATAL_ERROR "the benchmark failed (${_rc}): ${_err}")
+endif()
+
+# the rows of the classes run, without evals_per_s (the 11th field) and the trailing compiler, flags
+# and machine. A row is: width,"family","type",function, 6 numbers, evals_per_s, the rest, then three
+# quoted fields. The type is quoted because it can hold a comma (cfloat<8,4>).
+function(accuracy_rows file out)
+  file(STRINGS "${file}" _lines)
+  set(_rows "")
+  foreach(_l IN LISTS _lines)
+    if(NOT _l MATCHES "^(4|8|10),")
+      continue()
+    endif()
+    string(REGEX REPLACE ",\"[^\"]*\",\"[^\"]*\",\"[^\"]*\"$" "" _l "${_l}")
+    string(REGEX REPLACE "^([^,]*,\"[^\"]*\",\"[^\"]*\",[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,[^,]*),[^,]*," "\\1," _l "${_l}")
+    list(APPEND _rows "${_l}")
+  endforeach()
+  set(${out} "${_rows}" PARENT_SCOPE)
+endfunction()
+
+accuracy_rows("${BASELINE_CSV}" _want)
+accuracy_rows("${_csv}" _got)
+list(LENGTH _want _nwant)
+list(LENGTH _got _ngot)
+if(_nwant EQUAL 0)
+  message(FATAL_ERROR "no 4-, 8- or 10-bit rows in ${BASELINE_CSV}")
+endif()
+
+set(_diffs 0)
+set(_report "")
+math(EXPR _last "${_nwant} - 1")
+foreach(_i RANGE ${_last})
+  list(GET _want ${_i} _w)
+  if(_i LESS _ngot)
+    list(GET _got ${_i} _g)
+  else()
+    set(_g "<missing>")
+  endif()
+  if(NOT _w STREQUAL _g)
+    math(EXPR _diffs "${_diffs} + 1")
+    if(_diffs LESS_EQUAL 10)
+      string(APPEND _report "  baseline: ${_w}\n  measured: ${_g}\n")
+    endif()
+  endif()
+endforeach()
+if(_ngot GREATER _nwant)
+  math(EXPR _diffs "${_diffs} + ${_ngot} - ${_nwant}")
+  string(APPEND _report "  ${_ngot} rows measured, ${_nwant} in the baseline\n")
+endif()
+
+file(READ "${BASELINE_TABLE}" _table_want)
+file(READ "${_table}" _table_got)
+if(NOT _table_want STREQUAL _table_got)
+  math(EXPR _diffs "${_diffs} + 1")
+  string(APPEND _report "  the 4-bit tables differ from ${BASELINE_TABLE}: compare with ${_table}\n")
+endif()
+
+if(_diffs GREATER 0)
+  message(FATAL_ERROR "${_diffs} differences from the committed baseline (timing excluded):\n${_report}"
+                      "Retake the baseline as the benchmark's README describes if the change is intended.")
+endif()
+message(STATUS "mathlib_width_check: ${_nwant} rows and the 4-bit tables match the baseline")

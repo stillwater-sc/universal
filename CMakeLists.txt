@@ -157,6 +157,7 @@ option(UNIVERSAL_BUILD_BENCHMARK_REPRODUCIBILITY   "Set to ON to build reproduci
 option(UNIVERSAL_BUILD_BENCHMARK_PERFORMANCE       "Set to ON to build performance benchmarks"           OFF)
 option(UNIVERSAL_BUILD_BENCHMARK_ENERGY            "Set to ON to build energy efficiency benchmarks"     OFF)
 option(UNIVERSAL_BUILD_BENCHMARK_MATHLIB           "Set to ON to build the mathlib benchmark (#2164)"    OFF)
+option(UNIVERSAL_BUILD_BENCHMARK_MATHLIB_CHECK     "Set to ON to check the width benchmark against its baseline (#2328)" OFF)
 
 # mixed-precision algorithm design and optimization
 option(UNIVERSAL_BUILD_MIXEDPRECISION_ROOTS         "Set to ON to build mixed-precision root finders"    OFF)
@@ -935,6 +936,14 @@ if(UNIVERSAL_BUILD_CI_LITE)
 	# build the C API library
 	set(UNIVERSAL_BUILD_C_API_PURE_LIB ON)
 	set(UNIVERSAL_BUILD_C_API_SHIM_LIB ON)
+
+	# the width-class mathlib benchmark against its committed baseline (#2328). The baseline is
+	# glibc's libm on x86_64, measured in an optimized build: elsewhere libm rounds differently,
+	# and a Debug build runs the exhaustive tables too slowly to be worth it
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"
+	   AND CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+		set(UNIVERSAL_BUILD_BENCHMARK_MATHLIB_CHECK ON)
+	endif()
 endif(UNIVERSAL_BUILD_CI_LITE)
 
 # core demonstration example applications that use the library
@@ -1382,6 +1391,11 @@ endif(UNIVERSAL_BUILD_BENCHMARK_ENERGY)
 if(UNIVERSAL_BUILD_BENCHMARK_MATHLIB)
 add_subdirectory("benchmark/accuracy/mathlib")
 endif(UNIVERSAL_BUILD_BENCHMARK_MATHLIB)
+
+# the width benchmark's narrow classes against the committed baseline (#2328)
+if(UNIVERSAL_BUILD_BENCHMARK_MATHLIB_CHECK)
+add_subdirectory("benchmark/accuracy/mathlib/width/check")
+endif(UNIVERSAL_BUILD_BENCHMARK_MATHLIB_CHECK)
 
 ##################################################################
 ###          tools, utilities, education, playground environment

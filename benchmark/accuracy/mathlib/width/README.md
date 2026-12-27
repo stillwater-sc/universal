@@ -20,7 +20,11 @@ rules are in [../width_classes.hpp](../width_classes.hpp).
 
 ## Build and run
 
-It is built with the mathlib benchmark, which is off by default and which no CI tier builds:
+It is built with the mathlib benchmark, which is off by default and which no CI tier builds. The
+CI_LITE build checks its narrow classes against the committed baseline instead
+(`UNIVERSAL_BUILD_BENCHMARK_MATHLIB_CHECK`, on x86_64 Linux in an optimized build, where the
+baseline's libm is): a change that moves an accuracy column of the 4-, 8- or 10-bit class, or a
+cell of the 4-bit tables, fails `mathlib_width_check` until the baseline is retaken.
 
 ```bash
 cmake -DUNIVERSAL_BUILD_BENCHMARK_MATHLIB=ON -DCMAKE_BUILD_TYPE=Release ..
@@ -62,3 +66,4 @@ python3 ../benchmark/accuracy/mathlib/width/plot.py . ../docs/img/experiments
 | `width.cpp` | the driver: options, the class domain, the report and the CSVs |
 | `baseline.txt`, `baseline.csv`, `curves.csv`, `precision.csv`, `table4.md` | the committed baseline: gcc 15.2 `-O3`, Intel Core i7-12700K |
 | `plot.py` | the figures |
+| `check/` | `mathlib_width_check`, a ctest (#2328): the driver with the narrow classes alone, its 4-, 8- and 10-bit accuracy columns and the 4-bit tables compared with the committed baseline |
