@@ -26,6 +26,9 @@
 // where dd's divides by n; erf and erfc are multidouble's forms, with the series dividing by a
 // double and the continued fraction set for dd's precision, which erfc takes from 2 instead of 3.
 //
+// hypot, tgamma and lgamma (#2321) repeat the qd forms in dd; the gamma functions with a fixed
+// 12-term Stirling sum in Horner form, and lgamma reports where its error is absolute.
+//
 // Callers have screened out NaR, the domain errors and the results that saturate.
 #include <algorithm>
 #include <cmath>
@@ -389,6 +392,86 @@ inline qd hypot_qd(const qd& x, const qd& y, const qd& z = qd(0.0)) {
 	if (k == -100000) return qd(0.0);
 	const qd xs = sw::universal::ldexp(x, -k), ys = sw::universal::ldexp(y, -k), zs = sw::universal::ldexp(z, -k);
 	return sw::universal::ldexp(sw::universal::sqrt(sw::universal::sqr(xs) + sw::universal::sqr(ys) + sw::universal::sqr(zs)), k);
+}
+
+// the same in double-double for the dd stage (#2321): the scaling is exact, the squares and their
+// sum of positive terms round at about 2^-105 relative, and the root halves that
+inline dd hypot_dd(const dd& x, const dd& y, const dd& z = dd(0.0)) {
+	int k = -100000;
+	for (const dd* v : { &x, &y, &z }) if (v->high() != 0.0) k = std::max(k, std::ilogb(v->high()));
+	if (k == -100000) return dd(0.0);
+	const dd xs = sw::universal::ldexp(x, -k), ys = sw::universal::ldexp(y, -k), zs = sw::universal::ldexp(z, -k);
+	return sw::universal::ldexp(sw::universal::sqrt(sw::universal::sqr(xs) + sw::universal::sqr(ys) + sw::universal::sqr(zs)), k);
+}
+
+// The gamma functions in double-double for the dd stage (#2321), in the forms of multidouble's
+// (number/shared/multidouble_special.hpp), which the qd stage uses: Stirling from 30, the Taylor
+// series at 1 and at 2 within 1/32, the shift lgamma(x + n) - log(x (x + 1) ... (x + n - 1))
+// elsewhere in (0, 30), and the reflection for x < 0.  The Stirling sum is in Horner form in 1/y^2
+// with its 12 terms fixed, where dd's own divides by y^(2k - 1) term by term: at y = 30 the 12th
+// term is 2^-111 of the sum, and the first one left out 2^-118.  The logarithms are dd's own, with
+// two Newton steps: log_dd's one step errs by about 2^-105 l^2, 2^-93 at the l = 72 of the shift's
+// product, where the result can be far smaller than l.
+inline dd lgamma_stirling_dd(const dd& y) {                       // y >= 30
+	using multidouble::constant;
+	namespace mc = multidouble::constants;
+	constexpr int terms = 12;
+	const dd u = dd(1.0) / y;
+	const dd u2 = sw::universal::sqr(u);
+	dd s = constant<dd>(mc::stirling[terms - 1]);
+	for (int k = terms - 2; k >= 0; --k) s = s * u2 + constant<dd>(mc::stirling[k]);
+	return (y - dd(0.5)) * sw::universal::log(y) - y + constant<dd>(mc::half_log_2pi) + s * u;
+}
+
+// lgamma(x) for x > 0, with the floor of its error bound (from_dd's magnitude_floor): the shift
+// subtracts log(x ... (x + n - 1)) from a Stirling value near 70, so where lgamma is small its
+// error, about 2^-98, is absolute.  Near 1 and 2 the Taylor series is relative-accurate (floor 0),
+// and so is Stirling, whose value is at least 70.
+inline dd lgamma_positive_dd(const dd& x, double& floor) {
+	using multidouble::constant;
+	namespace mc = multidouble::constants;
+	floor = 0.0;
+	if (x.high() >= 30.0) return lgamma_stirling_dd(x);
+	const dd gamma = constant<dd>(mc::euler_gamma);
+	const dd e1 = x - dd(1.0), e2 = x - dd(2.0);
+	if (std::fabs(e1.high()) < 0.03125) return -gamma * e1 + multidouble::special_detail::lgamma_taylor(mc::lgamma_taylor_at_1, e1);
+	if (std::fabs(e2.high()) < 0.03125) return (dd(1.0) - gamma) * e2 + multidouble::special_detail::lgamma_taylor(mc::lgamma_taylor_at_2, e2);
+	floor = 1.0;
+	dd product(1.0), y = x;
+	while (y.high() < 30.0) { product *= y; y += dd(1.0); }
+	return lgamma_stirling_dd(y) - sw::universal::log(product);
+}
+
+// lgamma(x) for a b-posit x that is not a pole, with the floor of its error bound.  For x < 0 the
+// reflection log(pi / |sin(pi x)|) - lgamma(1 - x) cancels near the negative zeros of lgamma
+// (x near -2.457 and -2.747, and next to each pole -n, about -n +- 1/n!, down to n near 18, past
+// which no b-posit lies that close to a pole).  There both terms are at most about 40, the error is
+// absolute, about 2^-100, and the floor is 1.
+inline dd lgamma_dd(const dd& x, double& floor) {
+	if (x.high() > 0.0) return lgamma_positive_dd(x, floor);
+	const dd s = multidouble::special_detail::sin_pi(x);
+	const dd pi = multidouble::constant<dd>(multidouble::constants::pi);
+	double ignored = 0.0;
+	const dd r = sw::universal::log(pi / multidouble::abs_value(s)) - lgamma_positive_dd(dd(1.0) - x, ignored);
+	floor = 1.0;
+	return r;
+}
+
+// Gamma(x) for a b-posit x that is not a pole and whose |Gamma(x)| is inside the b-posit's range:
+// e^lgamma(x) for x > 0, pi / (sin(pi x) Gamma(1 - x)) for x < 0.  The relative error is that of
+// e^l, the absolute error of l, at most about 2^-97 for l <= 180, the largest the range screen lets
+// through; Gamma(1 - x) beyond double's range is formed in logarithms, as multidouble does.
+inline dd tgamma_dd(const dd& x) {
+	double floor = 0.0;
+	if (x.high() > 0.0) return sw::universal::exp(lgamma_positive_dd(x, floor));
+	const dd pi = multidouble::constant<dd>(multidouble::constants::pi);
+	const dd one_minus = dd(1.0) - x;
+	const dd s = multidouble::special_detail::sin_pi(x);
+	if (one_minus.high() > 171.0) {
+		const dd magnitude = sw::universal::exp(sw::universal::log(pi / multidouble::abs_value(s)) - lgamma_positive_dd(one_minus, floor));
+		return s.high() < 0.0 ? -magnitude : magnitude;
+	}
+	return pi / (s * sw::universal::exp(lgamma_positive_dd(one_minus, floor)));
 }
 
 // atan2(y, x) for x > 0 and |y / x| < 2^-84.  atan(q) = q (1 - q^2/3 + ...) lies within

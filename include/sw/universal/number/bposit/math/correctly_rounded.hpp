@@ -16,16 +16,15 @@
 //      error interval round to the same b-posit, so does the true value, and that is
 //      the answer.  This decides all but about 2^-20 of the inputs of a 32-bit b-posit.
 //
-//   2. For sqrt, cbrt, the exp and log families, the trigonometric, hyperbolic and error
-//      functions, atan2 and pow, the function is next evaluated in double-double (dd, about
-//      106 bits) from the exact argument, with an error budget of 2^-90 relative
-//      (BPOSIT_MATH_DD_ERROR_EXPONENT).  The dd kernels measure within 2^-96 of the qd ones
-//      (erfc's tail, where e^-x^2 multiplies the rounding of x^2; most within 2^-100); pow's
-//      budget is scaled by 1 + |y log x|, since y multiplies the error of the log.  The same
-//      test is applied to that interval.  With 57 bits of significand this decides all but
-//      about 2^-33 of the inputs, so bposit<64,6,5>, whose libm stage never runs, is several
-//      times faster than with qd alone (#2281, #2315, #2316).  hypot, tgamma and lgamma have
-//      no dd stage.
+//   2. Each function is next evaluated in double-double (dd, about 106 bits) from the exact
+//      argument, with an error budget of 2^-90 relative (BPOSIT_MATH_DD_ERROR_EXPONENT).  The
+//      dd kernels measure within 2^-96 of the qd ones (erfc's tail, where e^-x^2 multiplies the
+//      rounding of x^2; most within 2^-98); pow's budget is scaled by 1 + |y log x|, since y
+//      multiplies the error of the log, and lgamma's error is counted in units of
+//      max(|lgamma|, 1) where it cancels.  The same test is applied to that interval.  With 57
+//      bits of significand this decides all but about 2^-33 of the inputs, so bposit<64,6,5>,
+//      whose libm stage never runs, is several times faster than with qd alone (#2281, #2315,
+//      #2316, #2321).
 //
 //   3. Otherwise the function is evaluated in quad-double (qd, about 212 bits) from the
 //      exact argument, with an error far below 2^-170 relative, and the same test is
@@ -254,13 +253,14 @@ B from_qd(const qd& y, double magnitude_floor = 0.0) {
 }
 
 // The dd stage: a double-double result with a relative error below error_scale times
-// 2^BPOSIT_MATH_DD_ERROR_EXPONENT.  Its limbs are exact in a qd, so the test is decide's, at the
-// dd budget.  A zero, infinite or NaN result is left to the qd stage.
+// 2^BPOSIT_MATH_DD_ERROR_EXPONENT, or, with a magnitude floor, an error below that times
+// max(|y|, floor), as from_qd's.  Its limbs are exact in a qd, so the test is decide's, at the dd
+// budget.  A zero, infinite or NaN result is left to the qd stage.
 template<typename B>
-std::optional<B> from_dd(const dd& y, double error_scale = 1.0) {
+std::optional<B> from_dd(const dd& y, double error_scale = 1.0, double magnitude_floor = 0.0) {
 	const double hi = y.high();
 	if (!(std::fabs(hi) >= std::numeric_limits<double>::min()) || std::isinf(hi)) return std::nullopt;
-	return decide<B>(qd(hi, y.low(), 0.0, 0.0), qd(std::ldexp(std::fabs(hi) * error_scale, BPOSIT_MATH_DD_ERROR_EXPONENT)));
+	return decide<B>(qd(hi, y.low(), 0.0, 0.0), qd(std::ldexp(std::fmax(std::fabs(hi), magnitude_floor) * error_scale, BPOSIT_MATH_DD_ERROR_EXPONENT)));
 }
 
 // The fast path: a libm result in double, within BPOSIT_MATH_LIBM_ULPS ulps of the true

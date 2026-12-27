@@ -15,8 +15,8 @@
 //      comparing that value with the midpoints of the neighboring b-posits, formed exactly
 //      in ereal from the encodings.
 //
-// The library decides most inputs from libm in double, next in double-double (sqrt, cbrt, the
-// exp and log families, the trigonometric functions and pow), and the rest in quad-double.  Each function is run three ways: the
+// The library decides most inputs from libm in double, next in double-double (every function,
+// the gamma functions and hypot since #2321), and the rest in quad-double.  Each function is run three ways: the
 // default engine, the dd stage with libm off (engine::dd_then_qd), and the quad-double engine
 // alone (engine::qd_only), so the dd and quad-double kernels are verified on every input and not
 // only on the few the earlier stages leave them.  16-bit configurations are exhaustive, 32-bit
@@ -400,7 +400,17 @@ B hypot_at(engine e, const B& x, const B& y) {
 	}
 }
 
-// pow, atan2 and hypot on random pairs
+template<typename B>
+B hypot3_at(engine e, const B& x, const B& y, const B& z) {
+	namespace bm = sw::universal::bposit_math;
+	switch (e) {
+	case engine::qd_only:    return bm::hypot<engine::qd_only>(x, y, z);
+	case engine::dd_then_qd: return bm::hypot<engine::dd_then_qd>(x, y, z);
+	default:                 return sw::universal::hypot(x, y, z);
+	}
+}
+
+// pow, atan2 and hypot on random pairs, and hypot on triples
 template<typename B>
 int VerifyBinary(unsigned count, engine e, bool report) {
 	namespace bm = sw::universal::bposit_math;
@@ -431,6 +441,15 @@ int VerifyBinary(unsigned count, engine e, bool report) {
 			const B want = ld ? reference<B>(std::hypot(a, b), Range::finite, false, [&]() { return hypot(exact(x), exact(y)); }, true)
 			                  : round_oracle<B>(hypot(exact(x), exact(y)), true);
 			judge("hypot", x, got, want, report, t);
+		}
+		{
+			const B z = sample<B>(state, k + 2);
+			if (z.isnar()) continue;
+			const B got = hypot3_at(e, x, y, z);
+			auto high = [&]() { const Oracle ex = exact(x), ey = exact(y), ez = exact(z); return sqrt(ex * ex + ey * ey + ez * ez); };
+			const B want = ld ? reference<B>(std::hypot(a, b, static_cast<long double>(z)), Range::finite, false, high, true)
+			                  : round_oracle<B>(high(), true);
+			judge("hypot3", x, got, want, report, t);
 		}
 	}
 	if (report) std::cout << "  " << sw::universal::type_tag(B()) << engine_name(e) << " pow/atan2/hypot: " << t.checked << " results\n";
@@ -682,6 +701,23 @@ int VerifyDdBudget(unsigned count, bool report) {
 		if (x.ispos() && !x.isone()) within("log", x, bm::log_dd(xd), bm::log_kernel(x), 1.0);
 		if (B(-1) < x) within("log1p", x, bm::log1p_dd(xd), bm::log1p_kernel(x), 1.0);
 	};
+	// the gamma functions (#2321): lgamma's error is counted in units of max(|lgamma|, floor), the
+	// floor the kernel reports, 1 where its error is absolute
+	auto gam = [&](const B& x) {
+		if (bm::gamma_pole(x)) return;
+		const qd xq = bm::to_qd(x);
+		const qd l = sw::universal::lgamma(xq);
+		if (bm::above_range<B>(std::log2(std::fabs(l[0])))) return;
+		double floor = 0.0;
+		const dd ld = bm::lgamma_dd(bm::to_dd(x), floor);
+		within("lgamma", x, ld, l, std::fmax(std::fabs(l[0]), floor) / std::fabs(l[0]));
+		const double l2 = l[0] * 1.4426950408889634;
+		if (!bm::above_range<B>(l2) && !bm::below_range<B>(l2)) within("tgamma", x, bm::tgamma_dd(bm::to_dd(x)), sw::universal::tgamma(xq), 1.0);
+	};
+	auto hyp3 = [&](const B& x, const B& y, const B& z) {
+		within("hypot", x, bm::hypot_dd(bm::to_dd(x), bm::to_dd(y)), bm::hypot_qd(bm::to_qd(x), bm::to_qd(y)), 1.0);
+		within("hypot3", x, bm::hypot_dd(bm::to_dd(x), bm::to_dd(y), bm::to_dd(z)), bm::hypot_qd(bm::to_qd(x), bm::to_qd(y), bm::to_qd(z)), 1.0);
+	};
 	std::uint64_t state = 0x6A09E667F3BCC909ull;
 	for (unsigned k = 0; k < count; ++k) {
 		const B x = sample<B>(state, k), y = sample<B>(state, k + 1);
@@ -689,6 +725,8 @@ int VerifyDdBudget(unsigned count, bool report) {
 		trig(x);
 		hyp(x);
 		exps(x);
+		gam(x);
+		hyp3(x, y, sample<B>(state, k + 2));
 		const B a = (abs(x) > B(1)) ? B(1) / x : x;
 		if (abs(a) < B(1) && !a.iszero()) arc(a);
 		within("atan2", y, sw::universal::atan2(bm::to_dd(y), bm::to_dd(x)), sw::universal::atan2(bm::to_qd(y), bm::to_qd(x)), 1.0);
@@ -735,6 +773,43 @@ int VerifyDdBudget(unsigned count, bool report) {
 				for (int d = 0; d < 4; ++d) --a;
 				for (int d = 0; d < 8; ++d, ++a) exps(a);
 			}
+		}
+	}
+	// gamma: where lgamma's kernel changes form (|x - 1| and |x - 2| = 1/32, x = 30), on both sides,
+	// at its negative zeros, -2.457 and -2.747 and, next to each pole -n, about -n +- 1/n!, next to
+	// the poles themselves, and huge or tiny
+	for (double c : { 1.0 - 0x1p-5, 1.0 + 0x1p-5, 2.0 - 0x1p-5, 2.0 + 0x1p-5, 30.0, 1.0, 2.0 }) {
+		B a(c);
+		for (int d = 0; d < 64; ++d) --a;
+		for (int d = 0; d < 128; ++d, ++a) gam(a);
+	}
+	{
+		double factorial = 2.0;
+		std::vector<double> zeros{ -2.4570247382208006, -2.7476826467274127 };
+		for (int n = 3; n <= 18; ++n) {
+			factorial *= n;
+			zeros.push_back(-n + 1.0 / factorial);
+			zeros.push_back(-n - 1.0 / factorial);
+		}
+		for (double c : zeros) {
+			B a(c);
+			for (int d = 0; d < 32; ++d) --a;
+			for (int d = 0; d < 64; ++d, ++a) gam(a);
+		}
+	}
+	for (int n = 1; n <= 40; ++n) {
+		B a(-n);
+		for (int d = 1; d <= 8; ++d) { --a; gam(a); }
+		a = B(-n);
+		for (int d = 1; d <= 8; ++d) { ++a; gam(a); }
+	}
+	for (double c = -45.0; c < 45.0; c += 0.25) gam(B(c));
+	for (double c : { 0x1p-60, -0x1p-60, 0x1p-30, -0x1p-30, 0x1p20, 0x1p100, 0x1p180 }) { B a(c); for (int d = 0; d < 8; ++d, ++a) gam(a); }
+	// hypot at the ends of the range and with widely different magnitudes
+	{
+		const B maxpos(SpecificValue::maxpos), minpos(SpecificValue::minpos);
+		for (const B& a : { maxpos, minpos, B(1), B(0x1p-100), B(0x1p100) }) {
+			for (const B& b : { maxpos, minpos, B(1), B(3), B(0x1p-150) }) hyp3(a, b, minpos);
 		}
 	}
 	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " dd kernels within budget: " << t.checked << " results, worst 2^" << std::log2(worst) << '\n';
