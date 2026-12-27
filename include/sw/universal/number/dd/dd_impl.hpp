@@ -1400,30 +1400,45 @@ constexpr dd dd_from_integer(Integer v) {
 	else return dd(static_cast<unsigned long long>(v));
 }
 
-template<std::integral Integer> constexpr bool operator==(const dd& lhs, Integer rhs) { return lhs == dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator!=(const dd& lhs, Integer rhs) { return lhs != dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator< (const dd& lhs, Integer rhs) { return lhs <  dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator> (const dd& lhs, Integer rhs) { return lhs >  dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator<=(const dd& lhs, Integer rhs) { return lhs <= dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator>=(const dd& lhs, Integer rhs) { return lhs >= dd_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator==(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) == rhs; }
-template<std::integral Integer> constexpr bool operator!=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) != rhs; }
-template<std::integral Integer> constexpr bool operator< (Integer lhs, const dd& rhs) { return dd_from_integer(lhs) <  rhs; }
-template<std::integral Integer> constexpr bool operator> (Integer lhs, const dd& rhs) { return dd_from_integer(lhs) >  rhs; }
-template<std::integral Integer> constexpr bool operator<=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) <= rhs; }
-template<std::integral Integer> constexpr bool operator>=(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) >= rhs; }
+// An integer wider than 64 bits (__int128) can have more significant bits than dd holds, so it is
+// compared, added and subtracted through an exact expansion instead of the rounded dd (#2325).
+template<std::integral Integer>
+constexpr dd dd_add_wide_integer(const dd& x, Integer w, bool subtract) {
+	if (!is_finite_cx(x.high())) return subtract ? x - dd_from_integer(w) : x + dd_from_integer(w);
+	const integer_split_limbs r = expansion_to_pair(wide_integer_sum(x.high(), x.low(), w, subtract));
+	if (r.high == 0.0) {
+		// a zero w: the type's own x - 0 or x + 0 decides the sign (-0 - 0 is -0 in IEEE 754);
+		// an exact cancellation is +0, as x - x is
+		if (w == 0) return subtract ? x - dd_from_integer(w) : x + dd_from_integer(w);
+		return dd(0.0);
+	}
+	return dd(r.high, r.low);
+}
 
-template<std::integral Integer> constexpr dd operator+(const dd& lhs, Integer rhs) { return lhs + dd_from_integer(rhs); }
-template<std::integral Integer> constexpr dd operator-(const dd& lhs, Integer rhs) { return lhs - dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 0; } else return lhs == dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator!=(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o != 0; } else return lhs != dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator< (const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == -1; } else return lhs < dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator> (const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 1; } else return lhs > dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator<=(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == -1 || o == 0; } else return lhs <= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator>=(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 0 || o == 1; } else return lhs >= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 0; } else return dd_from_integer(lhs) == rhs; }
+template<std::integral Integer> constexpr bool operator!=(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o != 0; } else return dd_from_integer(lhs) != rhs; }
+template<std::integral Integer> constexpr bool operator< (Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 1; } else return dd_from_integer(lhs) < rhs; }
+template<std::integral Integer> constexpr bool operator> (Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == -1; } else return dd_from_integer(lhs) > rhs; }
+template<std::integral Integer> constexpr bool operator<=(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 0 || o == 1; } else return dd_from_integer(lhs) <= rhs; }
+template<std::integral Integer> constexpr bool operator>=(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == -1 || o == 0; } else return dd_from_integer(lhs) >= rhs; }
+
+template<std::integral Integer> constexpr dd operator+(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return dd_add_wide_integer(lhs, rhs, false); else return lhs + dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd operator-(const dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return dd_add_wide_integer(lhs, rhs, true); else return lhs - dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd operator*(const dd& lhs, Integer rhs) { return lhs * dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd operator/(const dd& lhs, Integer rhs) { return lhs / dd_from_integer(rhs); }
-template<std::integral Integer> constexpr dd operator+(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) + rhs; }
-template<std::integral Integer> constexpr dd operator-(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr dd operator+(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) return dd_add_wide_integer(rhs, lhs, false); else return dd_from_integer(lhs) + rhs; }
+template<std::integral Integer> constexpr dd operator-(Integer lhs, const dd& rhs) { if constexpr (sizeof(Integer) > 8) { const dd r = dd_add_wide_integer(rhs, lhs, true); return r.iszero() ? dd(0.0) : -r; } else return dd_from_integer(lhs) - rhs; }
 template<std::integral Integer> constexpr dd operator*(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) * rhs; }
 template<std::integral Integer> constexpr dd operator/(Integer lhs, const dd& rhs) { return dd_from_integer(lhs) / rhs; }
 
-template<std::integral Integer> constexpr dd& operator+=(dd& lhs, Integer rhs) { return lhs += dd_from_integer(rhs); }
-template<std::integral Integer> constexpr dd& operator-=(dd& lhs, Integer rhs) { return lhs -= dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd& operator+=(dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return lhs = dd_add_wide_integer(lhs, rhs, false); else return lhs += dd_from_integer(rhs); }
+template<std::integral Integer> constexpr dd& operator-=(dd& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return lhs = dd_add_wide_integer(lhs, rhs, true); else return lhs -= dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd& operator*=(dd& lhs, Integer rhs) { return lhs *= dd_from_integer(rhs); }
 template<std::integral Integer> constexpr dd& operator/=(dd& lhs, Integer rhs) { return lhs /= dd_from_integer(rhs); }
 

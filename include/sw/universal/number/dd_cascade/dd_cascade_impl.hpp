@@ -985,30 +985,45 @@ constexpr dd_cascade dd_cascade_from_integer(Integer v) {
 	else return dd_cascade(static_cast<unsigned long long>(v));
 }
 
-template<std::integral Integer> constexpr bool operator==(const dd_cascade& lhs, Integer rhs) { return lhs == dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator!=(const dd_cascade& lhs, Integer rhs) { return lhs != dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator< (const dd_cascade& lhs, Integer rhs) { return lhs <  dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator> (const dd_cascade& lhs, Integer rhs) { return lhs >  dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator<=(const dd_cascade& lhs, Integer rhs) { return lhs <= dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator>=(const dd_cascade& lhs, Integer rhs) { return lhs >= dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr bool operator==(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) == rhs; }
-template<std::integral Integer> constexpr bool operator!=(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) != rhs; }
-template<std::integral Integer> constexpr bool operator< (Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) <  rhs; }
-template<std::integral Integer> constexpr bool operator> (Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) >  rhs; }
-template<std::integral Integer> constexpr bool operator<=(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) <= rhs; }
-template<std::integral Integer> constexpr bool operator>=(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) >= rhs; }
+// An integer wider than 64 bits (__int128) can have more significant bits than dd_cascade holds, so it is
+// compared, added and subtracted through an exact expansion instead of the rounded dd_cascade (#2325).
+template<std::integral Integer>
+constexpr dd_cascade dd_cascade_add_wide_integer(const dd_cascade& x, Integer w, bool subtract) {
+	if (!is_finite_cx(x.high())) return subtract ? x - dd_cascade_from_integer(w) : x + dd_cascade_from_integer(w);
+	const integer_split_limbs r = expansion_to_pair(wide_integer_sum(x.high(), x.low(), w, subtract));
+	if (r.high == 0.0) {
+		// a zero w: the type's own x - 0 or x + 0 decides the sign (-0 - 0 is -0 in IEEE 754);
+		// an exact cancellation is +0, as x - x is
+		if (w == 0) return subtract ? x - dd_cascade_from_integer(w) : x + dd_cascade_from_integer(w);
+		return dd_cascade(0.0);
+	}
+	return dd_cascade(r.high, r.low);
+}
 
-template<std::integral Integer> constexpr dd_cascade operator+(const dd_cascade& lhs, Integer rhs) { return lhs + dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr dd_cascade operator-(const dd_cascade& lhs, Integer rhs) { return lhs - dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 0; } else return lhs == dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator!=(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o != 0; } else return lhs != dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator< (const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == -1; } else return lhs < dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator> (const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 1; } else return lhs > dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator<=(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == -1 || o == 0; } else return lhs <= dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator>=(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(lhs.high(), lhs.low(), rhs); return o == 0 || o == 1; } else return lhs >= dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr bool operator==(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 0; } else return dd_cascade_from_integer(lhs) == rhs; }
+template<std::integral Integer> constexpr bool operator!=(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o != 0; } else return dd_cascade_from_integer(lhs) != rhs; }
+template<std::integral Integer> constexpr bool operator< (Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 1; } else return dd_cascade_from_integer(lhs) < rhs; }
+template<std::integral Integer> constexpr bool operator> (Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == -1; } else return dd_cascade_from_integer(lhs) > rhs; }
+template<std::integral Integer> constexpr bool operator<=(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == 0 || o == 1; } else return dd_cascade_from_integer(lhs) <= rhs; }
+template<std::integral Integer> constexpr bool operator>=(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const int o = wide_integer_order(rhs.high(), rhs.low(), lhs); return o == -1 || o == 0; } else return dd_cascade_from_integer(lhs) >= rhs; }
+
+template<std::integral Integer> constexpr dd_cascade operator+(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return dd_cascade_add_wide_integer(lhs, rhs, false); else return lhs + dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr dd_cascade operator-(const dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return dd_cascade_add_wide_integer(lhs, rhs, true); else return lhs - dd_cascade_from_integer(rhs); }
 template<std::integral Integer> constexpr dd_cascade operator*(const dd_cascade& lhs, Integer rhs) { return lhs * dd_cascade_from_integer(rhs); }
 template<std::integral Integer> constexpr dd_cascade operator/(const dd_cascade& lhs, Integer rhs) { return lhs / dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr dd_cascade operator+(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) + rhs; }
-template<std::integral Integer> constexpr dd_cascade operator-(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) - rhs; }
+template<std::integral Integer> constexpr dd_cascade operator+(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) return dd_cascade_add_wide_integer(rhs, lhs, false); else return dd_cascade_from_integer(lhs) + rhs; }
+template<std::integral Integer> constexpr dd_cascade operator-(Integer lhs, const dd_cascade& rhs) { if constexpr (sizeof(Integer) > 8) { const dd_cascade r = dd_cascade_add_wide_integer(rhs, lhs, true); return r.iszero() ? dd_cascade(0.0) : -r; } else return dd_cascade_from_integer(lhs) - rhs; }
 template<std::integral Integer> constexpr dd_cascade operator*(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) * rhs; }
 template<std::integral Integer> constexpr dd_cascade operator/(Integer lhs, const dd_cascade& rhs) { return dd_cascade_from_integer(lhs) / rhs; }
 
-template<std::integral Integer> constexpr dd_cascade& operator+=(dd_cascade& lhs, Integer rhs) { return lhs += dd_cascade_from_integer(rhs); }
-template<std::integral Integer> constexpr dd_cascade& operator-=(dd_cascade& lhs, Integer rhs) { return lhs -= dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr dd_cascade& operator+=(dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return lhs = dd_cascade_add_wide_integer(lhs, rhs, false); else return lhs += dd_cascade_from_integer(rhs); }
+template<std::integral Integer> constexpr dd_cascade& operator-=(dd_cascade& lhs, Integer rhs) { if constexpr (sizeof(Integer) > 8) return lhs = dd_cascade_add_wide_integer(lhs, rhs, true); else return lhs -= dd_cascade_from_integer(rhs); }
 template<std::integral Integer> constexpr dd_cascade& operator*=(dd_cascade& lhs, Integer rhs) { return lhs *= dd_cascade_from_integer(rhs); }
 template<std::integral Integer> constexpr dd_cascade& operator/=(dd_cascade& lhs, Integer rhs) { return lhs /= dd_cascade_from_integer(rhs); }
 

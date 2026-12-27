@@ -1272,6 +1272,49 @@ protected:
 			return sum;
 		}
 
+		// A screen before the exact path (#2325): building the expansion allocates per limb and made
+		// the conversion 70x slower. A compensated sum (s, e) of the n limbs misses the value by at
+		// most bound = 4 n^2 u^2 sum|limb| (each two_sum is exact; only the n additions into e
+		// round), plus n denorm_min for the underflow of e. When the whole interval around s + e
+		// rounds to one normal Real c, c is the answer; near a midpoint the exact path decides.
+		if constexpr (std::numeric_limits<Real>::digits <= std::numeric_limits<FpType>::digits) {
+			const auto two_sum = [](FpType a, FpType b, FpType& err) {
+				const FpType sum = a + b;
+				const FpType bb = sum - a;
+				err = (a - (sum - bb)) + (b - bb);
+				return sum;
+			};
+			FpType s = FpType(0), e = FpType(0), mag = FpType(0);
+			for (const FpType& l : _limb) {
+				FpType err;
+				s = two_sum(s, l, err);
+				e += err;
+				mag += std::fabs(l);
+			}
+			const FpType n = static_cast<FpType>(_limb.size());
+			constexpr FpType u = std::numeric_limits<FpType>::epsilon() / 2;
+			const FpType bound = FpType(4) * n * n * u * u * mag + n * std::numeric_limits<FpType>::denorm_min();
+			if (std::isfinite(s) && std::isfinite(e) && std::isfinite(mag)) {
+				FpType rt;
+				const FpType t = two_sum(s, e, rt);                    // s + e = t + rt, exactly
+				const Real c = narrow_to<Real>(t);
+				const Real cabs = std::fabs(c);
+				if (std::isfinite(c) && cabs >= std::numeric_limits<Real>::min() && cabs < std::numeric_limits<Real>::max()) {
+					const FpType d = (t - static_cast<FpType>(c)) + rt;   // the first difference is exact
+					const FpType slack = std::fabs(d) * FpType(4) * u + bound;
+					// the exact gaps to the neighbours: ulp(c) away from zero, and half that toward
+					// zero when c is a power of two
+					int ex;
+					const Real m = std::frexp(cabs, &ex);
+					const FpType away = static_cast<FpType>(std::ldexp(Real(1), ex - std::numeric_limits<Real>::digits));
+					const FpType toward = (m == Real(0.5)) ? away / 2 : away;
+					const FpType up = (c > Real(0)) ? away : toward;
+					const FpType down = (c > Real(0)) ? toward : away;
+					if (d + slack < up / 2 && d - slack > -down / 2) return c;
+				}
+			}
+		}
+
 		// The exact value, as a non-overlapping expansion in decreasing magnitude. Limbs that sum
 		// past the limb type's max (float limbs of a value near 2^128, converted to double) overflow
 		// a partial sum, and the expansion fills with NaN: then the whole comparison is done on the

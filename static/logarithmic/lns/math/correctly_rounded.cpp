@@ -277,6 +277,62 @@ int VerifyPow(const std::string& tag, unsigned n, bool report) {
 		L nan; nan.setnan();
 		if (!check_pow(tag, "pow(-x, lns(3))", x, pow(x, L(3.0)), nan, report)) ++fails;
 		if (!check_pow(tag, "pow(-x, 0.5)", x, pow(x, 0.5), nan, report)) ++fails;
+		// a large odd double y: z = k y is an integer, the sign restored, inside the range and past it
+		// (#2325). An integer z of a layout that fits a double is exact near every cutoff (|z| <=
+		// 2^50), so a negative result never reaches the efloat fallback.
+		L nearOne;
+		lr::encodeInt(-1, true, nearOne);    // -(2^-2^-rbits), just below -1 in magnitude
+		for (double y : { 1000001.0, -999999.0, 0.75 * kmax + 1.0, 4.0 * kmax + 1.0 }) {
+			E ye(y); ye.set_precision(kReferenceBits);
+			if (!check_pow(tag, "pow(-x, odd double)", nearOne, pow(nearOne, y), pow_reference(nearOne, ye, true), report)) ++fails;
+		}
+		const L big = x * x * x;             // -(1.7^3): z = k y far past the range for a large odd y
+		E y3(9007199254740991.0); y3.set_precision(kReferenceBits);   // 2^53 - 1
+		if (!check_pow(tag, "pow(-x, 2^53 - 1)", big, pow(big, 9007199254740991.0), pow_reference(big, y3, true), report)) ++fails;
+	}
+	return fails;
+}
+
+// pow(lns, lns) with z = k y within the margin of the cutoff at 2^1024 (hiCut = 1024 2^rbits) or
+// 2^-1075, so exactCompare decides on the exact product (#2325). y is irrational, so z is never on the
+// cutoff; k = round(cut / y) puts it within y/2, and about one y in 2^10 lands inside the margin,
+// so the search over j finds several. At or past 2^1024 the result is maxpos, as libm's inf
+// converted; below, the layout's own range rule (Wrapping) applies to the nearest integer.
+int VerifyPowNearCutoff(bool report) {
+	using W = lns<40, 30, std::uint64_t, sw::universal::Behavior::Wrapping>;
+	static_assert(lm::fits_double<W>(), "lns<40,30> takes the log-domain path");
+	constexpr int rbits = 30;
+	int fails = 0, found = 0;
+	const double cuts[] = { std::ldexp(1024.0, rbits), std::ldexp(-1075.0, rbits) };
+	for (double cut : cuts) {
+		int foundHere = 0;
+		// y from 4 for the upper cutoff, from 2^2.5 for the lower one, where k = |cut| / y fits the field
+		const int64_t j0 = (cut > 0.0) ? (int64_t(2) << rbits) : (int64_t(5) << (rbits - 1));
+		for (int64_t j = j0; j < j0 + 200000 && foundHere < 4; ++j) {
+			const double yd = std::exp2(static_cast<double>(j) / std::ldexp(1.0, rbits));   // y in [4, 8)
+			const double ys = (cut < 0.0) ? -yd : yd;
+			const double k = std::nearbyint(cut / ys);
+			const double z = k * ys;
+			if (std::fabs(z - cut) >= std::fabs(z) * 0x1p-50 || k <= 0.0 || k >= std::ldexp(1.0, 38)) continue;   // the 39-bit field
+			++foundHere;
+			W x, y;
+			lr::encodeInt(static_cast<int64_t>(k), false, x);
+			lr::encodeInt(j, cut < 0.0, y);
+			E kk(static_cast<long long>(k)); kk.set_precision(kReferenceBits);
+			const E ze = kk * value_of(y);
+			E c(cut); c.set_precision(kReferenceBits);
+			const E d = ze - c;
+			W want;
+			if (cut > 0.0 && d.sign() >= 0) want = W(sw::universal::SpecificValue::maxpos);
+			else if (cut < 0.0 && d.sign() <= 0) want.setzero();
+			else want = pow_reference(x, value_of(y), false);
+			if (!check_pow("lns<40,30,Wrapping>", "pow near a cutoff", x, pow(x, y), want, report)) ++fails;
+		}
+		found += foundHere;
+	}
+	if (found < 8) {   // the search must reach exactCompare, or the test checks nothing
+		++fails;
+		if (report) std::cout << "FAIL pow near a cutoff: only " << found << " cases found\n";
 	}
 	return fails;
 }
@@ -342,8 +398,10 @@ try {
 	using L32 = lns<32, 24, std::uint32_t>;
 	using L40 = lns<40, 30, std::uint64_t>;
 	using L48 = lns<48, 36, std::uint64_t>;
+	using L48w = lns<48, 40, std::uint64_t>;   // fits a double: pow is in the log domain, 7 integer bits
 	using L64 = lns<64, 48, std::uint64_t>;
 	static_assert(lns_math::fits_double<L40>(), "lns<40,30> evaluates through libm");
+	static_assert(lns_math::fits_double<L48w>(), "lns<48,40> takes pow's log-domain path");
 	static_assert(!lns_math::fits_double<L64>(), "lns<64,48> evaluates in efloat");
 
 #if MANUAL_TESTING
@@ -373,7 +431,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L40>("lns<40,30>", 200, reportTestCases), "lns<40,30> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L48>("lns<48,36>", 200, reportTestCases), "lns<48,36> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPow<L48w>("lns<48,40>", 200, reportTestCases), "lns<48,40> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowWrapping(reportTestCases), "lns<16,5,Wrapping> pow", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowNearCutoff(reportTestCases), "lns<40,30,Wrapping> pow near a cutoff", test_tag);
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> sampled", test_tag);

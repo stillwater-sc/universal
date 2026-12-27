@@ -307,6 +307,15 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyType<e5m2, true>(reportTestCases, "e5m2"), "e5m2", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<e8m0, true>(reportTestCases, "e8m0"), "e8m0", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<integer<16>, true>(reportTestCases, "integer<16>"), "integer<16>", "stdfloat");
+	// the edges of the stdfloat_convertible gate (#2325), both sides: 53 digits are doubles, 54 are
+	// not (integer<54> and fixpnt<54,0> hold 53 magnitude bits); a max_exponent of 993 is inside
+	// double's 1024, posit<34,5>'s 1025 is not
+	nrOfFailedTestCases += ReportTestResult(VerifyType<integer<54>, true>(reportTestCases, "integer<54>"), "integer<54>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<integer<55>, false>(reportTestCases, "integer<55>"), "integer<55>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<fixpnt<54, 0>, true>(reportTestCases, "fixpnt<54,0>"), "fixpnt<54,0>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<fixpnt<55, 0>, false>(reportTestCases, "fixpnt<55,0>"), "fixpnt<55,0>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<posit<33, 5>, true>(reportTestCases, "posit<33,5>"), "posit<33,5>", "stdfloat");
+	nrOfFailedTestCases += ReportTestResult(VerifyType<posit<34, 5>, false>(reportTestCases, "posit<34,5>"), "posit<34,5>", "stdfloat");
 	// values that are not doubles (more digits, a non-binary radix, or not dyadic): construction only
 	nrOfFailedTestCases += ReportTestResult(VerifyType<lns<16, 8>, false>(reportTestCases, "lns<16,8>"), "lns<16,8>", "stdfloat");
 	nrOfFailedTestCases += ReportTestResult(VerifyType<dbns<8, 3>, false>(reportTestCases, "dbns<8,3>"), "dbns<8,3>", "stdfloat");

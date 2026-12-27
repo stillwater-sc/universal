@@ -22,6 +22,64 @@
 
 namespace sw { namespace universal { namespace multidouble_verification {
 
+	// An integer of more significant bits than the multi-double holds: dd and dd_cascade rounded it
+	// to 106 bits before the comparison or subtraction, so x = dd(0) + w compared equal to a 127-bit
+	// w and x - w was 0 (#2325). The exact residual w - x is small, so it is computed in integer
+	// arithmetic from the limbs of x, and both differences must equal it exactly.
+	template<typename Real, typename Wide>
+	int VerifyWideIntegerResiduals(const std::string& tag, bool reportTestCases) {
+		using U = std::make_unsigned_t<Wide>;
+		int nrOfFailedTests = 0;
+		auto check = [&](bool ok, const std::string& what) {
+			if (!ok) {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: " << tag << ' ' << what << '\n';
+			}
+		};
+		// alternating bits from bit n-1 down: n significant bits, too dense for two doubles past 107
+		auto alternating = [](int n) { U v = 0; for (int b = n - 1; b >= 0; b -= 2) v |= U(1) << b; return v; };
+		constexpr int topBits = std::is_signed_v<Wide> ? 127 : 128;
+		struct Case { Wide v; int bits; std::string name; };   // bits: the dense span, 0 for a sparse value
+		std::vector<Case> cases;
+		for (int n : { 107, 113, 120, topBits }) {
+			cases.push_back({ static_cast<Wide>(alternating(n)), n, std::to_string(n) + " alternating bits" });
+			if constexpr (std::is_signed_v<Wide>) cases.push_back({ static_cast<Wide>(-static_cast<Wide>(alternating(n))), n, "-(" + std::to_string(n) + " alternating bits)" });
+		}
+		if constexpr (std::is_signed_v<Wide>) cases.push_back({ static_cast<Wide>(U(1) << 127), 0, "INT128_MIN" });
+		else cases.push_back({ static_cast<Wide>(~U(0)), 0, "UINT128_MAX" });   // 2^128 - 1: two limbs hold it
+
+		for (const Case& c : cases) {
+			const std::string at = " at " + c.name;
+			const Wide w = c.v;
+			const Real x = Real(0.0) + w;
+			const Real d = x - w, nd = w - x;
+			check((x == w) == (d == Real(0.0)) && (x != w) == !(x == w), "x == w agrees with x - w == 0" + at);
+			check((x < w) == (d < Real(0.0)) && (x > w) == (d > Real(0.0)), "x < w and x > w agree with the sign of x - w" + at);
+			check((w > x) == (x < w) && (w < x) == (x > w) && (w <= x) == (x >= w) && (w >= x) == (x <= w), "w against x mirrors x against w" + at);
+			check(nd == -d, "w - x == -(x - w)" + at);
+			Real y = x; y -= w; check(y == d, "x -= w" + at);
+			// the integer value of x from its limbs; the residual w - x fits a double
+			U back = 0;
+			bool representable = true;
+			Real rem = x;
+			for (int k = 0; k < 4; ++k) {
+				const double limb = double(rem);
+				if (limb == 0.0) break;
+				if (std::fabs(limb) >= std::ldexp(1.0, 128) || limb != std::trunc(limb)) { representable = false; break; }
+				if (limb < 0.0) back -= static_cast<U>(-limb); else back += static_cast<U>(limb);
+				rem = rem - Real(limb);
+			}
+			if (representable) {
+				const U r = static_cast<U>(static_cast<U>(w) - back);   // modular: the true residual is small
+				const bool rneg = (r >> 127) != 0;
+				const double residual = rneg ? -static_cast<double>(static_cast<U>(U(0) - r)) : static_cast<double>(r);
+				check(nd == Real(residual) && d == Real(-residual), "x - w is the exact residual" + at);
+			}
+			if (c.bits >= 127 && std::numeric_limits<Real>::digits < c.bits) check(d != Real(0.0), "a 127-bit w is not exact in x" + at);
+		}
+		return nrOfFailedTests;
+	}
+
 	// An integer wider than 64 bits, where the compiler counts it as std::integral (__int128 under
 	// gnu++20): the operand converted through long long and lost its high bits, so dd(1) + 2^100
 	// was 1 (#2259). Each value has at most 101 significant bits, which every multi-double holds.
@@ -58,6 +116,18 @@ namespace sw { namespace universal { namespace multidouble_verification {
 		if constexpr (std::is_signed_v<Wide>) {
 			check(Real(0.0) + static_cast<Wide>(-1) == Real(-1.0), "a small negative wide integer");
 		}
+		// signed zeros: -0 - 0 keeps the sign the type's own -0 - 0 gives (-0 in IEEE 754), and w - x
+		// for an exact zero is +0
+		{
+			const Wide z = 0, w = static_cast<Wide>(12345);
+			const Real nz(-0.0), x(12345.0);
+			const bool own = std::signbit(double(nz - Real(0.0)));
+			check(std::signbit(double(nz - z)) == own && !std::signbit(double(nz + z)), "-0 - 0 and -0 + 0 as the type gives them");
+			Real y = nz; y -= z; check(std::signbit(double(y)) == own, "y = -0; y -= 0 as the type gives it");
+			check(!std::signbit(double(z - nz)) && !std::signbit(double(z - Real(0.0))), "0 - (-0) and 0 - 0 are +0");
+			check(!std::signbit(double(w - x)) && !std::signbit(double(x - w)), "an exact cancellation is +0");
+		}
+		nrOfFailedTests += VerifyWideIntegerResiduals<Real, Wide>(tag, reportTestCases);
 		return nrOfFailedTests;
 	}
 

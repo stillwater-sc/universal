@@ -10,6 +10,7 @@
 #include <universal/utility/error.hpp>
 #include <universal/number/qd_cascade/qd_cascade.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/multidouble_pow_specials.hpp>
 
 // overload the uniform distribution for quad-double cascade
 
@@ -303,6 +304,8 @@ try {
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;   // ignore errors
 #else
+
+	nrOfFailedTestCases += ReportTestResult(multidouble_verification::VerifyPowSpecialCases<qd_cascade>("qd_cascade", reportTestCases), "qd_cascade", "pow special cases");
 
 	// this is very sad: we are loosing 10 bits of precision when running in Release as compared to Debug:
 /*

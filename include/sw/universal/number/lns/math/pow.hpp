@@ -18,9 +18,12 @@ namespace lns_math {
 	// being irrational, and the result's exponent y log2|x| carries that error times |y|, 914 ULPs at
 	// lns<40,30>. Here the exponent is exact, log2|x| = k 2^-rbits, and the result's exponent field is
 	// z = y k rounded to the nearest integer. y k is evaluated in double: exact when the product is (y
-	// a power of 2, or a double y with few bits), and then a tie rounds to even; otherwise within
-	// |z| 2^-50 (std::exp2 of y's exponent and the product), and taken when the nearest integer is
-	// clear of a tie by |z| 2^-46. Otherwise efloat decides, by evaluate's Ziv loop.
+	// a power of 2, or a double y with few bits), and then a tie rounds to even. Otherwise a double y
+	// is exact and z is within |z| 2^-53 (the product's rounding), and an lns y adds std::exp2 of its
+	// exponent, within an ulp: |z| 1.5 2^-52. z is taken when the nearest integer is clear of a tie
+	// by |z| 2^-51 for a double y and |z| 2^-50 for an lns y, 4 times those bounds and room for an
+	// exp2 off by 3.5 ulps; the margin was |z| 2^-46, and sent a large z to efloat (#2325): 39% of
+	// pow at lns<48,40>. Otherwise efloat decides, by evaluate's Ziv loop.
 	//
 	// x is finite, nonzero and not 1; negative is the result's sign, the caller having checked that a
 	// negative x has an integer y. y is yd, exact when yExact. wide(W) is |x|^y at about W bits, and
@@ -34,7 +37,7 @@ namespace lns_math {
 		const double kd = static_cast<double>(k);   // |k| < 1022 2^40: exact
 		const double z = yd * kd;
 		const bool zExact = yExact && std::isfinite(z) && std::fma(yd, kd, -z) == 0.0;
-		const double margin = zExact ? 0.0 : std::fabs(z) * 0x1p-46 + 0x1p-60;
+		const double margin = zExact ? 0.0 : std::fabs(z) * (yExact ? 0x1p-51 : 0x1p-50) + 0x1p-60;
 		// past double's range, where libm overflowed to inf (log2 >= 1024) or underflowed to 0 (log2
 		// at most -1075: 2^-1075 is the tie between 0 and 2^-1074, to even), converted as before:
 		// maxpos or maxneg, and zero, under every Behavior. A Wrapping layout would otherwise wrap them.
