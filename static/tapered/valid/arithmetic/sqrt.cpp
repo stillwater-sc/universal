@@ -8,11 +8,12 @@
 // sqrt is monotone, so each end of sqrt(v) is the root of the matching end of v, rounded
 // outward to a tile: a lattice point when the root is one exactly, otherwise the open gap that
 // holds it. An open end whose root is a lattice point moves to the gap beyond that point. A
-// negative lower end clamps to a closed 0, and an entirely negative valid gives NaR (#1690).
+// negative lower end clamps to a closed 0, and an entirely negative valid gives the empty set
+// (#2001: it gave NaR, #1690).
 //
 // The oracle decides every end exactly: a root is located by a binary search over the lattice
 // points p, comparing p * p against the input end x, never by a rounded sqrt. The comparison is
-// exact: TwoProduct gives p * p = h + l with h the rounded square and l its error (valid<32,2>'s
+// exact: TwoProduct gives p * p = h + l with h the rounded square and l its error (valid<31,2>'s
 // lattice values have up to 28 significand bits, so their squares need up to 56), and x is a
 // double, so p * p < x, == x or > x is decided by h against x, then by the sign of l.
 #include <universal/utility/directives.hpp>
@@ -91,7 +92,7 @@ public:
 		bool ok;
 		key_type wantLo = 0, wantHi = 0;
 		if (b < 0) {
-			ok = r.isnar() && r.isnan();
+			ok = r.isempty() && !r.isnar();   // no real root: the empty set (#2001)
 		}
 		else {
 			wantLo = expected_lo(a);
@@ -99,7 +100,7 @@ public:
 			// The expected ends cannot cross. The input [a, b] holds some value y, and sqrt(y) lies
 			// in one tile T; sqrt is monotone, so expected_lo(a) <= T <= expected_hi(b). This
 			// clamped wantHi up to wantLo, which no input of any configuration here reaches (an
-			// instrumented run of every interval of valid<6,0>, <8,1>, <10,1> and <12,2> counted
+			// instrumented run of every interval of valid<5,0>, <8,1>, <10,1> and <12,2> counted
 			// none, #2010). A crossing would be an oracle defect, so it fails on its own.
 			if (wantHi < wantLo) {
 				if (reportTestCases && reported++ < 10) std::cerr << "FAIL oracle: sqrt(keys [" << a << ", " << b << "]) expects the empty [" << wantLo << ", " << wantHi << "]\n";
@@ -229,31 +230,31 @@ try {
 
 #if MANUAL_TESTING
 
-	using V = valid<8, 1>;
+	using V = valid<7, 1>;
 	std::cout << sqrt(V(2.0)).lower() << ' ' << sqrt(V(2.0)).upper() << '\n';
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
 
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyAccessors<valid<8, 1>>(reportTestCases), "valid<8,1>", "isnan, lo_key, hi_key");
-	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<6, 0>>(reportTestCases), "valid<6,0>", "sqrt of every interval");
-	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<8, 1>>(reportTestCases), "valid<8,1>", "sqrt of every interval");
-	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<10, 1>>(reportTestCases), "valid<10,1>", "sqrt of every interval");
-	nrOfFailedTestCases += ReportTestResult(VerifyTilesAndSamples<valid<16, 2>>(reportTestCases, 20000), "valid<16,2>", "sqrt of every tile");
-	// valid<32,2> had no sqrt test but the ubox trace demo (#2010)
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<valid<32, 2>>(reportTestCases, 2000, 0x2010u), "valid<32,2>", "sqrt of sampled tiles and intervals");
+	nrOfFailedTestCases += ReportTestResult(VerifyAccessors<valid<7, 1>>(reportTestCases), "valid<7,1>", "isnan, lo_key, hi_key");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<5, 0>>(reportTestCases), "valid<5,0>", "sqrt of every interval");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<7, 1>>(reportTestCases), "valid<7,1>", "sqrt of every interval");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<9, 1>>(reportTestCases), "valid<9,1>", "sqrt of every interval");
+	nrOfFailedTestCases += ReportTestResult(VerifyTilesAndSamples<valid<15, 2>>(reportTestCases, 20000), "valid<15,2>", "sqrt of every tile");
+	// valid<31,2> had no sqrt test but the ubox trace demo (#2010)
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<valid<31, 2>>(reportTestCases, 2000, 0x2010u), "valid<31,2>", "sqrt of sampled tiles and intervals");
 #endif
 
 #if REGRESSION_LEVEL_2
-	nrOfFailedTestCases += ReportTestResult(VerifySampled<valid<32, 2>>(reportTestCases, 50000, 0x2010u + 1u), "valid<32,2>", "sqrt of sampled tiles and intervals");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<valid<31, 2>>(reportTestCases, 50000, 0x2010u + 1u), "valid<31,2>", "sqrt of sampled tiles and intervals");
 #endif
 
 #if REGRESSION_LEVEL_3
 #endif
 
 #if REGRESSION_LEVEL_4
-	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<12, 2>>(reportTestCases), "valid<12,2>", "sqrt of every interval");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllIntervals<valid<11, 2>>(reportTestCases), "valid<11,2>", "sqrt of every interval");
 #endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

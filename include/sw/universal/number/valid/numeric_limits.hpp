@@ -19,10 +19,9 @@ class numeric_limits<sw::universal::valid<nbits, es, bt>> {
 	static Valid                        epsilon() noexcept { return Valid(std::numeric_limits<Posit>::epsilon()); }
 	static Valid                        round_error() noexcept { return Valid(Posit(0.5)); }
 	static Valid                        denorm_min() noexcept { return min(); }
-	// has_infinity is false: infinity() is the closed maxpos, though valid's end tiles (maxpos, inf)
-	// and (-inf, -maxpos) reach past it
-	static Valid                        infinity() noexcept { return max(); }
-	static Valid                        quiet_NaN() noexcept { return Valid(Posit(sw::universal::SpecificValue::nar)); }
+	// the point at +-inf, a tile of the projective circle (#2001)
+	static Valid                        infinity() noexcept { return Valid::infinity(); }
+	static Valid                        quiet_NaN() noexcept { return Valid::nar(); }
 	static Valid                        signaling_NaN() noexcept { return quiet_NaN(); }
 	static constexpr int                digits            = std::numeric_limits<Posit>::digits;
 	static constexpr int                digits10          = sw::universal::decimal_digits10(digits);
@@ -33,7 +32,7 @@ class numeric_limits<sw::universal::valid<nbits, es, bt>> {
 	static constexpr int                radix             = 2;
 	static constexpr int                min_exponent      = std::numeric_limits<Posit>::min_exponent;
 	static constexpr int                max_exponent      = std::numeric_limits<Posit>::max_exponent;
-	static constexpr bool               has_infinity      = false;
+	static constexpr bool               has_infinity      = true;
 	static constexpr bool               has_quiet_NaN     = true;
 	static constexpr bool               has_signaling_NaN = true;
 	static constexpr float_denorm_style has_denorm        = denorm_absent;

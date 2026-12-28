@@ -95,8 +95,8 @@ int error_sign(Op op, long double x, long double y, long double z) {
 
 const char* name(Op op) { return op == Op::add ? "+" : op == Op::sub ? "-" : op == Op::mul ? "*" : "/"; }
 
-// one pair of operands, given by their keys: NaR only for a division by exact zero, the result
-// encloses every member's result, and two points give one tile
+// one pair of operands, given by their keys: a division by exact zero gives +-inf or the whole
+// circle, the result encloses every member's result, and two points give one tile
 template<typename Valid>
 int CheckPair(std::int64_t alo, std::int64_t ahi, std::int64_t blo, std::int64_t bhi, bool report, int& shown) {
 	int f = 0;
@@ -109,11 +109,12 @@ int CheckPair(std::int64_t alo, std::int64_t ahi, std::int64_t blo, std::int64_t
 			++f;
 			if (report && ++shown <= 12) std::cerr << "FAIL " << sw::universal::type_tag(a) << ' ' << a << ' ' << name(op) << ' ' << b << " = " << r << ": " << why << '\n';
 		};
-		if (r.isnar()) {
-			if (!(op == Op::div && blo == 0 && bhi == 0)) fail("unexpected NaR");
+		if (r.isnar()) { fail("unexpected NaR"); continue; }
+		// x / 0 is the point at +-inf, and 0 / 0 the whole circle: every exceptional case is a set (#2001)
+		if (op == Op::div && blo == 0 && bhi == 0) {
+			if (alo <= 0 && 0 <= ahi ? !r.isfull() : !r.isinf()) fail("division by exact zero");
 			continue;
 		}
-		if (op == Op::div && blo == 0 && bhi == 0) { fail("division by exact zero is not NaR"); continue; }
 		if (points && r.lb() != r.ub()) fail("two points give more than one tile");
 		for (long double x : ma)
 			for (long double y : mb) {
@@ -193,7 +194,7 @@ int VerifySpecialCases(bool report) {
 	using sw::universal::SpecificValue;
 	using WidePosit = sw::universal::posit<7, 1>;
 	using WidePoxel = sw::universal::poxel<8, 1>;
-	using WideValid = sw::universal::valid<8, 1>;
+	using WideValid = sw::universal::valid<7, 1>;
 	int f = 0;
 	const WideValid left(WidePosit(-2), WidePosit(3)), right(WidePosit(4), WidePosit(5));
 	const WideValid product = left * right;
@@ -209,18 +210,19 @@ int VerifySpecialCases(bool report) {
 	f += expect(translated.lower<double>() == 4.0 && translated.upper<double>() == 5.0, "interval addition bounds", report);
 	f += expect(translated.lower_open() && translated.upper_closed(), "input openness propagation", report);
 
-	// division by an interval with zero inside is everything; with zero at a closed end it is the
-	// division by the rest (#2336): 1/[0,1] was entire, it is [1, inf)
+	// division by a set that holds zero passes through +-inf: 1/0 is the point at +-inf, and 0/0 the
+	// whole circle (#2001: 1/[-1,1] was the whole real line, 1/0 NaR, and 1/[0,1] [1, inf))
 	const WideValid crossingZero(WidePosit(-1), WidePosit(1));
-	f += expect((WideValid(1) / crossingZero) == WideValid::entire(), "division across zero is entire", report);
-	f += expect((WideValid(1) / WideValid(0)).isnar(), "division by exact zero is NaR", report);
+	f += expect((WideValid(1) / crossingZero) == WideValid(WidePosit(1), WidePosit(-1)), "1 / [-1, 1] is [1, -1] through inf", report);
+	f += expect((WideValid(1) / WideValid(0)).isinf(), "1 / 0 is the point at inf", report);
+	f += expect((WideValid(0) / WideValid(0)).isfull() && (WideValid(0) / crossingZero).isfull(), "0 / 0 is the whole circle", report);
 	const WideValid zeroToOne(WidePosit(0), WidePosit(1)), minusOneToZero(WidePosit(-1), WidePosit(0));
 	const WideValid fromOne = WideValid(1) / zeroToOne;
-	f += expect(fromOne.lower<double>() == 1.0 && fromOne.lower_closed() && fromOne.upper_open() && std::isinf(fromOne.upper<double>()), "1 / [0, 1] is [1, inf)", report);
+	f += expect(fromOne.lower<double>() == 1.0 && fromOne.lower_closed() && fromOne.hi_key() == WideValid::kinf && std::isinf(fromOne.upper<double>()), "1 / [0, 1] is [1, inf]", report);
 	const WideValid toMinusOne = WideValid(1) / minusOneToZero;
-	f += expect(toMinusOne.upper<double>() == -1.0 && toMinusOne.upper_closed() && toMinusOne.lower_open() && std::isinf(toMinusOne.lower<double>()), "1 / [-1, 0] is (-inf, -1]", report);
-	f += expect((WideValid(WidePosit(2), WidePosit(3)) / zeroToOne).lower<double>() == 2.0, "[2, 3] / [0, 1] is [2, inf)", report);
-	f += expect((WideValid(0) / zeroToOne).iszero(), "0 / [0, 1] is 0", report);
+	f += expect(toMinusOne.upper<double>() == -1.0 && toMinusOne.upper_closed() && toMinusOne.lo_key() == WideValid::kinf && std::isinf(toMinusOne.lower<double>()), "1 / [-1, 0] is [inf, -1]", report);
+	f += expect((WideValid(WidePosit(2), WidePosit(3)) / zeroToOne).lower<double>() == 2.0, "[2, 3] / [0, 1] is [2, inf]", report);
+	f += expect((WideValid(0) / zeroToOne).isfull(), "0 / [0, 1] is the whole circle: it holds 0 / 0", report);
 
 	const WideValid validNar = WideValid::nar();
 	f += expect((WideValid(1) + validNar).isnar() && (WideValid(1) * validNar).isnar() && (WideValid(1) / validNar).isnar(), "operations propagate NaR", report);
@@ -230,7 +232,7 @@ int VerifySpecialCases(bool report) {
 	f += expect(square(validNar).isnar(), "square propagates NaR", report);
 	{
 		const WideValid sq = square(WideValid(WidePosit(-3), WidePosit(2)));
-		// 9 is not on valid<8,1>'s lattice: the upper end is the tile that holds it, not beyond
+		// 9 is not on valid<7,1>'s lattice: the upper end is the tile that holds it, not beyond
 		f += expect(sq.lower<double>() == 0.0 && sq.lower_closed() && sq.contains(9) && sq.upper<double>() <= 10.0, "square of [-3, 2] is [0, 9]", report);
 		const WideValid sqOpen = square(WideValid(WidePosit(-1), WidePosit(1), true, true));
 		f += expect(sqOpen.lower<double>() == 0.0 && sqOpen.lower_closed() && sqOpen.upper_open() && !sqOpen.contains(1), "square of (-1, 1) is [0, 1)", report);
@@ -239,10 +241,10 @@ int VerifySpecialCases(bool report) {
 	f += expect(intersect(validNar, WideValid(1)).isnar(), "intersection with NaR left operand", report);
 	f += expect(intersect(WideValid(1), validNar) == WideValid(1), "intersection with NaR right operand", report);
 	f += expect(intersect(WideValid(WidePosit(1), WidePosit(3)), WideValid(WidePosit(2), WidePosit(4))) == WideValid(WidePosit(2), WidePosit(3)), "intersection retains overlap", report);
-	f += expect(intersect(WideValid(1), WideValid(3)).isnar(), "disjoint intersection is NaR", report);
+	f += expect(intersect(WideValid(1), WideValid(3)).isempty(), "disjoint intersection is the empty set", report);
 
 	f += expect(sqrt(validNar).isnar(), "sqrt propagates NaR", report);
-	f += expect(sqrt(WideValid(WidePosit(-3), WidePosit(-1))).isnar(), "sqrt rejects negative interval", report);
+	f += expect(sqrt(WideValid(WidePosit(-3), WidePosit(-1))).isempty(), "sqrt of a negative interval is the empty set", report);
 	f += expect(sqrt(WideValid(0)).iszero(), "sqrt exact zero", report);
 	f += expect(sqrt(WideValid(WidePosit(1), WidePosit(4))).contains(2.0), "sqrt positive interval", report);
 	f += expect(sqrt(WideValid(WidePosit(1), WidePosit(4), true, false)).lower_open(), "sqrt open lower bound", report);
@@ -266,9 +268,11 @@ int VerifySpecialCases(bool report) {
 	f += expect((unboundedPositive + unboundedNegative) == WideValid::entire(), "opposite infinities widen addition", report);
 	f += expect((unboundedPositive * WideValid(0)).iszero(), "zero times infinity is zero", report);
 	f += expect((unboundedPositive * WideValid(2)).upper_open(), "nonzero times infinity is unbounded", report);
+	// (maxpos, inf) is a tile of finite values: 1 / [1, (maxpos, inf)) is (0, 1], and the
+	// quotient of two such runs (0, inf), as tight as the tiles allow
 	const WideValid finiteOverInfinity = WideValid(1) / unboundedPositive;
-	f += expect(!finiteOverInfinity.isnar() && finiteOverInfinity.contains(0.0), "finite divided by infinity contains zero", report);
-	f += expect((unboundedPositive / unboundedPositive) == WideValid::entire(), "infinity divided by infinity widens", report);
+	f += expect(finiteOverInfinity.lo_key() == 1 && !finiteOverInfinity.contains(0.0) && finiteOverInfinity.contains(1.0), "1 / [1, unbounded) is (0, 1]", report);
+	f += expect((unboundedPositive / unboundedPositive) == WideValid::from_keys(1, WideValid::kmax), "unbounded over unbounded is (0, inf)", report);
 	f += expect((unboundedPositive / approachingZero).upper_open(), "infinity divided by open zero remains unbounded", report);
 	f += expect((unboundedNegative / approachingZero).lower_open(), "negative infinity divided by open zero remains unbounded", report);
 
@@ -284,19 +288,19 @@ int VerifySpecialCases(bool report) {
 	f += expect((reachesMax * WideValid(2)).upper_open(), "multiplication past maxpos", report);
 	f += expect((reachesMax / WideValid(minpos)).upper_open(), "division past maxpos", report);
 
-	using MultiLimbValid = sw::universal::valid<80, 2, std::uint32_t>;
+	using MultiLimbValid = sw::universal::valid<79, 2, std::uint32_t>;
 	const MultiLimbValid multiLimbSum = MultiLimbValid(2) + MultiLimbValid(3);
 	f += expect(multiLimbSum.isexact() && multiLimbSum.lower<double>() == 5.0, "multi-limb exact addition", report);
 	const MultiLimbValid multiLimbThird = MultiLimbValid(1) / MultiLimbValid(3);
 	f += expect(!multiLimbThird.isnar() && multiLimbThird.isinterval() && multiLimbThird.lower_open() && multiLimbThird.upper_open(), "multi-limb inexact division", report);
-	f += expect((MultiLimbValid(1) / MultiLimbValid(0.0, 1.0)).lower<double>() == 1.0, "multi-limb 1 / [0, 1] is [1, inf)", report);
+	f += expect((MultiLimbValid(1) / MultiLimbValid(0.0, 1.0)).lower<double>() == 1.0 && (MultiLimbValid(1) / MultiLimbValid(0.0, 1.0)).hi_key() == MultiLimbValid::kinf, "multi-limb 1 / [0, 1] is [1, inf]", report);
 
 	// valid(Lower, Upper) with bool and character arguments compiles and orders them (#2080)
-	using V = sw::universal::valid<8, 0>;
+	using V = sw::universal::valid<7, 0>;
 	f += expect(!V(false, true).isnar() && V(false, true).contains(0.0) && V(false, true).contains(1.0), "valid(bool, bool)", report);
-	f += expect(V(true, false).isnar(), "valid(true, false) is reversed", report);
+	f += expect(V(true, false).contains_infinity() && !V(true, false).contains(0.5), "valid(true, false) wraps through inf", report);
 	f += expect(!V('\x01', '\x03').isnar() && V('\x01', '\x03').contains(2.0), "valid(char, char)", report);
-	f += expect(V('\x03', 1u).isnar(), "valid(char, unsigned) reversed", report);
+	f += expect(V('\x03', 1u).contains_infinity() && !V('\x03', 1u).contains(2.0), "valid(char, unsigned) reversed wraps", report);
 	f += expect(!V(u'\x02', 3LL).isnar(), "valid(char16_t, long long)", report);
 	return f;
 }
@@ -325,22 +329,22 @@ try {
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
 #if MANUAL_TESTING
-	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<6, 0>>(true), "valid<6,0>", "every pair of tiles");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<5, 0>>(true), "valid<5,0>", "every pair of tiles");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<6, 0>>(reportTestCases), "valid<6,0>", "every pair of tiles");
-	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<6, 0>>(20000, reportTestCases), "valid<6,0>", "random intervals");
-	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<10, 1>>(20000, reportTestCases), "valid<10,1>", "random intervals");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<5, 0>>(reportTestCases), "valid<5,0>", "every pair of tiles");
+	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<5, 0>>(20000, reportTestCases), "valid<5,0>", "random intervals");
+	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<9, 1>>(20000, reportTestCases), "valid<9,1>", "random intervals");
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases(reportTestCases), "valid", "special cases");
-	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<32, 2>>(reportTestCases), "valid<32,2>", "cos encloses");
-	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<16, 1>>(reportTestCases), "valid<16,1>", "cos encloses");
-	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<8, 0>>(reportTestCases), "valid<8,0>", "cos encloses");
+	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<31, 2>>(reportTestCases), "valid<31,2>", "cos encloses");
+	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<15, 1>>(reportTestCases), "valid<15,1>", "cos encloses");
+	nrOfFailedTestCases += ReportTestResult(VerifyCosEnclosure<valid<7, 0>>(reportTestCases), "valid<7,0>", "cos encloses");
 #endif
 #if REGRESSION_LEVEL_2
-	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<8, 1>>(reportTestCases), "valid<8,1>", "every pair of tiles");
-	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<12, 2>>(100000, reportTestCases), "valid<12,2>", "random intervals");
+	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<7, 1>>(reportTestCases), "valid<7,1>", "every pair of tiles");
+	nrOfFailedTestCases += ReportTestResult(VerifyRandomIntervals<valid<11, 2>>(100000, reportTestCases), "valid<11,2>", "random intervals");
 #endif
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

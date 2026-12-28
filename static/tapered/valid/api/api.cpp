@@ -24,7 +24,7 @@ namespace {
 
 using Posit = sw::universal::posit<7, 1>;
 using Poxel = sw::universal::poxel<8, 1>;
-using Valid = sw::universal::valid<8, 1>;
+using Valid = sw::universal::valid<7, 1>;
 
 int expect(bool ok, const char* what, bool report) {
 	if (ok) return 0;
@@ -71,10 +71,35 @@ int VerifyConstruction(bool report) {
 	f += expect((one + 2).isexact() && (2 + one).lb() == Poxel(Posit(3)), "native addition operators", report);
 	f += expect((one * 3).isexact() && (3 * one).lb() == Poxel(Posit(3)), "native multiplication operators", report);
 
-	f += expect(Valid(Posit(2), Posit(1)).isnar(), "reversed bounds form NaR", report);
-	f += expect(Valid(0.101, 0.1).isnar(), "reversed native bounds form NaR before conversion", report);
-	f += expect(!Valid(-1, 1u).isnar(), "mixed-sign integral bounds preserve ordering", report);
-	f += expect(Valid(1u, -1).isnar(), "reversed mixed-sign integral bounds form NaR", report);
+	// an upper end below the lower one wraps through +-inf (#2001: it was NaR)
+	const Valid wrapped(Posit(2), Posit(1));
+	f += expect(!wrapped.isnar() && wrapped.contains_infinity() && wrapped.contains(5) && wrapped.contains(-5) && wrapped.contains(1) && !wrapped.contains(1.5), "reversed bounds wrap through inf", report);
+	// 0.101 and 0.1 share one tile, so the run from one to the other goes all the way around
+	f += expect(Valid(0.101, 0.1).isfull() && Valid(0.75, 1.25).contains_infinity() == false, "reversed native bounds in one tile are the whole circle", report);
+	const Valid nativeWrapped(1.25, 0.75);
+	f += expect(nativeWrapped.contains(0.75) && nativeWrapped.contains(1.25) && nativeWrapped.contains(-100) && !nativeWrapped.contains(1.0), "reversed native bounds wrap, from the tile of each", report);
+	f += expect(Valid(-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()).isfull(), "[-inf, inf] is the whole circle", report);
+	f += expect(!Valid(-1, 1u).isnar() && !Valid(-1, 1u).contains_infinity(), "mixed-sign integral bounds preserve ordering", report);
+	f += expect(Valid(1u, -1).contains_infinity() && Valid(1u, -1).contains(-1) && !Valid(1u, -1).contains(0), "reversed mixed-sign integral bounds wrap", report);
+	{
+		// an integer and a float compared exactly: 2^53 + 1 rounds to 2^53 where long double is
+		// double (MSVC), which made the reversed pair one tile. Both lie past maxpos of posit<7,1>,
+		// in the tile (maxpos, inf).
+		using V7 = sw::universal::valid<7, 1>;
+		f += expect(V7(9007199254740993ULL, 9007199254740992.0).isfull(), "a reversed integer and float in one tile are the whole circle", report);
+		f += expect(V7(9007199254740992.0, 9007199254740993ULL).tiles() == 1u, "an ordered float and integer in one tile are that tile", report);
+		f += expect(V7(-9007199254740993LL, -9007199254740992.0).tiles() == 1u && V7(-9007199254740992.0, -9007199254740993LL).isfull(), "negative integer and float ends", report);
+		f += expect(V7(3, 2.5).contains_infinity() && V7(2.5, 3).tiles() == V7(2.5, 3.0).tiles() && V7(2, 2.0).isexact(), "integer and float ends of different and equal value", report);
+		f += expect(V7(1, std::numeric_limits<double>::infinity()).hi_key() == V7::kinf && V7(-std::numeric_limits<double>::infinity(), 1).lo_key() == V7::kinf, "integer and infinite ends", report);
+	}
+	{
+		// a posit or poxel NaR is never a member, though its tile key is that of +-inf (#2001)
+		using V7 = sw::universal::valid<7, 1>;
+		const V7::poxel_type narTile(sw::universal::SpecificValue::nar);
+		const V7::posit_type narPosit(sw::universal::SpecificValue::nar);
+		f += expect(!V7::full().contains(narTile) && !V7::infinity().contains(narTile) && !V7::full().contains(narPosit) && !V7::infinity().contains(narPosit), "a NaR is not a member of a set that holds inf", report);
+		f += expect(V7::infinity().contains(std::numeric_limits<double>::infinity()) && V7::full().contains(V7::posit_type(1)), "infinities and posits are still members", report);
+	}
 	const Valid nativeOverflow(1.0, 1.0e300);
 	f += expect(!nativeOverflow.isnar() && nativeOverflow.upper_open(), "native overflow has an unbounded upper poxel", report);
 
@@ -82,16 +107,16 @@ int VerifyConstruction(bool report) {
 	{
 		// setnar() and a failed setinterval() on a default-constructed valid write whole ends: the
 		// members are trivial, and a bit-setting setnar() read their indeterminate limbs
-		sw::universal::valid<80, 2, std::uint32_t> wide;
+		sw::universal::valid<79, 2, std::uint32_t> wide;
 		wide.setnar();
-		f += expect(wide.isnar(), "setnar on a default-constructed valid<80,2>", report);
-		sw::universal::valid<80, 2, std::uint32_t> reversed;
+		f += expect(wide.isnar(), "setnar on a default-constructed valid<79,2>", report);
+		sw::universal::valid<79, 2, std::uint32_t> reversed;
 		reversed.setinterval(sw::universal::posit<79, 2, std::uint32_t>(2), sw::universal::posit<79, 2, std::uint32_t>(1));
-		f += expect(reversed.isnar(), "a reversed setinterval on a default-constructed valid<80,2> is NaR", report);
+		f += expect(!reversed.isnar() && reversed.contains_infinity() && reversed.contains(2) && reversed.contains(1) && !reversed.contains(1.5), "a reversed setinterval on a default-constructed valid<79,2> wraps", report);
 	}
 	Poxel narPxl(sw::universal::SpecificValue::nar);
 	f += expect(Valid(narPxl, Poxel(Posit(1))).isnar(), "NaR poxel bound forms NaR", report);
-	f += expect(Valid(Poxel(Posit(2)), Poxel(Posit(1))).isnar(), "reversed poxel keys form NaR", report);
+	f += expect(Valid(Poxel(Posit(2)), Poxel(Posit(1))) == Valid(Posit(2), Posit(1)), "reversed poxel keys wrap, as posits do", report);
 	return f;
 }
 
@@ -109,8 +134,8 @@ int VerifyContains(bool report) {
 	f += expect(!toEnd.contains(-1) && !toEnd.contains(0u), "[1, inf) excludes -1 and 0", report);
 	f += expect(!toEnd.contains(std::numeric_limits<double>::infinity()) && !toEnd.contains(std::nan("")), "inf and NaN are not members", report);
 	f += expect(!Valid::nar().contains(0.0) && !Valid::nar().contains(0), "NaR contains no values", report);
-	// valid<32,2>: an end just above 1 that a float rounds onto
-	using V32 = sw::universal::valid<32, 2>;
+	// valid<31,2>: an end just above 1 that a float rounds onto
+	using V32 = sw::universal::valid<31, 2>;
 	const V32 justAbove(1.0 + std::ldexp(1.0, -26), 2.0);
 	f += expect(!justAbove.contains(1.0f) && !justAbove.contains(1) && !justAbove.contains(1.0), "[1 + 2^-26, 2] excludes 1", report);
 	f += expect(justAbove.contains(1.5f) && justAbove.contains(2), "[1 + 2^-26, 2] contains 1.5 and 2", report);
@@ -119,11 +144,11 @@ int VerifyContains(bool report) {
 }
 
 // lower() and upper() round outward into the target type (#2336): they rounded to nearest, so
-// upper<double>() of valid<64,2> just above 1 was 1, an end below the interval
+// upper<double>() of valid<63,2> just above 1 was 1, an end below the interval
 int VerifyDirectedBounds(bool report) {
 	using sw::universal::SpecificValue;
 	int f = 0;
-	using V64 = sw::universal::valid<64, 2>;
+	using V64 = sw::universal::valid<63, 2>;
 	sw::universal::posit<63, 2> justAbove(1.0);
 	++justAbove;
 	const V64 v(justAbove, justAbove);
@@ -154,15 +179,15 @@ int VerifyPrinting(bool report) {
 	f += expect(text(Valid(Posit(1))) == "1", "exact stream formatting", report);
 	f += expect(text(Valid::nar()) == "[nar]", "NaR stream formatting", report);
 	// one open tile prints once (#2336): it printed ((1024, inf), (1024, inf))
-	f += expect(text(Valid(1.0e300)) == "(1024, inf)", "valid<8,1>(1e300) prints (1024, inf)", report);
+	f += expect(text(Valid(1.0e300)) == "(1024, inf)", "valid<7,1>(1e300) prints (1024, inf)", report);
 	f += expect(text(Valid(0.1)) == text(Valid(0.1).lb()), "an open tile prints as one poxel", report);
 
 	using LargePoxel = sw::universal::poxel<80, 2, std::uint32_t>;
-	using LargeValid = sw::universal::valid<80, 2, std::uint32_t>;
+	using LargeValid = sw::universal::valid<79, 2, std::uint32_t>;
 	const LargePoxel largestPxl(sw::universal::SpecificValue::maxpos);
 	f += expect(text(LargeValid(largestPxl)) == text(largestPxl), "exact stream preserves poxel endpoint text", report);
 
-	f += expect(sw::universal::type_tag(range) == "valid<8,1>", "type tag", report);
+	f += expect(sw::universal::type_tag(range) == "valid<7,1>", "type tag", report);
 	const std::string bits = sw::universal::to_binary(range);
 	f += expect(!bits.empty() && bits.front() == '(' && bits.back() == ']', "binary interval formatting", report);
 	return f;
@@ -171,11 +196,11 @@ int VerifyPrinting(bool report) {
 int VerifyLimits(bool report) {
 	int f = 0;
 	using L = std::numeric_limits<Valid>;
-	f += expect(L::is_specialized && !L::is_exact && !L::has_infinity && L::has_quiet_NaN, "traits", report);
+	f += expect(L::is_specialized && !L::is_exact && L::has_infinity && L::has_quiet_NaN, "traits", report);
 	f += expect(L::round_style == std::round_indeterminate, "round_style is indeterminate: outward enclosure (#2336)", report);
 	f += expect(L::quiet_NaN().isnar() && L::signaling_NaN().isnar(), "quiet_NaN and signaling_NaN are NaR", report);
 	f += expect(L::max() == Valid(Posit(sw::universal::SpecificValue::maxpos)) && L::min() == Valid(Posit(sw::universal::SpecificValue::minpos)), "max and min", report);
-	f += expect(L::lowest() == -L::max() && L::infinity() == L::max(), "lowest, infinity", report);
+	f += expect(L::lowest() == -L::max() && L::infinity() == Valid::infinity() && L::infinity().isinf(), "lowest, infinity (the point at +-inf, #2001)", report);
 	f += expect(L::epsilon() == Valid(std::numeric_limits<Posit>::epsilon()) && L::digits == std::numeric_limits<Posit>::digits, "epsilon and digits follow the posit", report);
 	return f;
 }
@@ -183,16 +208,16 @@ int VerifyLimits(bool report) {
 // wider and multi-limb configurations
 int VerifyWideConfigurations(bool report) {
 	int f = 0;
-	using V16 = sw::universal::valid<96, 2, std::uint16_t>;
+	using V16 = sw::universal::valid<95, 2, std::uint16_t>;
 	const V16 a(1.5), b(2.25);
-	f += expect((a + b).isexact() && (a + b).lower<double>() == 3.75, "valid<96,2,uint16_t> exact addition", report);
-	f += expect((a * b).isexact() && (a * b).lower<double>() == 3.375, "valid<96,2,uint16_t> exact product", report);
+	f += expect((a + b).isexact() && (a + b).lower<double>() == 3.75, "valid<95,2,uint16_t> exact addition", report);
+	f += expect((a * b).isexact() && (a * b).lower<double>() == 3.375, "valid<95,2,uint16_t> exact product", report);
 	const V16 third = V16(1) / V16(3);
 	// narrower than long double: its 1/3 lies outside, and contains is exact (#2336)
-	f += expect(third.isinterval() && (third * V16(3)).contains(1), "valid<96,2,uint16_t> 3 (1/3) encloses 1", report);
-	f += expect(third.upper<double>() - third.lower<double>() < 1.0e-15, "valid<96,2,uint16_t> 1/3 is narrow", report);
-	using V128 = sw::universal::valid<128, 2, std::uint32_t>;
-	f += expect((V128(7) - V128(7)).iszero() && V128(-2) < V128(3), "valid<128,2>", report);
+	f += expect(third.isinterval() && (third * V16(3)).contains(1), "valid<95,2,uint16_t> 3 (1/3) encloses 1", report);
+	f += expect(third.upper<double>() - third.lower<double>() < 1.0e-15, "valid<95,2,uint16_t> 1/3 is narrow", report);
+	using V128 = sw::universal::valid<127, 2, std::uint32_t>;
+	f += expect((V128(7) - V128(7)).iszero() && V128(-2) < V128(3), "valid<127,2>", report);
 	return f;
 }
 
@@ -225,11 +250,11 @@ try {
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyConstruction(reportTestCases), "valid<8,1>", "construction");
+	nrOfFailedTestCases += ReportTestResult(VerifyConstruction(reportTestCases), "valid<7,1>", "construction");
 	nrOfFailedTestCases += ReportTestResult(VerifyContains(reportTestCases), "valid", "contains");
 	nrOfFailedTestCases += ReportTestResult(VerifyDirectedBounds(reportTestCases), "valid", "lower, upper");
 	nrOfFailedTestCases += ReportTestResult(VerifyPrinting(reportTestCases), "valid", "printing");
-	nrOfFailedTestCases += ReportTestResult(VerifyLimits(reportTestCases), "valid<8,1>", "numeric_limits");
+	nrOfFailedTestCases += ReportTestResult(VerifyLimits(reportTestCases), "valid<7,1>", "numeric_limits");
 	nrOfFailedTestCases += ReportTestResult(VerifyWideConfigurations(reportTestCases), "valid", "wide configurations");
 #endif
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);

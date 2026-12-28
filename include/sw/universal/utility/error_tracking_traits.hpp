@@ -380,7 +380,7 @@ struct error_tracking_traits<valid<_nbits, es, bt>> {
 	static constexpr ErrorStrategy default_strategy = ErrorStrategy::Inherent;
 
 	using shadow_type = valid<_nbits, es, bt>;  // Self-shadowing
-	static constexpr unsigned nbits = 2 * _nbits;  // Two posit bounds
+	static constexpr unsigned nbits = 2 * (_nbits + 1);  // two posit<nbits> bounds and their ubits (#2001)
 	static constexpr unsigned rbits = 0;   // not a fraction-bit encoding
 };
 
