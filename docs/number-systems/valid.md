@@ -95,7 +95,7 @@ The orderings are the certain ones. `x < y` holds when every member of `x` is be
 
 `lower<Real>()` and `upper<Real>()` round outward into `Real`, so `lower<float>()` is at or below the set and `upper<float>()` at or above it. An integral `Real` gets the floor and the ceiling, and an unbounded end the type's extreme (`INT_MAX` for `int`, `inf` for `double`). The point at infinity reads as `-inf` at the lower end of a set and `+inf` at its upper end, so `[1, inf]` is 1 to `+inf`. A set that passes through infinity has both ends unbounded. NaR and the empty set give a quiet NaN.
 
-`to_interval<Real>(v)` gives the ordered `interval<Real>` with those bounds. A set that wraps through infinity has no ordered equivalent, so it becomes the whole line `(-inf, inf)`, which still encloses it. NaR and the empty set become the NaN interval, which is `interval`'s empty set.
+`to_interval<Real>(v)` gives the ordered `interval<Real>` with those bounds. A set that wraps through infinity has no ordered equivalent, so it becomes the whole line `(-inf, inf)`, which still encloses it. NaR and the empty set become the NaN interval, which is `interval`'s empty set. `Real` must therefore have a quiet NaN: `to_interval<int>` does not compile.
 
 ### Construction
 

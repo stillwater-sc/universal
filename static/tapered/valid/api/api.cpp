@@ -92,6 +92,14 @@ int VerifyConstruction(bool report) {
 		f += expect(V7(3, 2.5).contains_infinity() && V7(2.5, 3).tiles() == V7(2.5, 3.0).tiles() && V7(2, 2.0).isexact(), "integer and float ends of different and equal value", report);
 		f += expect(V7(1, std::numeric_limits<double>::infinity()).hi_key() == V7::kinf && V7(-std::numeric_limits<double>::infinity(), 1).lo_key() == V7::kinf, "integer and infinite ends", report);
 	}
+	{
+		// a posit or poxel NaR is never a member, though its tile key is that of +-inf (#2001)
+		using V7 = sw::universal::valid<7, 1>;
+		const V7::poxel_type narTile(sw::universal::SpecificValue::nar);
+		const V7::posit_type narPosit(sw::universal::SpecificValue::nar);
+		f += expect(!V7::full().contains(narTile) && !V7::infinity().contains(narTile) && !V7::full().contains(narPosit) && !V7::infinity().contains(narPosit), "a NaR is not a member of a set that holds inf", report);
+		f += expect(V7::infinity().contains(std::numeric_limits<double>::infinity()) && V7::full().contains(V7::posit_type(1)), "infinities and posits are still members", report);
+	}
 	const Valid nativeOverflow(1.0, 1.0e300);
 	f += expect(!nativeOverflow.isnar() && nativeOverflow.upper_open(), "native overflow has an unbounded upper poxel", report);
 

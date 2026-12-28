@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -552,6 +553,9 @@ class valid {
 	template<typename Real>
 	static bool is_nan(const Real& v) noexcept {
 		if constexpr (std::is_floating_point_v<Real>) return v != v;
+		// a posit or poxel NaR: its tile key is that of the point at +-inf, so contains() would
+		// otherwise take it for an infinity
+		else if constexpr (requires { { v.isnar() } -> std::convertible_to<bool>; }) return v.isnar();
 		else return false;
 	}
 	template<typename Real>
