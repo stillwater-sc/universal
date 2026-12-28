@@ -188,6 +188,32 @@ int VerifyRemainder(unsigned count, bool report) {
 	return f;
 }
 
+// atan2(y, 2^k) for a tiny ratio q = y 2^-k (CodeRabbit on #2336): atan(q) lies just below q, so it
+// is q rounded with ties toward zero. Where q is a midpoint at its scale (y carries more fraction
+// bits than the binade of q), the Ziv loop returned the even neighbor. The expected b-posit is q less
+// one unit of its 62nd bit, with a sticky bit, rounded by the encoder: independent of efloat.
+int VerifyAtan2TinyRatio(unsigned count, bool report) {
+	int fails = 0;
+	std::uint64_t state = 0xBF58476D1CE4E5B9ull;
+	auto lcg = [&]() { state = state * 6364136223846793005ull + 1442695040888963407ull; return state; };
+	for (unsigned n = 0; n < count; ++n) {
+		B y(1.0 + static_cast<double>(lcg() >> 44) / 1048576.0);   // [1, 2) on a 2^-20 grid
+		if (lcg() & 1u) y = -y;
+		const int k = 40 + static_cast<int>(lcg() % 1490u);
+		const auto d = y.decode_fields();
+		if (d.frac == 0u) continue;
+		const std::uint64_t sig = d.frac << (62u - d.nf);           // q's fraction at 62 bits
+		B want;
+		want.setbits(B::encode(d.negative, d.scale - k, sig - 1u, 62u, true));
+		const B got = atan2(y, B::pow2(k));
+		if (got != want) {
+			++fails;
+			if (report && fails <= 5) std::cerr << "FAIL atan2(" << hex(y) << ", 2^" << k << ") = " << hex(got) << ", want " << hex(want) << '\n';
+		}
+	}
+	return fails;
+}
+
 // hypot near its ties (CodeRabbit on #2336): x^2 + y^2 = m^2 with m the midpoint of neighbors lo < hi,
 // at x = (2^k - 1) 2^j, y = 2^((k+2)/2 + j) and m = (2^k + 1) 2^j, k = nf + 1 at m's scale, k even.
 // hypot(x, y) and hypot(x, y, 0) are the tie, rounded to the even one; hypot(x, y, minpos) lies just
@@ -251,13 +277,14 @@ try {
 #if MANUAL_TESTING
 	nrOfFailedTestCases += ReportTestResult(VerifyPastDouble(true), "bposit<32,6,8>", "past double");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
-	return EXIT_SUCCESS;
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyPastDouble(reportTestCases), "bposit<32,6,8>", "past double");
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstQd(300, reportTestCases), "bposit<32,6,8>", "against qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyRemainder(3000, reportTestCases), "bposit<32,6,8>", "fmod, remainder");
 	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<B>(reportTestCases), "bposit<32,6,8>", "hypot near its ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyAtan2TinyRatio(2000, reportTestCases), "bposit<32,6,8>", "atan2 of a tiny ratio");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstQd(3000, reportTestCases), "bposit<32,6,8>", "against qd");

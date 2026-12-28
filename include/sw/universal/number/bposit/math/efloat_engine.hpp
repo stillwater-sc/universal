@@ -176,4 +176,33 @@ BP hypot_exact(const BP& x, const BP& y, const BP& z) {
 	return p;
 }
 
+// atan2(y, x) for x > 0, |y / x| small: atan(q) = q (1 - q^2/3 + ...) lies below q by less than
+// the Ziv loop can see, so when q = y / x is exactly a midpoint of two b-posits every attempt
+// returns that midpoint and the loop ends on its even neighbor (CodeRabbit on #2336). The exact
+// angle lies just below the midpoint in magnitude: it rounds toward zero, as atan2_tiny does for
+// the qd engine (#2324). Below q^2 < 2^-(fbits + 4), atan(q) cannot leave the gap between that
+// midpoint and the next one below it, so the neighbor toward zero is the correctly rounded result.
+template<typename BP>
+BP atan2_midpoint(const BP& y, const BP& x, const BP& r) {
+	if (!x.ispos() || y.iszero() || r.iszero() || r.isnar()) return r;
+	if (2 * (y.scale() - x.scale() + 1) >= -static_cast<int>(BP::fbits) - 4) return r;
+	const efloat_environment_guard environment;
+	using efloat_detail::exact_product;
+	using efloat_detail::exact_sum;
+	constexpr unsigned P = 2u * 64u, pad = 256u;
+	const BP ar = abs(r), ay = abs(y);
+	const efloat_t ex = argument(x, P), ey = argument(ay, P);
+	for (int side = 0; side < 2; ++side) {
+		BP nb(ar);
+		if (side == 0) ++nb; else --nb;
+		if (nb.isnar() || nb.iszero()) continue;
+		const efloat_t m = ldexp(exact_sum(argument(ar, P), argument(nb, P), pad), -1);
+		if (exact_product(m, ex) == ey) {
+			const BP toward_zero = (nb < ar) ? nb : ar;
+			return y.isneg() ? -toward_zero : toward_zero;
+		}
+	}
+	return r;
+}
+
 }}}} // namespace sw::universal::bposit_math::wide

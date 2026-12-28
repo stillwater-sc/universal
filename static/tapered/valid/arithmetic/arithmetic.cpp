@@ -327,7 +327,7 @@ try {
 #if MANUAL_TESTING
 	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<6, 0>>(true), "valid<6,0>", "every pair of tiles");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
-	return EXIT_SUCCESS;
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyAllTiles<valid<6, 0>>(reportTestCases), "valid<6,0>", "every pair of tiles");

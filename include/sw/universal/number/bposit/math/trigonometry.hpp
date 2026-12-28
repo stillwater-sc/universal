@@ -116,7 +116,10 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> atan2(const bposit<nbits, rs, es, bt>& y, const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar() || y.isnar()) return BP(SpecificValue::nar);
-	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::atan2(wide::argument(y, W), wide::argument(x, W)); }); }
+	if constexpr (!qd_engine<BP>) {
+		const BP r = wide::evaluate<BP>([&](unsigned W) { return sw::universal::atan2(wide::argument(y, W), wide::argument(x, W)); });
+		return wide::atan2_midpoint(y, x, r);
+	}
 	else {
 		if (y.iszero()) return x.isneg() ? from_qd<BP>(qd_pi) : BP(0);
 		if (x.iszero()) return from_qd<BP>(y.isneg() ? -qd_pi_2 : qd_pi_2);

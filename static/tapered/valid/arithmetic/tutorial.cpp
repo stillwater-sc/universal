@@ -148,7 +148,7 @@ try {
 #if MANUAL_TESTING
 	nrOfFailedTestCases += ReportTestResult(VerifyTraps(true), "valid", "numerical traps");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
-	return EXIT_SUCCESS;
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyPoxelConversions(reportTestCases), "poxel<8,1>", "poxel to valid");

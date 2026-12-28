@@ -168,8 +168,12 @@ class valid {
 		return lo_key() <= key && key <= hi_key();
 	}
 
+	// the ends are cleared first: they are trivial, and poxel::setnar sets single bits, which read a
+	// default-constructed valid's indeterminate limbs (CodeRabbit on #2336)
 	valid& setnar() noexcept {
+		_loPxl.clear();
 		_loPxl.setnar();
+		_hiPxl.clear();
 		_hiPxl.setnar();
 		return *this;
 	}

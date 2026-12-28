@@ -79,6 +79,16 @@ int VerifyConstruction(bool report) {
 	f += expect(!nativeOverflow.isnar() && nativeOverflow.upper_open(), "native overflow has an unbounded upper poxel", report);
 
 	f += expect(Valid::nar().isnar(), "valid::nar constructs NaR", report);
+	{
+		// setnar() and a failed setinterval() on a default-constructed valid write whole ends: the
+		// members are trivial, and a bit-setting setnar() read their indeterminate limbs
+		sw::universal::valid<80, 2, std::uint32_t> wide;
+		wide.setnar();
+		f += expect(wide.isnar(), "setnar on a default-constructed valid<80,2>", report);
+		sw::universal::valid<80, 2, std::uint32_t> reversed;
+		reversed.setinterval(sw::universal::posit<79, 2, std::uint32_t>(2), sw::universal::posit<79, 2, std::uint32_t>(1));
+		f += expect(reversed.isnar(), "a reversed setinterval on a default-constructed valid<80,2> is NaR", report);
+	}
 	Poxel narPxl(sw::universal::SpecificValue::nar);
 	f += expect(Valid(narPxl, Poxel(Posit(1))).isnar(), "NaR poxel bound forms NaR", report);
 	f += expect(Valid(Poxel(Posit(2)), Poxel(Posit(1))).isnar(), "reversed poxel keys form NaR", report);
@@ -212,7 +222,7 @@ try {
 #if MANUAL_TESTING
 	nrOfFailedTestCases += ReportTestResult(VerifyContains(true), "valid", "contains");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
-	return EXIT_SUCCESS;
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyConstruction(reportTestCases), "valid<8,1>", "construction");
