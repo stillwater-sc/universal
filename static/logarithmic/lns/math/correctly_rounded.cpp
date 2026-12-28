@@ -337,6 +337,48 @@ int VerifyPowNearCutoff(bool report) {
 	return fails;
 }
 
+// pow(lns, lns) with z = k y next to a half-integer (#2329, from QA sweep #2334). y is not exact in a
+// double: the log domain takes z = k yd, with yd = exp2(j 2^-rbits) from libm, off by about |z| 2^-52, and is sure of the nearest
+// integer only beyond its margin of |z| 2^-50. Here |z| is near 2^45, so that margin is about 2^-5,
+// and the search keeps the pairs where the double z, decided with a margin of |z| 2^-60 + 2^-60
+// instead, would give an integer the exact z does not round to. Each must be decided correctly; the
+// search must find some, or the test checks nothing.
+int VerifyPowNearHalf(bool report) {
+	using L = lns<48, 40, std::uint64_t>;
+	int fails = 0, found = 0;
+	std::mt19937_64 rng(2329);
+	// k's significand near 2 and y's near 1: the error of yd, scaled by k, is then near a unit of z's
+	// last place, and the double z can fall one unit on the wrong side of a half-integer
+	std::uniform_real_distribution<double> uk(20.96, 21.0), uy(24.0, 24.01);
+	for (unsigned i = 0; i < 400000u && found < 8; ++i) {
+		const int64_t k = static_cast<int64_t>(std::exp2(uk(rng)));
+		L x;
+		lr::encodeInt(k, false, x);
+		double v = std::exp2(uy(rng));
+		if (rng() & 1u) v = -v;
+		const L y(v);
+		int64_t j = 0;
+		lr::exponentInt64(y, j);
+		double yd = std::exp2(static_cast<double>(j) / std::ldexp(1.0, 40));   // as pow.hpp takes it
+		if (y.sign()) yd = -yd;
+		const double z = yd * static_cast<double>(k);
+		const double n = std::floor(z + 0.5);
+		if (std::fabs(z - n) >= 0.5 - (std::fabs(z) * 0x1p-60 + 0x1p-60)) continue;   // a cut margin would decide it too
+		if (std::fabs(z - n) < 0.5 - std::fabs(z) * 0x1p-48) continue;                 // far from a half-integer
+		const L want = pow_reference(x, value_of(y), false);
+		L fast;
+		lr::encodeInt(static_cast<int64_t>(n), false, fast);
+		if (fast == want) continue;
+		++found;
+		if (!check_pow("lns<48,40>", "pow near a half-integer", x, pow(x, y), want, report)) ++fails;
+	}
+	if (found < 4) {
+		++fails;
+		if (report) std::cout << "FAIL pow near a half-integer: only " << found << " cases found\n";
+	}
+	return fails;
+}
+
 // a Wrapping layout: a result past double's range is maxpos (maxneg) or zero, as libm's inf or 0
 // converted, and within it the exponent wraps by the range rule, as the conversion of the double did
 int VerifyPowWrapping(bool report) {
@@ -434,6 +476,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPow<L48w>("lns<48,40>", 200, reportTestCases), "lns<48,40> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowWrapping(reportTestCases), "lns<16,5,Wrapping> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowNearCutoff(reportTestCases), "lns<40,30,Wrapping> pow near a cutoff", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowNearHalf(reportTestCases), "lns<48,40> pow near a half-integer", test_tag);
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> sampled", test_tag);

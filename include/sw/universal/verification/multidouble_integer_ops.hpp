@@ -127,6 +127,25 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			check(!std::signbit(double(z - nz)) && !std::signbit(double(z - Real(0.0))), "0 - (-0) and 0 - 0 are +0");
 			check(!std::signbit(double(w - x)) && !std::signbit(double(x - w)), "an exact cancellation is +0");
 		}
+		// NaN and the infinities against a wide integer with more bits than the type holds (#2329, from
+		// QA sweep #2334): NaN is unordered and propagates, inf - w = inf and w - inf = -inf. The order
+		// helper reports NaN apart from every sign, and a non-finite x skips the exact expansion
+		{
+			const Wide w = (static_cast<Wide>(1) << 120) + 12345;
+			const Real nan(std::numeric_limits<double>::quiet_NaN()), inf(std::numeric_limits<double>::infinity());
+			auto isnan_ = [](const Real& v) { return std::isnan(double(v)); };
+			auto isinf_ = [](const Real& v, bool negative) { const double d = double(v); return std::isinf(d) && std::signbit(d) == negative; };
+			check(!(nan == w) && nan != w && !(w == nan) && w != nan, "NaN == w is false, NaN != w is true");
+			check(!(nan < w) && !(nan > w) && !(nan <= w) && !(nan >= w), "NaN is unordered against w");
+			check(!(w < nan) && !(w > nan) && !(w <= nan) && !(w >= nan), "w is unordered against NaN");
+			check(isnan_(nan + w) && isnan_(nan - w) && isnan_(w + nan) && isnan_(w - nan), "NaN + w, NaN - w, w + NaN, w - NaN are NaN");
+			check(inf > w && w < inf && inf != w && !(inf == w) && inf >= w && !(inf <= w), "inf is above w");
+			check(-inf < w && w > -inf && -inf != w && !(-inf == w) && -inf <= w && !(-inf >= w), "-inf is below w");
+			check(isinf_(inf - w, false) && isinf_(inf + w, false) && isinf_(-inf + w, true) && isinf_(-inf - w, true), "inf +- w keeps the infinity");
+			check(isinf_(w - inf, true) && isinf_(w + inf, false) && isinf_(w - (-inf), false), "w - inf is -inf, w + inf is inf");
+			Real y = inf; y -= w; check(isinf_(y, false), "y = inf; y -= w is inf");
+			y = nan; y += w; check(isnan_(y), "y = NaN; y += w is NaN");
+		}
 		nrOfFailedTests += VerifyWideIntegerResiduals<Real, Wide>(tag, reportTestCases);
 		return nrOfFailedTests;
 	}
