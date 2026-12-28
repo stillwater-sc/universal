@@ -19,6 +19,8 @@ class numeric_limits<sw::universal::valid<nbits, es, bt>> {
 	static Valid                        epsilon() noexcept { return Valid(std::numeric_limits<Posit>::epsilon()); }
 	static Valid                        round_error() noexcept { return Valid(Posit(0.5)); }
 	static Valid                        denorm_min() noexcept { return min(); }
+	// has_infinity is false: infinity() is the closed maxpos, though valid's end tiles (maxpos, inf)
+	// and (-inf, -maxpos) reach past it
 	static Valid                        infinity() noexcept { return max(); }
 	static Valid                        quiet_NaN() noexcept { return Valid(Posit(sw::universal::SpecificValue::nar)); }
 	static Valid                        signaling_NaN() noexcept { return quiet_NaN(); }
@@ -41,7 +43,9 @@ class numeric_limits<sw::universal::valid<nbits, es, bt>> {
 	static constexpr bool               is_modulo         = false;
 	static constexpr bool               traps             = false;
 	static constexpr bool               tinyness_before   = false;
-	static constexpr float_round_style  round_style       = round_to_nearest;
+	// a valid does not round to nearest: every operation encloses its exact result outward, to the
+	// tiles that hold it, which no float_round_style names (#2336)
+	static constexpr float_round_style  round_style       = round_indeterminate;
 };
 
 }  // namespace std

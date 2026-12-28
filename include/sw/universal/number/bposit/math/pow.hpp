@@ -7,7 +7,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
-// range fits the quad-double engine; the evaluation in double of phase 1 serves the rest.
+// range fits the quad-double engine, and in efloat past it (efloat_engine.hpp, #2336).
 //
 // pow(x, y) with x != 0 is finite and nonzero, so it saturates.  pow(0, y) is 0 for y > 0,
 // 1 for y = 0, and a pole (NaR) for y < 0.  A negative base needs an integer exponent, and
@@ -21,28 +21,30 @@
 
 namespace sw { namespace universal {
 
-namespace bposit_shim {
-template<typename BPosit>
-BPosit pow(double x, double y) {
-	if (x != x || y != y) return BPosit(SpecificValue::nar);
-	if (x == 0.0) {
-		if (y > 0.0) return BPosit(0);
-		if (y == 0.0) return BPosit(1);
-		return BPosit(SpecificValue::nar);
-	}
-	const double r = std::pow(x, y);
-	if (r != r) return BPosit(SpecificValue::nar);
-	const bool negative = (x < 0.0) && (std::fmod(y, 2.0) != 0.0);
-	return nonzero<BPosit>(r, negative);
-}
-} // namespace bposit_shim
-
 namespace bposit_math {
 
 // y log x in double-double, for x > 0 and y exact: the range screen past double and the dd stage
 // (#2315).  log_dd is within 2^-96 of log x, relative, so the product is within |y log x| 2^-96.
 template<typename BP>
 dd ylogx_dd(const dd& y, const BP& x) { return y * log_dd(to_dd(x)); }
+
+// x^y past the quad-double engine's range (#2336), in efloat. yarg(W) is the exponent as an efloat,
+// exact; parity is y's (-1: not an integer, 0: even, 1: odd) and ysign its sign (0 for y = 0).
+// x^y with x != 0 is finite and nonzero, so an efloat overflow or underflow saturates.
+template<typename BP, typename Y>
+BP pow_wide(const BP& x, Y&& yarg, int parity, int ysign) {
+	if (x.isnar()) return x;
+	if (ysign == 0) return BP(1);
+	if (x.iszero()) return (ysign > 0) ? BP(0) : BP(SpecificValue::nar);
+	if (x.isneg() && parity < 0) return BP(SpecificValue::nar);
+	if (x.isone()) return x;
+	const bool negative = x.isneg() && parity == 1;
+	const BP ax = abs(x);
+	return wide::evaluate<BP>([&](unsigned W) {
+		const wide::efloat_t v = sw::universal::pow(wide::argument(ax, W), yarg(W));
+		return negative ? -v : v;
+	}, wide::Saturation::both);
+}
 
 // x^y for an exact exponent: y as a quad-double, its parity (-1: not an integer, 0: even,
 // 1: odd), and as a double, exact when y_exact is set
@@ -58,7 +60,11 @@ BP pow_exact(const BP& x, const qd& yq, int parity, double yd, bool y_exact) {
 		if (ax.isone()) return BP(1);
 		return ((ax > BP(1)) == (yd > 0.0)) ? BP(SpecificValue::maxpos) : BP(SpecificValue::minpos);
 	}
-	if constexpr (!qd_engine<BP>) { return bposit_shim::pow<BP>(double(x), yd); }
+	if constexpr (!qd_engine<BP>) {
+		// yd is exact here: pow(x, BP) takes pow_wide directly, since its y can lie past double
+		auto yarg = [&](unsigned W) { wide::efloat_t e(yd); e.set_precision(W < 64u ? 64u : W); return e; };
+		return pow_wide(x, yarg, parity, (yd > 0.0) ? 1 : -1);
+	}
 	else {
 		const bool negative = x.isneg() && parity == 1;
 		const BP ax = abs(x);
@@ -104,7 +110,13 @@ BP pow_exact(const BP& x, const qd& yq, int parity, double yd, bool y_exact) {
 template<unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> pow(const bposit<nbits, rs, es, bt>& x, const bposit<nbits, rs, es, bt>& y) {
 	using BP = bposit<nbits, rs, es, bt>;
-	return pow_exact<engine::libm_then_qd>(x, to_qd(y), integer_parity(y), double(y), exact_in_double<BP>);
+	if constexpr (!qd_engine<BP>) {
+		// past double's range y has no qd or double value
+		if (y.isnar()) return y;
+		auto yarg = [&](unsigned W) { return wide::argument(y, W < 64u ? 64u : W); };
+		return pow_wide(x, yarg, integer_parity(y), y.iszero() ? 0 : (y.isneg() ? -1 : 1));
+	}
+	else return pow_exact<engine::libm_then_qd>(x, to_qd(y), integer_parity(y), double(y), exact_in_double<BP>);
 }
 
 } // namespace bposit_math

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -58,8 +60,11 @@ class valid {
 
 	// Span two poxels; reversed or NaR bounds produce NaR.
 	// Example: valid<8, 1> v(poxel<8, 1>(1), poxel<8, 1>(2));
-	valid(const poxel_type& lower, const poxel_type& upper) noexcept { assign(lower, upper); }
-	valid(const posit_type& lower, const posit_type& upper, bool lowerOpen = false, bool upperOpen = false) noexcept {
+	// the constructors that may reach setnar() value-initialize the ends first: the members are
+	// trivial, and setnar() sets single bits of them
+	valid(const poxel_type& lower, const poxel_type& upper) noexcept : _loPxl{}, _hiPxl{} { assign(lower, upper); }
+	valid(const posit_type& lower, const posit_type& upper, bool lowerOpen = false, bool upperOpen = false) noexcept
+	    : _loPxl{}, _hiPxl{} {
 		setinterval(lower, upper, lowerOpen, upperOpen);
 	}
 
@@ -68,7 +73,7 @@ class valid {
 
 	template<typename Lower, typename Upper,
 	         std::enable_if_t<std::is_arithmetic_v<Lower> && std::is_arithmetic_v<Upper>, int> = 0>
-	valid(Lower lower, Upper upper) noexcept {
+	valid(Lower lower, Upper upper) noexcept : _loPxl{}, _hiPxl{} {
 		if constexpr (std::is_integral_v<Lower> && std::is_integral_v<Upper>) {
 			// unary + promotes bool and the character types, which std::cmp_greater rejects, to
 			// int or unsigned (#2080); the standard integer types pass through unchanged
@@ -127,26 +132,40 @@ class valid {
 		return valid_sign::undecidable;
 	}
 
+	// The infimum and supremum in Real, rounded outward: lower() rounds down and upper() up, so
+	// [lower(), upper()] encloses the valid in any Real (#2336: they rounded to nearest, inward
+	// half the time). An unbounded end is -+infinity, or Real's lowest() and max() for an integral
+	// Real, which has no infinity; NaR is a quiet NaN, or 0 for an integral Real.
 	template<typename Real = double>
 	Real lower() const noexcept {
-		return isnar() ? std::numeric_limits<Real>::quiet_NaN() : _loPxl.template lower<Real>();
+		if (isnar()) return std::numeric_limits<Real>::quiet_NaN();
+		const end e = lo_end();
+		if (e.infinity != 0) return unbounded<Real>(false);
+		return directed<Real>(e.key, false);
 	}
 
 	template<typename Real = double>
 	Real upper() const noexcept {
-		return isnar() ? std::numeric_limits<Real>::quiet_NaN() : _hiPxl.template upper<Real>();
+		if (isnar()) return std::numeric_limits<Real>::quiet_NaN();
+		const end e = hi_end();
+		if (e.infinity != 0) return unbounded<Real>(true);
+		return directed<Real>(e.key, true);
 	}
 
-	// Test membership, respecting open endpoints.
-	// Example: v.contains(1.5);
+	// Test membership, respecting open endpoints, exactly: the tiles from lo_key() to hi_key() are
+	// the valid, and poxel_type(value) is the tile that holds the value, so no rounding is involved
+	// (#2336: comparing with the bounds rounded into Real gave [0.5, 0.75].contains(0) on
+	// valid<8,1>, through an integral Real's infinity of 0). An infinity or a NaN is not a member.
 	template<typename Real>
 	bool contains(Real value) const noexcept {
 		if (isnar())
 			return false;
-
-		const Real l = lower<Real>();
-		const Real u = upper<Real>();
-		return (lower_open() ? l < value : l <= value) && (upper_open() ? value < u : value <= u);
+		if constexpr (std::is_floating_point_v<Real>) {
+			if (value != value || value == std::numeric_limits<Real>::infinity() || value == -std::numeric_limits<Real>::infinity())
+				return false;
+		}
+		const key_type key = poxel_type(value).key();
+		return lo_key() <= key && key <= hi_key();
 	}
 
 	valid& setnar() noexcept {
@@ -180,7 +199,7 @@ class valid {
 	static valid entire() noexcept { return from_keys(-kmax, kmax); }
 
 	static valid nar() noexcept {
-		valid result;
+		valid result{};   // value-initialized: the members are trivial, and setnar sets single bits
 		return result.setnar();
 	}
 
@@ -203,13 +222,16 @@ class valid {
 
 		const end a[2] = {lo_end(), hi_end()};
 		const end b[2] = {rhs.lo_end(), rhs.hi_end()};
+		// a point operand has one end: each corner product is formed once (#2336)
+		const unsigned na = same(a[0], a[1]) ? 1u : 2u, nb = same(b[0], b[1]) ? 1u : 2u;
 		key_type  lo   = kmax;
 		key_type  hi   = -kmax;
 
-		for (const end& x : a)
-			for (const end& y : b) {
-				lo = std::min(lo, combine(x, y, operation::mul, true));
-				hi = std::max(hi, combine(x, y, operation::mul, false));
+		for (unsigned i = 0; i < na; ++i)
+			for (unsigned j = 0; j < nb; ++j) {
+				const bounds r = combine_both(a[i], b[j], operation::mul);
+				lo = std::min(lo, r.lo);
+				hi = std::max(hi, r.hi);
 			}
 
 		assign_keys(lo, hi);
@@ -224,24 +246,36 @@ class valid {
 		if (isnar() || rhs.isnar())
 			return setnar();
 		if (rhs.contains_zero()) {
-			*this = rhs.iszero() ? nar() : entire();
+			if (rhs.iszero()) {
+				*this = nar();
+				return *this;
+			}
+			// a closed zero end is not a divisor: x / [0, b] is x / (0, b], whose ends the open-zero
+			// path below handles, so 1 / [0, 1] is [1, inf), not entire() (#2336)
+			if (rhs.lo_key() == key_type(0))
+				return *this /= from_keys(key_type(1), rhs.hi_key());
+			if (rhs.hi_key() == key_type(0))
+				return *this /= from_keys(rhs.lo_key(), key_type(-1));
+			*this = entire();   // zero inside: the quotient wraps around infinity (#2001)
 			return *this;
 		}
 
 		const end a[2] = {lo_end(), hi_end()};
 		const end b[2] = {rhs.lo_end(), rhs.hi_end()};
+		const unsigned na = same(a[0], a[1]) ? 1u : 2u, nb = same(b[0], b[1]) ? 1u : 2u;
 		key_type  lo   = kmax;
 		key_type  hi   = -kmax;
 
-		for (unsigned i = 0; i < 2; ++i)
-			for (unsigned j = 0; j < 2; ++j) {
+		for (unsigned i = 0; i < na; ++i)
+			for (unsigned j = 0; j < nb; ++j) {
 				const end& x           = a[i];
 				const end& y           = b[j];
 				const int  divisorSign = y.open && y.key == key_type(0) ? (j == 0 ? 1 : -1) : 0;
 				const int  dividendSign = x.open && x.key == key_type(0) ? (i == 0 ? 1 : -1) : 0;
 
-				lo = std::min(lo, combine(x, y, operation::div, true, divisorSign, dividendSign));
-				hi = std::max(hi, combine(x, y, operation::div, false, divisorSign, dividendSign));
+				const bounds r = combine_both(x, y, operation::div, divisorSign, dividendSign);
+				lo = std::min(lo, r.lo);
+				hi = std::max(hi, r.hi);
 			}
 
 		assign_keys(lo, hi);
@@ -266,7 +300,20 @@ class valid {
 	}
 
 	friend bool operator>(const valid& lhs, const valid& rhs) noexcept { return rhs < lhs; }
-	friend bool operator<=(const valid& lhs, const valid& rhs) noexcept { return lhs < rhs || lhs == rhs; }
+	// certainly less or equal, as < is certainly less: every member of lhs is <= every member of
+	// rhs, sup(lhs) <= inf(rhs). Where the two touch, at a closed or an open end, that holds. NaR and
+	// an unbounded end are unordered (the user's decision on #2336: <= was < or ==, so V(1) <= [1,2]
+	// was false and NaR <= NaR true). x <= y is no longer x < y || x == y: [1,2] <= [1,2] is false.
+	friend bool operator<=(const valid& lhs, const valid& rhs) noexcept {
+		if (lhs.isnar() || rhs.isnar())
+			return false;
+		if (lhs._hiPxl.key() == kmax || rhs._loPxl.key() == -kmax)
+			return false;
+
+		const key_type upper = lhs._hiPxl.key() + key_type(lhs._hiPxl.ubit());
+		const key_type lower = rhs._loPxl.key() - key_type(rhs._loPxl.ubit());
+		return upper <= lower;
+	}
 	friend bool operator>=(const valid& lhs, const valid& rhs) noexcept { return rhs <= lhs; }
 
 	friend valid square(const valid& value) noexcept {
@@ -327,35 +374,73 @@ class valid {
 		if (value.isnar())
 			return value;
 
+		// The alternating Taylor series of cos in s = x^2: the partial sum to s^14 lies above cos and
+		// the one to s^15 below. The coefficients 1/(2j)! are built once per type, and the sum to s^15
+		// is the sum to s^14 plus its last term, so one Horner chain serves both (#2336: 15 interval
+		// divisions and two chains per call, 36 us at valid<32,2>).
 		constexpr int upperTerms = 14;
-		const valid   s          = square(value);
-		valid         coefficients[upperTerms + 2];
+		static const auto coefficients = [] {
+			std::array<valid, upperTerms + 2> c{};
+			c[0] = valid(1);
+			for (int j = 1; j <= upperTerms + 1; ++j)
+				c[j] = c[j - 1] / valid((2 * j - 1) * (2 * j));
+			return c;
+		}();
+		auto term = [&](int j) { return (j % 2) ? -coefficients[j] : coefficients[j]; };
+		const valid s = square(value);
 
-		coefficients[0] = valid(1);
-		for (int j = 1; j <= upperTerms + 1; ++j)
-			coefficients[j] = coefficients[j - 1] / valid((2 * j - 1) * (2 * j));
-
-		auto partial = [&](int m) {
-			valid result = (m % 2) ? -coefficients[m] : coefficients[m];
-			for (int j = m - 1; j >= 0; --j)
-				result = result * s + ((j % 2) ? -coefficients[j] : coefficients[j]);
-			return result;
-		};
-
-		const valid lo = partial(upperTerms + 1);
-		const valid hi = partial(upperTerms);
+		valid hi = term(upperTerms);
+		for (int j = upperTerms - 1; j >= 0; --j)
+			hi = hi * s + term(j);
+		const valid s2 = s * s, s4 = s2 * s2, s8 = s4 * s4;   // s >= 0: its powers are tight
+		const valid s15 = s8 * s4 * s2 * s;
+		const valid lo = hi + term(upperTerms + 1) * s15;
 		return intersect(from_keys(lo._loPxl.key(), hi._hiPxl.key()), valid(poxel_type(-1), poxel_type(1)));
 	}
 
   private:
-	poxel_type _loPxl{};
-	poxel_type _hiPxl{};
+	// trivially default constructible, as poxel and posit are: no member initializers (#2336)
+	poxel_type _loPxl;
+	poxel_type _hiPxl;
 
 	struct end {
 		key_type key;
 		int      infinity;
 		bool     open;
 	};
+	struct bounds {
+		key_type lo;
+		key_type hi;
+	};
+
+	static bool same(const end& x, const end& y) noexcept { return x.key == y.key && x.infinity == y.infinity && x.open == y.open; }
+
+	// the lattice point of an even key in Real, rounded down or up: the nearest Real, stepped once
+	// when it lies on the wrong side, which the tile that holds it tells exactly
+	template<typename Real>
+	static Real directed(const key_type& key, bool up) noexcept {
+		if constexpr (std::is_integral_v<Real>) {
+			// through long double, rounded the same way: floor and ceil of it are those of the point
+			// wherever the integer fits long double's significand
+			const long double v = directed<long double>(key, up);
+			const long double r = up ? std::ceil(v) : std::floor(v);
+			if (!(r < static_cast<long double>(std::numeric_limits<Real>::max()))) return std::numeric_limits<Real>::max();
+			if (!(r > static_cast<long double>(std::numeric_limits<Real>::lowest()))) return std::numeric_limits<Real>::lowest();
+			return static_cast<Real>(r);
+		}
+		else {
+			Real r = point_pxl(key).template lower<Real>();   // to nearest
+			const key_type at = poxel_type(r).key();
+			if (up && at < key) r = std::nextafter(r, std::numeric_limits<Real>::infinity());
+			if (!up && at > key) r = std::nextafter(r, -std::numeric_limits<Real>::infinity());
+			return r;
+		}
+	}
+	template<typename Real>
+	static Real unbounded(bool up) noexcept {
+		if constexpr (std::numeric_limits<Real>::has_infinity) return up ? std::numeric_limits<Real>::infinity() : -std::numeric_limits<Real>::infinity();
+		else return up ? std::numeric_limits<Real>::max() : std::numeric_limits<Real>::lowest();
+	}
 
 	enum class operation {
 		add,
@@ -372,7 +457,7 @@ class valid {
 	}
 
 	static valid from_keys(const key_type& lo, const key_type& hi) noexcept {
-		valid result;
+		valid result{};
 		result.assign_keys(lo, hi);
 		return result;
 	}
@@ -479,6 +564,24 @@ class valid {
 		}
 		return resultSign > 0 ? kmax : -kmax;
 	}
+	// combine() for both bounds of one corner, with the poxel operation formed once (#2336)
+	static bounds combine_both(const end& x, const end& y, operation op, int divisorSign = 0, int dividendSign = 0) noexcept {
+		if (x.infinity == 0 && y.infinity == 0 && !(op == operation::div && y.key == key_type(0))) {
+			const poxel_type xPxl = point_pxl(x.key);
+			const poxel_type yPxl = point_pxl(y.key);
+			const poxel_type resultPxl = (op == operation::add) ? xPxl + yPxl : (op == operation::mul) ? xPxl * yPxl : xPxl / yPxl;
+			if (resultPxl.isnar())
+				return {-kmax, kmax};
+			const key_type key    = clamp_key(resultPxl.key());
+			const bool     strict = (op == operation::add) ? (x.open || y.open)
+			                                               : ((x.open && y.key != key_type(0)) || (y.open && x.key != key_type(0)));
+			if (strict && !odd(key))
+				return {key + key_type(1), key - key_type(1)};
+			return {key, key};
+		}
+		return {combine(x, y, op, true, divisorSign, dividendSign), combine(x, y, op, false, divisorSign, dividendSign)};
+	}
+
 	// Locate the poxel containing the root of an exact lattice point.
 	// Example: sqrt_key(key_type(8)).
 	static key_type sqrt_key(const key_type& valueKey) noexcept {

@@ -192,6 +192,25 @@ int VerifySpecialCases(bool report) {
 	return fails;
 }
 
+// es = 20: a 2 MB quire, which fdp and fdp_stride built on the stack and quire::operator+= copied
+// there several times per term; both crashed until #2336. The quire now lives on the heap and is
+// changed in place. The sums are exact by construction: each check reaches the opposite-sign paths
+// (the operand larger or smaller than the running sum) and a cancellation to a tiny residue.
+int VerifyWideExponent(bool report) {
+	using B = sw::universal::bposit<64, 4, 20>;
+	using sw::universal::SpecificValue;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL bposit<64,4,20> " << what << '\n'; } };
+	const B big = B::pow2(1000000), one(1), three(3), minpos(SpecificValue::minpos), maxpos(SpecificValue::maxpos);
+	expect(sw::universal::fdp(std::vector<B>{ one, -big, three }, std::vector<B>{ one, one, -one }) == -big, "1 - 2^1000000 - 3 rounds to -2^1000000");
+	expect(sw::universal::fdp(std::vector<B>{ big, -big, three }, std::vector<B>{ big, big, one }) == three, "2^2000000 - 2^2000000 + 3 is 3");
+	expect(sw::universal::fdp(std::vector<B>{ maxpos, -maxpos, minpos }, std::vector<B>{ one, one, one }) == minpos, "maxpos - maxpos + minpos is minpos");
+	expect(sw::universal::fdp(std::vector<B>{ three, -B(7) }, std::vector<B>{ B(5), B(2) }) == one, "3 * 5 - 7 * 2 is 1");
+	const std::vector<B> x{ one, B(100), B(2), B(100), B(3) };
+	expect(sw::universal::fdp_stride(5, x, 2, x, 2) == B(14), "fdp_stride over every other element: 1 + 4 + 9");
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -230,6 +249,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyResidue<bposit16>(reportTestCases),   "bposit16",       "tiny residue");
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyResidue<bposit32>(reportTestCases),   "bposit32",       "tiny residue");
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyResidue<bposit64>(reportTestCases),   "bposit64",       "tiny residue");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent(reportTestCases),            "bposit<64,4,20>", "a 2 MB quire");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomDotProducts<B8>(400, reportTestCases),       "bposit<8,4,0>",  "random dot products");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomDotProducts<bposit16>(400, reportTestCases), "bposit16",       "random dot products");
 #endif

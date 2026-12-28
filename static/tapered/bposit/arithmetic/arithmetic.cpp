@@ -11,7 +11,8 @@
 // product of these significands is exact in a double, and where a quotient is not, the
 // double rounding is innocuous because 53 >= 2 s + 2 for an s-bit significand (Figueroa)
 // -- s = fbits + 1 <= 25 for every configuration checked against this reference.
-// bposit<64,6,5> has 57-bit significands, so it is checked by exact identities instead.
+// bposit<64,6,5> has 57-bit significands, so it is checked by exact identities and, where the
+// compiler has __int128, against an exact 128-bit reference.
 #include <universal/utility/directives.hpp>
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -40,9 +41,9 @@ bool check(Op op, const B& a, const B& b, bool report, int& fails) {
 }
 
 // every pair of encodings, every operator
-template<unsigned nbits, unsigned rs, unsigned es>
+template<unsigned nbits, unsigned rs, unsigned es, typename bt = std::uint16_t>
 int VerifyExhaustive(bool report) {
-	using B = sw::universal::bposit<nbits, rs, es, std::uint16_t>;
+	using B = sw::universal::bposit<nbits, rs, es, bt>;
 	static_assert(B::fbits + 1 <= 25, "the double reference needs 53 >= 2 s + 2");
 	int fails = 0;
 	const unsigned N = 1u << nbits;
@@ -70,6 +71,102 @@ int VerifySampled(unsigned count, bool report) {
 	}
 	return fails;
 }
+
+#if defined(__SIZEOF_INT128__)
+// An exact reference for 64-bit b-posits, independent of blocktriple (#2336): the operands' integer
+// significands combined in 128 bits, then rounded once by the encoder, which api.cpp checks against
+// the reference encodings. A significand has at most 62 bits, so a product or an aligned sum fits;
+// an addend more than 64 bits below the other is replaced by a sticky 1, far below the rounding.
+__extension__ typedef unsigned __int128 u128;   // __extension__: no -Wpedantic warning
+__extension__ typedef __int128 i128;
+
+template<typename B>
+B round128(bool neg, u128 M, int E, bool sticky) {   // (-1)^neg (M + sticky) 2^E, M > 0
+	int msb = 127;
+	while (((M >> msb) & 1u) == 0u) --msb;
+	std::uint64_t frac;
+	unsigned q;
+	if (msb <= 63) { frac = static_cast<std::uint64_t>(M) & ((msb == 0) ? 0ull : ((std::uint64_t(1) << msb) - 1u)); q = static_cast<unsigned>(msb); }
+	else {
+		const int drop = msb - 63;
+		frac = static_cast<std::uint64_t>(M >> drop) & ((std::uint64_t(1) << 63) - 1u);
+		q = 63u;
+		sticky = sticky || (M & ((u128(1) << drop) - 1u)) != 0u;
+	}
+	B r;
+	r.setbits(B::encode(neg, msb + E, frac, q, sticky));
+	return r;
+}
+
+template<typename B>
+B reference128(Op op, const B& a, const B& b) {
+	using sw::universal::SpecificValue;
+	if (a.isnar() || b.isnar() || (op == Op::div && b.iszero())) return B(SpecificValue::nar);
+	const B bb = (op == Op::sub) ? -b : b;
+	if (op == Op::mul && (a.iszero() || bb.iszero())) return B(0);
+	if (op == Op::div && a.iszero()) return B(0);
+	if (op == Op::add || op == Op::sub) {
+		if (a.iszero()) return bb;
+		if (bb.iszero()) return a;
+	}
+	const auto da = a.decode_fields(), db = bb.decode_fields();
+	const std::uint64_t sa = (std::uint64_t(1) << da.nf) | da.frac, sb = (std::uint64_t(1) << db.nf) | db.frac;
+	const int ea = da.scale - static_cast<int>(da.nf), eb = db.scale - static_cast<int>(db.nf);
+	switch (op) {
+	case Op::mul: return round128<B>(da.negative != db.negative, u128(sa) * sb, ea + eb, false);
+	case Op::div: {
+		const u128 n = u128(sa) << 64;
+		const u128 q = n / sb, r = n % sb;
+		return round128<B>(da.negative != db.negative, q, ea - eb - 64, r != 0u);
+	}
+	default: {
+		// align at the lower exponent, or keep the smaller as a sticky 1 64 bits below the larger
+		const bool aFirst = (da.scale > db.scale) || (da.scale == db.scale && sa >= sb);
+		const auto& hi = aFirst ? da : db; const auto& lo = aFirst ? db : da;
+		const std::uint64_t shi = aFirst ? sa : sb, slo = aFirst ? sb : sa;
+		const int ehi = aFirst ? ea : eb, elo = aFirst ? eb : ea;
+		i128 H, L;
+		int E;
+		if (ehi - elo <= 64) { E = elo; H = i128(u128(shi) << (ehi - elo)); L = i128(slo); }
+		else { E = ehi - 64; H = i128(u128(shi) << 64); L = 1; }
+		const i128 sum = (hi.negative ? -H : H) + (lo.negative ? -L : L);
+		if (sum == 0) return B(0);
+		return round128<B>(sum < 0, static_cast<u128>(sum < 0 ? -sum : sum), E, false);
+	}
+	}
+}
+
+// random pairs, every operator, against reference128: encodings from the whole range, and operands
+// of close magnitude for the cancellations
+template<typename B>
+int Verify128(unsigned count, bool report) {
+	int fails = 0;
+	std::uint64_t state = 0x9E3779B97F4A7C15ull;
+	auto next = [&]() { state = state * 6364136223846793005ull + 1442695040888963407ull; return state; };
+	for (unsigned k = 0; k < count; ++k) {
+		B a; a.setbits(next() >> (64 - B::nbits));
+		B b;
+		if (k % 4 == 0) b.setbits(a.raw() + (next() % 9) - 4);    // within a few encodings of a
+		else b.setbits(next() >> (64 - B::nbits));
+		for (Op op : { Op::add, Op::sub, Op::mul, Op::div }) {
+			B got(0);
+			switch (op) {
+			case Op::add: got = a + b; break;
+			case Op::sub: got = a - b; break;
+			case Op::mul: got = a * b; break;
+			case Op::div: got = a / b; break;
+			}
+			const B want = reference128(op, a, b);
+			if (got.raw() != want.raw()) {
+				++fails;
+				if (report && fails < 10) std::cerr << "FAIL " << sw::universal::type_tag(a) << ' ' << a.raw() << " op" << int(op) << ' ' << b.raw()
+				                                    << " = " << got.raw() << ", want " << want.raw() << '\n';
+			}
+		}
+	}
+	return fails;
+}
+#endif
 
 // bposit<64,6,5>: identities that need no reference
 int VerifyIdentities64(bool report) {
@@ -125,6 +222,15 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<8, 4, 0>(reportTestCases), "bposit<8,4,0>", "exhaustive + - * /");
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<8, 3, 1>(reportTestCases), "bposit<8,3,1>", "exhaustive + - * /");
 	nrOfFailedTestCases += ReportTestResult(VerifyIdentities64(reportTestCases), "bposit<64,6,5>", "identities");
+	// the library's default limbs, uint8_t, and a reference-checked case past 8 bits (#2336)
+	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<8, 4, 0, std::uint8_t>(reportTestCases), "bposit<8,4,0,uint8_t>", "exhaustive + - * /");
+	nrOfFailedTestCases += ReportTestResult(VerifySampled<16, 6, 5, std::uint8_t>(20000, reportTestCases), "bposit<16,6,5,uint8_t>", "sampled + - * /");
+#if defined(__SIZEOF_INT128__)
+	nrOfFailedTestCases += ReportTestResult(Verify128<sw::universal::bposit<64, 6, 5, std::uint64_t>>(20000, reportTestCases), "bposit<64,6,5>", "against a 128-bit reference");
+	nrOfFailedTestCases += ReportTestResult(Verify128<sw::universal::bposit<64, 6, 5, std::uint8_t>>(5000, reportTestCases), "bposit<64,6,5,uint8_t>", "against a 128-bit reference");
+	nrOfFailedTestCases += ReportTestResult(Verify128<sw::universal::bposit<64, 2, 0, std::uint32_t>>(5000, reportTestCases), "bposit<64,2,0>", "against a 128-bit reference");
+	nrOfFailedTestCases += ReportTestResult(Verify128<sw::universal::bposit<32, 6, 5, std::uint32_t>>(20000, reportTestCases), "bposit<32,6,5>", "against a 128-bit reference");
+#endif
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<8, 2, 2>(reportTestCases), "bposit<8,2,2>", "exhaustive + - * /");

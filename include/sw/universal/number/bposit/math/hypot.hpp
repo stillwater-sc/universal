@@ -7,8 +7,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
-// range fits the quad-double engine, |scale| <= 600; the evaluation in double of phase 1
-// (shim.hpp) serves the rest.  Libm, then double-double (#2321), then quad-double.
+// range fits the quad-double engine, |scale| <= 600, and in efloat past it
+// (efloat_engine.hpp, #2336).  Libm, then double-double (#2321), then quad-double.
 #include <cmath>
 #include <universal/number/bposit/math/qd_kernels.hpp>
 
@@ -20,7 +20,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> hypot(const bposit<nbits, rs, es, bt>& x, const bposit<nbits, rs, es, bt>& y) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar() || y.isnar()) return BP(SpecificValue::nar);
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::hypot(double(x), double(y))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::hypot(wide::argument(x, W), wide::argument(y, W)); }); }
 	else {
 		return evaluate_dd<E>(x, y, [](double a, double b) { return std::hypot(a, b); },
 		                      [](const dd& a, const dd& b) { return hypot_dd(a, b); },
@@ -32,7 +32,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> hypot(const bposit<nbits, rs, es, bt>& x, const bposit<nbits, rs, es, bt>& y, const bposit<nbits, rs, es, bt>& z) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar() || y.isnar() || z.isnar()) return BP(SpecificValue::nar);
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::hypot(double(x), double(y), double(z))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return wide::hypot3(x, y, z, W); }); }
 	else {
 		if constexpr (E == engine::libm_then_qd && BPOSIT_MATH_FAST_PATH && exact_in_double<BP>) {
 			if (auto r = from_libm<BP>(std::hypot(double(x), double(y), double(z)))) return *r;

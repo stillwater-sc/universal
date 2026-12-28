@@ -281,11 +281,9 @@ public:
 			// unsigned subtraction; only the larger operand contributes the result sign.
 			int cmp = compare_magnitude(rhs);
 			if (cmp < 0) {
-				// |rhs| > |*this|: swap, then subtract
-				accumulator_type old_accu = _accu;
-				reset();
-				place_blocktriple(rhs);
-				subtract_accumulator(old_accu);
+				// |rhs| > |*this|: |rhs| - |*this|, in place: a copy of the accumulator on the stack
+				// overflowed it at bposit<64,4,20>, whose quire is 2 MB (#2336)
+				reverse_subtract_blocktriple(rhs);
 				_sign = rhs.sign();
 			}
 			else if (cmp > 0) {
@@ -372,16 +370,13 @@ public:
 			else {
 				// determine which is larger: blockbinary's Unsigned < compares limb by limb (#2202)
 				const bool rhs_larger = _accu < rhs._accu;
+				// in place, limb by limb: blockbinary's -= forms a two's complement copy (#2336)
 				if (rhs_larger) {
-					// |rhs| > |this|: compute rhs - this (unsigned subtraction is
-					// correct via two's complement when minuend >= subtrahend)
-					accumulator_type result = rhs._accu;
-					result -= _accu;
-					_accu = result;
+					subtract_limbs(rhs._accu, true);   // |rhs| - |this|
 					_sign = rhs._sign;
 				}
 				else {
-					_accu -= rhs._accu;  // |this| > |rhs|: safe unsigned subtraction
+					subtract_limbs(rhs._accu, false);  // |this| - |rhs|
 				}
 			}
 		}
@@ -830,45 +825,144 @@ private:
 		scatter_to_accumulator(v, base, _accu);
 	}
 
+	// The accumulator is changed in place, a limb at a time, and only over the limbs an operand
+	// covers: an accumulator-sized temporary per operation cost O(qbits) for every term and, at
+	// bposit<64,4,20>, put several 2 MB copies on the stack (#2336).
+	static constexpr unsigned nrLimbs = accumulator_type::nrBlocks;
+	static constexpr std::uint64_t limbMask = (bitsInLimb == 64) ? ~std::uint64_t(0) : ((std::uint64_t(1) << bitsInLimb) - 1u);
+	static constexpr std::uint64_t topMask  = (qbits % bitsInLimb == 0) ? limbMask : ((std::uint64_t(1) << (qbits % bitsInLimb)) - 1u);
+
+	std::uint64_t limb(unsigned k) const noexcept { return static_cast<std::uint64_t>(_accu.block(k)); }
+	void setlimb(unsigned k, std::uint64_t x) noexcept { _accu.setblock(k, static_cast<LimbType>(x)); }
+
+	// a + b + carry in one limb; carry is 0 or 1
+	static std::uint64_t add_limb(std::uint64_t a, std::uint64_t b, std::uint64_t& carry) noexcept {
+		if constexpr (bitsInLimb < 64) {
+			const std::uint64_t t = a + b + carry;
+			carry = t >> bitsInLimb;
+			return t & limbMask;
+		}
+		else {
+			const std::uint64_t t = a + b;
+			const std::uint64_t c1 = (t < a) ? 1u : 0u;
+			const std::uint64_t r = t + carry;
+			carry = c1 + ((r < t) ? 1u : 0u);
+			return r;
+		}
+	}
+	// a - b - borrow in one limb; borrow is 0 or 1
+	static std::uint64_t sub_limb(std::uint64_t a, std::uint64_t b, std::uint64_t& borrow) noexcept {
+		if constexpr (bitsInLimb < 64) {
+			const std::uint64_t t = a - b - borrow;   // wraps modulo 2^64: the top bit is the borrow
+			borrow = t >> 63;
+			return t & limbMask;
+		}
+		else {
+			const std::uint64_t d = a - b;
+			const std::uint64_t b1 = (a < b) ? 1u : 0u;
+			const std::uint64_t r = d - borrow;
+			borrow = b1 + ((d < borrow) ? 1u : 0u);
+			return r;
+		}
+	}
+
+	// the limbs [lo, hi] of the accumulator that a blocktriple's significand covers; false if none
+	template<unsigned fbits, BlockTripleOperator op, typename bt>
+	static bool window(const blocktriple<fbits, op, bt>& v, int base, unsigned& lo, unsigned& hi) noexcept {
+		constexpr int bfbits = static_cast<int>(blocktriple<fbits, op, bt>::bfbits);
+		const int first = (base > 0) ? base : 0;
+		const int last = (base + bfbits - 1 < static_cast<int>(qbits) - 1) ? base + bfbits - 1 : static_cast<int>(qbits) - 1;
+		if (first > last) return false;
+		(void)v;
+		lo = static_cast<unsigned>(first) / bitsInLimb;
+		hi = static_cast<unsigned>(last) / bitsInLimb;
+		return true;
+	}
+
+	// limb k of the significand of v placed at base: what scatter_to_accumulator would put there
+	template<unsigned fbits, BlockTripleOperator op, typename bt>
+	static std::uint64_t operand_limb(const blocktriple<fbits, op, bt>& v, int base, unsigned k) noexcept {
+		constexpr int bfbits = static_cast<int>(blocktriple<fbits, op, bt>::bfbits);
+		const int B = static_cast<int>(bitsInLimb);
+		const int at = static_cast<int>(k) * B;
+		int from = at - base, to = at + B - base;              // significand bits [from, to)
+		if (from < 0) from = 0;
+		if (to > bfbits) to = bfbits;
+		std::uint64_t r = 0;
+		for (int i = from; i < to; ++i) {
+			if (v.test(static_cast<unsigned>(i))) r |= std::uint64_t(1) << (base + i - at);
+		}
+		return (k == nrLimbs - 1u) ? (r & topMask) : r;
+	}
+
 	/// Add a blocktriple's magnitude to the accumulator (same sign case)
 	template<unsigned fbits, BlockTripleOperator op, typename bt>
 	void add_blocktriple(const blocktriple<fbits, op, bt>& v) {
-		accumulator_type temp{};
-		int base = accu_base_offset(v);
-		scatter_to_accumulator(v, base, temp);
-		_accu += temp;
-		// both are magnitudes below 2^qbits: the sum wrapped exactly when it is below an addend
-		if (_accu < temp) record_overflow();
+		const int base = accu_base_offset(v);
+		unsigned lo = 0, hi = 0;
+		if (!window(v, base, lo, hi)) return;
+		std::uint64_t carry = 0;
+		bool past_top = false;
+		// the carry out of bit qbits - 1: out of the top limb, or into its unused bits, which the
+		// limb store masks off, so the top limb is tested before it is stored
+		auto store = [&](unsigned k, std::uint64_t x) {
+			if (k == nrLimbs - 1u && (x & ~topMask) != 0u) past_top = true;
+			setlimb(k, x);
+		};
+		unsigned k = lo;
+		for (; k <= hi; ++k) store(k, add_limb(limb(k), operand_limb(v, base, k), carry));
+		for (; carry != 0u && k < nrLimbs; ++k) store(k, add_limb(limb(k), 0u, carry));
+		if (carry != 0u || past_top) record_overflow();
 	}
 
-	/// Subtract a blocktriple's magnitude from the accumulator (|*this| > |v| assumed)
-	/// NOTE: blockbinary::operator-= uses two's complement internally: a -= b computes
-	/// a + (~b + 1). For Unsigned blocks with a >= b, this yields (a - b + 2^n) mod 2^n = a - b,
-	/// which is mathematically correct. The caller must ensure |*this| >= |v|.
+	/// Subtract a blocktriple's magnitude from the accumulator (|*this| >= |v| assumed)
 	template<unsigned fbits, BlockTripleOperator op, typename bt>
 	void subtract_blocktriple(const blocktriple<fbits, op, bt>& v) {
-		accumulator_type temp{};
-		int base = accu_base_offset(v);
-		scatter_to_accumulator(v, base, temp);
-		_accu -= temp;
+		const int base = accu_base_offset(v);
+		unsigned lo = 0, hi = 0;
+		if (!window(v, base, lo, hi)) return;
+		std::uint64_t borrow = 0;
+		unsigned k = lo;
+		for (; k <= hi; ++k) setlimb(k, sub_limb(limb(k), operand_limb(v, base, k), borrow));
+		for (; borrow != 0u && k < nrLimbs; ++k) setlimb(k, sub_limb(limb(k), 0u, borrow));
 	}
 
-	/// Subtract another accumulator from this one (|*this| >= |other| required)
-	/// See subtract_blocktriple for explanation of unsigned two's complement correctness.
-	void subtract_accumulator(const accumulator_type& other) {
-		_accu -= other;
+	/// The accumulator becomes |v| - |*this| (|v| > |*this| assumed): |*this| lies below v's top limb
+	template<unsigned fbits, BlockTripleOperator op, typename bt>
+	void reverse_subtract_blocktriple(const blocktriple<fbits, op, bt>& v) {
+		const int base = accu_base_offset(v);
+		unsigned lo = 0, hi = 0;
+		if (!window(v, base, lo, hi)) return;
+		std::uint64_t borrow = 0;
+		for (unsigned k = 0; k <= hi; ++k) {
+			const std::uint64_t w = (k >= lo) ? operand_limb(v, base, k) : 0u;
+			setlimb(k, sub_limb(w, limb(k), borrow));
+		}
+	}
+
+	/// The accumulator becomes |*this| - |other| or, reversed, |other| - |*this|; the minuend is
+	/// the larger
+	void subtract_limbs(const accumulator_type& other, bool reversed) noexcept {
+		std::uint64_t borrow = 0;
+		for (unsigned k = 0; k < nrLimbs; ++k) {
+			const std::uint64_t a = limb(k), b = static_cast<std::uint64_t>(other.block(k));
+			setlimb(k, reversed ? sub_limb(b, a, borrow) : sub_limb(a, b, borrow));
+		}
 	}
 
 	/// Compare magnitude of *this against a blocktriple
 	/// Returns -1 if |*this| < |v|, 0 if equal, +1 if |*this| > |v|
 	template<unsigned fbits, BlockTripleOperator op, typename bt>
 	int compare_magnitude(const blocktriple<fbits, op, bt>& v) const {
-		accumulator_type temp{};
-		int base = accu_base_offset(v);
-		scatter_to_accumulator(v, base, temp);
-		// limb by limb (#2202): the bit-by-bit loop made opposite-sign accumulation ~8x slower
-		if (_accu < temp) return -1;
-		if (temp < _accu) return 1;
+		const int base = accu_base_offset(v);
+		unsigned lo = 0, hi = 0;
+		if (!window(v, base, lo, hi)) return _accu.none() ? 0 : 1;
+		for (unsigned k = nrLimbs - 1u; k > hi; --k) if (limb(k) != 0u) return 1;
+		for (unsigned k = hi + 1u; k-- > lo; ) {
+			const std::uint64_t a = limb(k), w = operand_limb(v, base, k);
+			if (a != w) return (a < w) ? -1 : 1;
+		}
+		for (unsigned k = lo; k-- > 0u; ) if (limb(k) != 0u) return 1;
 		return 0;
 	}
 

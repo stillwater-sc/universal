@@ -18,7 +18,10 @@ public:
 	static constexpr BPosit min()           { return BPosit(sw::universal::SpecificValue::minpos); }
 	static constexpr BPosit max()           { return BPosit(sw::universal::SpecificValue::maxpos); }
 	static constexpr BPosit lowest()        { return BPosit(sw::universal::SpecificValue::maxneg); }
-	// the gap above 1.0: the regime there is 2 bits, so fbits fraction bits
+	// the gap above 1.0: the regime there is 2 bits, so fbits fraction bits, and the gap is
+	// 2^-fbits. Where 2^-fbits lies below the range, rs 2^es < fbits (bposit<32,4,2>, <32,5,2>,
+	// <64,2,0>), the gap is not representable, and pow2 saturates: epsilon() is then minpos, the
+	// smallest positive b-posit, not the gap (the user's decision on #2336).
 	static constexpr BPosit epsilon()       { return BPosit::pow2(-static_cast<int>(BPosit::fbits)); }
 	static constexpr BPosit round_error()   { return BPosit::pow2(-1); }
 	static constexpr BPosit denorm_min()    { return BPosit(sw::universal::SpecificValue::minpos); }

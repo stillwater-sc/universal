@@ -7,7 +7,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every configuration.  fmod and remainder are computed exactly in
-// integers from the encodings' fields, by long division in chunks that fit 64 bits, and
+// integers from the encodings' fields, the power of two by modular exponentiation, and
 // rounded once: unlike IEEE floats, a b-posit remainder need not be representable, because
 // a tapered format has fewer fraction bits far below 1.  frac is x - trunc(x), one rounded
 // subtraction of b-posits.  The remainder of a division by zero, or of NaR, is NaR.
@@ -20,6 +20,33 @@ namespace sw { namespace universal {
 
 namespace bposit_math {
 
+// a b mod m for a, b < m < 2^62
+inline std::uint64_t mulmod(std::uint64_t a, std::uint64_t b, std::uint64_t m) noexcept {
+#if defined(__SIZEOF_INT128__)
+	__extension__ typedef unsigned __int128 wide_t;   // __extension__: no -Wpedantic warning
+	return static_cast<std::uint64_t>(static_cast<wide_t>(a) * b % m);
+#else
+	std::uint64_t r = 0;                              // double and add: every partial stays below 2^63
+	while (b != 0u) {
+		if (b & 1u) { r += a; if (r >= m) r -= m; }
+		a += a; if (a >= m) a -= m;
+		b >>= 1;
+	}
+	return r;
+#endif
+}
+
+// 2^d mod m, by repeated squaring: O(log d) steps, not O(d) (#2336)
+inline std::uint64_t pow2mod(unsigned d, std::uint64_t m) noexcept {
+	std::uint64_t result = 1u % m, base = 2u % m;
+	while (d != 0u) {
+		if (d & 1u) result = mulmod(result, base, m);
+		base = mulmod(base, base, m);
+		d >>= 1;
+	}
+	return result;
+}
+
 // x - n y, n = trunc(x / y) (fmod), or n = x / y rounded to nearest, ties to even (remainder)
 template<typename B>
 B remainder_exact(const B& x, const B& y, bool nearest) {
@@ -28,9 +55,14 @@ B remainder_exact(const B& x, const B& y, bool nearest) {
 	const B ax = abs(x), ay = abs(y);
 	if (ax < ay) {
 		if (!nearest) return x;
-		// n = 0 unless |x| is more than |y| / 2, and a tie (n = 0 or 1) goes to the even n = 0
-		const qd twice = sw::universal::mul_pwr2(to_qd(ax), 2.0), qy = to_qd(ay);
-		if (twice > qy) return x.isneg() ? x + ay : x - ay;          // one rounding of the exact x -+ |y|
+		// n = 0 unless |x| is more than |y| / 2, and a tie (n = 0 or 1) goes to the even n = 0.
+		// Decided on the fields, exactly: through qd, a configuration past double's range compared
+		// two infinities (#2336)
+		const auto fx = ax.decode_fields(), fy = ay.decode_fields();
+		const std::uint64_t sx = ((std::uint64_t(1) << fx.nf) | fx.frac) << (63u - fx.nf);
+		const std::uint64_t sy = ((std::uint64_t(1) << fy.nf) | fy.frac) << (63u - fy.nf);
+		const bool more_than_half = (fx.scale + 1 > fy.scale) || (fx.scale + 1 == fy.scale && sx > sy);
+		if (more_than_half) return x.isneg() ? x + ay : x - ay;      // one rounding of the exact x -+ |y|
 		return x;
 	}
 	const auto dx = ax.decode_fields(), dy = ay.decode_fields();
@@ -51,20 +83,19 @@ B remainder_exact(const B& x, const B& y, bool nearest) {
 		odd = ((mx / Y) & 1u) != 0u;
 	}
 	else {
+		// X = mx 2^d, d = ex - ey >= 0, and Y = my is odd: r = X mod Y = (mx mod Y)(2^d mod Y) mod Y.
+		// The quotient n = (X - r) / Y has the parity of X - r, as Y is odd: of r when d > 0.
 		unit = ey;
 		Y = my;
-		r = mx % Y;
-		std::uint64_t quotient = mx / Y;
-		int d = ex - ey;
-		const int room = 63 - static_cast<int>(std::bit_width(Y));     // r << room stays below 2^63
-		while (d > 0) {
-			const int step = d < room ? d : room;
-			const std::uint64_t t = r << step;
-			quotient = t / Y;
-			r = t % Y;
-			d -= step;
+		const unsigned d = static_cast<unsigned>(ex - ey);
+		if (d == 0u) {
+			r = mx % Y;
+			odd = ((mx / Y) & 1u) != 0u;
 		}
-		odd = (quotient & 1u) != 0u;
+		else {
+			r = mulmod(mx % Y, pow2mod(d, Y), Y);
+			odd = (r & 1u) != 0u;
+		}
 	}
 	bool negative = x.isneg();
 	if (nearest && (2 * r > Y || (2 * r == Y && odd))) {

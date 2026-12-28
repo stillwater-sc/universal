@@ -41,7 +41,7 @@
 // argument is always exact in dd.  The dd and quad-double engines need the b-posit's range,
 // and the 212 bits below it, inside double's normal range: |scale| <= 600.  That covers
 // every standard and DSP-fitted configuration, 64-bit ones included.  A configuration
-// outside it falls back to the phase 1 evaluation in double (see shim.hpp).
+// outside it evaluates in efloat (efloat_engine.hpp, #2336), correctly rounded as well.
 #include <bit>
 #include <cmath>
 #include <cstdint>
@@ -49,7 +49,7 @@
 #include <optional>
 #include <universal/number/dd/dd.hpp>
 #include <universal/number/qd/qd.hpp>
-#include <universal/number/bposit/math/shim.hpp>
+#include <universal/number/bposit/math/efloat_engine.hpp>
 
 #if !defined(BPOSIT_MATH_FAST_PATH)
 #define BPOSIT_MATH_FAST_PATH 1

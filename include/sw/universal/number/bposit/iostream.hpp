@@ -6,6 +6,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cerrno>
+#include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -30,7 +31,13 @@ std::istream& operator>>(std::istream& istr, bposit<nbits, rs, es, bt>& v) {
 	char* last = nullptr;
 	errno = 0;
 	long double value = std::strtold(first, &last);
-	if (last == first || errno == ERANGE) istr.setstate(std::ios::failbit);
+	if (last == first) { istr.setstate(std::ios::failbit); return istr; }
+	// Past long double's range strtold reports ERANGE. A b-posit saturates, as its conversions do
+	// (#2336): an overflow (+-HUGE_VALL, which would convert to NaR) is +-maxpos, and a nonzero
+	// literal that underflowed to 0 is +-minpos. A configuration whose range exceeds long double's
+	// (bposit<64,4,20>) saturates at long double's limits, not its own.
+	if (errno == ERANGE && std::isinf(value)) v = std::signbit(value) ? SpecificValue::maxneg : SpecificValue::maxpos;
+	else if (errno == ERANGE && value == 0.0l) v = std::signbit(value) ? SpecificValue::minneg : SpecificValue::minpos;
 	else v = value;
 	return istr;
 }

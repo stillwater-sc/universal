@@ -816,6 +816,60 @@ int VerifyDdBudget(unsigned count, bool report) {
 	return t.fails;
 }
 
+// lgamma's dd stage and the quad-double engine must agree where lgamma is hardest: next to its
+// negative zeros, where the result is a cancellation, and next to the poles, where it is huge.
+// VerifyDdBudget measures the dd kernel's error; this pins the rounded results to each other, so a
+// dd decision that rounds the wrong way is caught on the inputs where it is most likely (#2336).
+template<typename B>
+int VerifyLgammaEngines(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	Tally t;
+	auto both = [&](const B& x) {
+		if (x.isnar()) return;
+		judge("lgamma dd vs qd", x, bm::lgamma<engine::dd_then_qd>(x), bm::lgamma<engine::qd_only>(x), report, t);
+	};
+	std::vector<double> centers{ -2.4570247382208006, -2.7476826467274127 };
+	double factorial = 2.0;
+	for (int n = 3; n <= 18; ++n) {
+		factorial *= n;
+		centers.push_back(-n + 1.0 / factorial);
+		centers.push_back(-n - 1.0 / factorial);
+	}
+	for (double c : centers) {
+		B a(c);
+		for (int d = 0; d < 16; ++d) --a;
+		for (int d = 0; d < 32; ++d, ++a) both(a);
+	}
+	for (int n = 1; n <= 40; ++n) {
+		B a(-n);
+		for (int d = 1; d <= 8; ++d) { --a; both(a); }
+		a = B(-n);
+		for (int d = 1; d <= 8; ++d) { ++a; both(a); }
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " lgamma dd == qd: " << t.checked << " results\n";
+	return t.fails;
+}
+
+// The default engine end to end for the functions whose dd stage is newest (#2321): tgamma and
+// lgamma on sampled arguments and at the negative zeros, hypot with two and three arguments
+template<typename B>
+int VerifyGammaHypotDefault(unsigned count, bool report) {
+	Tally t;
+	std::uint64_t state = 0x2545F4914F6CDD1Dull;
+	for (const auto& u : functions<B>()) {
+		const std::string name(u.name);
+		if (name != "tgamma" && name != "lgamma") continue;
+		for (unsigned k = 0; k < count; ++k) check(u, sample<B>(state, k), engine::libm_then_qd, report, t);
+		for (double c : { -2.4570247382208006, -2.7476826467274127, -3.0 + 1.0 / 6.0, 0.5, 1.5, 2.5 }) {
+			B a(c);
+			for (int d = 0; d < 4; ++d) --a;
+			for (int d = 0; d < 8; ++d, ++a) check(u, a, engine::libm_then_qd, report, t);
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " tgamma, lgamma, default engine: " << t.checked << " results\n";
+	return t.fails + VerifyBinary<B>(count, engine::libm_then_qd, report);
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -868,6 +922,10 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "atan2 midpoints");
 	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::qd_only, reportTestCases), "bposit<64,6,5>", "atan2 midpoints, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "asin acos near +-1");
+	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit64>(reportTestCases), "bposit<64,6,5>", "lgamma dd == qd near zeros and poles");
+	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit32>(reportTestCases), "bposit<32,6,5>", "lgamma dd == qd near zeros and poles");
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaHypotDefault<bposit64>(40, reportTestCases), "bposit<64,6,5>", "tgamma lgamma hypot, default engine");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, default engine");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive");
