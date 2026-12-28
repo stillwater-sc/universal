@@ -118,7 +118,31 @@ namespace sw { namespace universal {
 		const D big(std::ldexp(1.0, 400));
 		const double just_above = std::ldexp(1.0 + std::ldexp(1.0, -52), 400);
 		expect(big < just_above && big != just_above && just_above > big, "posit<64,3>(2^400) < 2^400 (1 + 2^-52)");
-		expect(D(SpecificValue::maxpos) < std::numeric_limits<double>::max() || D(SpecificValue::maxpos) > std::numeric_limits<double>::max(), "maxpos is not DBL_MAX");
+		// posit<64,3> maxpos is 2^496, below DBL_MAX: the direction, not just "not equal" (QA sweep #2334)
+		expect(D(SpecificValue::maxpos) < std::numeric_limits<double>::max() && !(D(SpecificValue::maxpos) > std::numeric_limits<double>::max()), "posit<64,3> maxpos (2^496) < DBL_MAX");
+		// t == -2^digits, a power of 2, with v != min(): the posit rounded v to -2^digits, so p < v
+		// (#2326, from QA sweep #2334). Only long long at v == min() reached this branch before
+		expect(Q(-std::ldexp(1.0, 63)) < lmin + 1 && !(Q(-std::ldexp(1.0, 63)) == lmin + 1) && lmin + 1 > Q(-std::ldexp(1.0, 63)), "posit<32,2>(-2^63) < INT64_MIN + 1");
+		{
+			const posit<16, 1> s(-32767);   // rounds to -32768
+			const short sv = -32767, smin = -32768;
+			expect(s == -32768.0 && s < sv && !(s == sv) && sv > s && s == smin, "posit<16,1>(-32767) is -32768 < (short)-32767");
+			const posit<8, 1> c(-127);      // rounds to -128
+			const signed char cv = -127, cmin = -128;
+			expect(c == -128.0 && c < cv && !(c == cv) && cv > c && c == cmin, "posit<8,1>(-127) is -128 < (signed char)-127");
+		}
+#if LONG_DOUBLE_SUPPORT
+		// a long double with more bits than a double (x87, quad): v is compared exactly, not through
+		// double (#2326, from QA sweep #2334). posit<128,2> holds 1 + 2^-60 exactly. IBM double-double
+		// (106 digits on POWER) is a pair of doubles, not one significand, and is left out
+		constexpr int ldDigits = std::numeric_limits<long double>::digits;
+		if constexpr (ldDigits == 64 || ldDigits == 113) {
+			const P q = P(1.0) + P(std::ldexp(1.0, -60));
+			const long double above = 1.0L + std::ldexp(1.0L, -59), at = 1.0L + std::ldexp(1.0L, -60);
+			expect(q < above && !(q == above) && above > q, "posit<128,2>(1 + 2^-60) < 1 + 2^-59 (long double)");
+			expect(q == at && !(q < at) && !(q > at) && at == q, "posit<128,2>(1 + 2^-60) == 1 + 2^-60 (long double)");
+		}
+#endif
 		const posit<256, 5> huge(SpecificValue::maxpos);
 		expect(huge > std::numeric_limits<double>::max() && huge < std::numeric_limits<double>::infinity(), "posit<256,5> maxpos lies between DBL_MAX and inf");
 		return fails;
