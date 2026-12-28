@@ -258,14 +258,16 @@ public:
 	// guard long double support to enable ARM and RISC-V embedded environments
 #if LONG_DOUBLE_SUPPORT
 	CONSTEXPRESSION takum(long double initial_value)                      noexcept : _block{} { *this = initial_value; }
-	// Narrow to double first.  convert_ieee754() reads the source's IEEE 754
-	// fields, and a long double is not one format: x87 80-bit on x86, IEEE
-	// binary128 on ARM64, and plain double on MSVC, with different biases and,
-	// for x87, an explicit rather than implicit integer bit.  Rather than decode
-	// three layouts, take the one conversion the platform already provides.  The
-	// cost is the bits beyond double's 53; the alternative was a wrong answer.
+	// A long double is not one format: x87 80-bit on x86, IEEE binary128 on ARM64, plain double on
+	// MSVC.  It used to narrow to double first, which rounded twice and turned every value outside
+	// double's range into NaR or 0: takum<16,3>(1e400L) was NaR, not maxpos (#2335).  Instead the
+	// value is taken apart by exact power-of-two scaling, whatever the layout, and rounded once by
+	// the same encoder the exact arithmetic uses, which saturates at the takum's own range.
 	CONSTEXPRESSION takum& operator=(long double rhs)                     noexcept {
-		return convert_ieee754(static_cast<double>(rhs));
+		if (rhs != rhs) { setnar(); return *this; }
+		if (rhs == std::numeric_limits<long double>::infinity() || rhs == -std::numeric_limits<long double>::infinity()) { setnar(); return *this; }
+		if (rhs == 0.0L) { setzero(); return *this; }
+		return assign_wide(takum_wide::decompose_binary(rhs));
 	}
 	explicit CONSTEXPRESSION operator long double()                 const noexcept { return to_ieee754<long double>(); }
 #endif

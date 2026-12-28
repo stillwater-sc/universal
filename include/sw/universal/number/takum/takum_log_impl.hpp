@@ -61,6 +61,7 @@
 #include <universal/number/takum/takum_codec.hpp>
 #include <universal/number/shared/integer_cast.hpp>
 #include <universal/number/takum/takum_log_arithmetic.hpp>
+#include <universal/number/takum/takum_wide_arithmetic.hpp>   // decompose_binary (#2335)
 
 namespace sw {	namespace universal {
 
@@ -657,6 +658,28 @@ protected:
 		if (rhs == Real(0)) { setzero(); return *this; }
 
 		bool s = (rhs < Real(0));
+		if constexpr (std::numeric_limits<Real>::digits > 53 || std::numeric_limits<Real>::max_exponent > 1024) {
+			// A long double wider than a double (#2335).  Inside double's normal range it splits
+			// into a double-double, exact for x87's 64 bits and to 2^-106 for binary128's 113.
+			// Outside it, it used to become inf or 0 as a double, and l = 2 ln|x| then inf - inf:
+			// takum_log<16,3>(1e400L) was minpos.  There |x| = (V + theta) 2^e, by exact scaling,
+			// and l = 2 (ln w + E ln2) with w = V / 2^64 in [2^63, 2^64) as a double-double.
+			const Real a = s ? -rhs : rhs;
+			if (a > Real(0x1p-1000) && a < Real(0x1p+1000)) {
+				const double h = static_cast<double>(a);
+				const double t = static_cast<double>(a - static_cast<Real>(h));
+				return assign_two_log(takum_log_arith::add(takum_log_arith::make(h), takum_log_arith::make(t)), s);
+			}
+			const auto parts = takum_wide::decompose_binary(a);
+			const auto w = takum_log_arith::add(takum_log_arith::from_uint64(parts.V.hi),
+			                                    takum_log_arith::make(static_cast<double>(parts.V.lo) * 0x1p-64));
+			const double E = static_cast<double>(parts.e + 64);
+			auto eln2 = takum_log_arith::mul_d(takum_log_arith::make(takum_log_arith::ln2_hi), E);
+			eln2 = takum_log_arith::add(eln2, takum_log_arith::mul_d(takum_log_arith::make(takum_log_arith::ln2_lo), E));
+			eln2 = takum_log_arith::add(eln2, takum_log_arith::mul_d(takum_log_arith::make(takum_log_arith::ln2_lo2), E));
+			const auto l = takum_log_arith::add(takum_log_arith::two_log(w), takum_log_arith::ldexp2(eln2, 1));
+			return assign_logarithm(l, s);
+		}
 		double abs_v = static_cast<double>(s ? -rhs : rhs);
 
 		// l = 2 ln|x| is correctly rounded at every width, by the double-double where a double

@@ -9,11 +9,14 @@
 
 namespace sw { namespace universal {
 
-// Categorize takum into: zero, normal, infinite, NaN, or implementation-defined.
-// Round-trip through long double; takum has no subnormal or infinity encoding.
+// Categorize takum into: zero, normal or NaN, from the encoding.  It used to classify
+// (long double)t, which overflows and underflows at rbits >= 4: takum<32,5> maxpos was
+// FP_INFINITE and minpos FP_ZERO (#2335).  Takum has no subnormal or infinite encodings.
 template<unsigned nbits, unsigned rbits, typename bt>
 int fpclassify(const takum<nbits, rbits, bt>& t) {
-	return std::fpclassify((long double)(t));
+	if (t.isnar())  return FP_NAN;
+	if (t.iszero()) return FP_ZERO;
+	return FP_NORMAL;
 }
 
 // Takum is finite for every value except NaR (Not-a-Real).

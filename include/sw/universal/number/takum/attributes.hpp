@@ -6,6 +6,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 
+#include <cstdint>       // int64_t
 #include <string>        // std::string
 #include <sstream>       // std::stringstream
 #include <iomanip>       // std::setw
@@ -20,13 +21,16 @@ bool sign(const takum<nbits, rbits, bt>& v) {
 // generate the maxneg through maxpos value range
 template<unsigned nbits, unsigned rbits, typename bt>
 std::string takum_range(const takum<nbits, rbits, bt>& v = {}) {
+	// maxneg() and friends set the value they are called on: build each from a copy (#2335)
+	using Takum = takum<nbits, rbits, bt>;
+	const Takum maxneg(SpecificValue::maxneg), minneg(SpecificValue::minneg), minpos(SpecificValue::minpos), maxpos(SpecificValue::maxpos);
 	std::stringstream s;
 	s << std::setw(45) << type_tag(v) << " : [ "
-		<< v.maxneg() << " ... "
-		<< v.minneg() << " "
+		<< maxneg << " ... "
+		<< minneg << " "
 		<< "0 "
-		<< v.minpos() << " ... "
-		<< v.maxpos() << " ]";
+		<< minpos << " ... "
+		<< maxpos << " ]";
 	return s.str();
 }
 
@@ -47,19 +51,19 @@ std::string dynamic_range(const takum<nbits, rbits, bt>& a) {
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
-int minpos_scale(const takum<nbits, rbits, bt>& b) {
+int64_t minpos_scale(const takum<nbits, rbits, bt>& b) {   // rbits 5 reaches 2^32 (#2335)
 	takum<nbits, rbits, bt> c(b);
 	return c.minpos().scale();
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
-int maxpos_scale(const takum<nbits, rbits, bt>& b) {
+int64_t maxpos_scale(const takum<nbits, rbits, bt>& b) {   // rbits 5 reaches 2^32 (#2335)
 	takum<nbits, rbits, bt> c(b);
 	return c.maxpos().scale();
 }
 
 template<unsigned nbits, unsigned rbits, typename bt>
-int max_negative_scale(const takum<nbits, rbits, bt>& b) {
+int64_t max_negative_scale(const takum<nbits, rbits, bt>& b) {   // rbits 5 reaches 2^32 (#2335)
 	takum<nbits, rbits, bt> c(b);
 	return c.maxneg().scale();
 }

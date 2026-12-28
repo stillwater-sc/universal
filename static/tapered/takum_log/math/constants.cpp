@@ -7,26 +7,25 @@
 //
 // takum_log stores |value| = sqrt(e)^l, so a constant X is tabulated as its exact
 // logarithmic value l_X = 2 ln X, carried as an integer pair (c, N) meaning
-// c + N/2^62 rather than as a real literal.
+// c + N/2^63, with N rounded to odd so that the codec's rounding to p <= 61 bits is
+// the one rounding of the real l (#2335).
 //
-// The entries were produced at 80 decimal digits and checked offline against a
-// 113-bit __float128 reference at 12, 16, 24, 32, 48 and 64 bits, all 174
-// combinations reproducing the correctly rounded encoding.  That check needs
-// quadmath and cannot run here, so this suite re-establishes what it can without:
+// VerifyCorrectlyRounded is the load-bearing check: it computes each constant in
+// efloat at 400 bits, from its definition (pi from atan, roots, logarithms, and only
+// Euler's gamma from a decimal literal), and requires the table to encode to the
+// same takum_log at every width from 12 to 64 bits and rbits 1 to 3.  It shares no
+// digits with the table, so a corrupted entry or a second rounding fails it.  The
+// table was rounded to nearest at 2^-62 before #2335, and this check found ln3 at
+// takum_log<63,3> and eight constants at takum_log<64,1> 1 ulp off.
 //
-//   - the table CONTENT matches an independently recomputed 2 ln X
-//   - the encoding path lands on the representable l nearest the tabulated one,
-//     measured in exact integers at 2^-62
+// The rest pin properties the reference cannot:
+//
+//   - the table CONTENT matches a long double 2 ln X to a couple of ulps
 //   - it beats constructing from a double literal, which is the whole reason the
 //     table exists: a double caps l at 53 significant bits while takum_log<64,3>
 //     has 58 or 59 fraction bits
 //   - the constants that are EXACT in this format stay exact at every width
 //   - reciprocal pairs negate, and the entries are ordered as their real values are
-//
-// The first of those is load-bearing and was missing from the first draft of this
-// file.  Every other check measures against the table, so all of them are
-// satisfied by a corrupted entry -- perturbing pi's numerator by 200 ulp passed
-// the whole suite until VerifyTableValues was added.
 #include <universal/utility/directives.hpp>
 
 #include <iostream>
@@ -34,7 +33,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cfloat>
+#include <vector>
 #include <universal/number/takum/takum_log.hpp>
+#include <universal/number/takum/math/takum_log_engine.hpp>   // encode(efloat L)
+#include <universal/number/efloat/efloat.hpp>
 #include <universal/verification/test_suite.hpp>
 
 namespace {
@@ -83,8 +85,14 @@ const Entry table[] = {
 };
 constexpr size_t table_size = sizeof(table) / sizeof(table[0]);
 
+// Distances are measured in units of 2^-62: the table's last bit at 2^-63 is the
+// round-to-odd sticky bit, and 2^63 times a characteristic difference would not fit
+// an int64_t.
+constexpr unsigned kDistanceBits = 62;
+constexpr int64_t table_N62(const takum_log_constant& k) { return static_cast<int64_t>(k.N >> (takum_log_constant_qbits - kDistanceBits)); }
+
 // Distance from an encoding's logarithmic value to a tabulated one, in units of
-// 2^-62.  Both are exact binary fractions, so this is exact integer arithmetic.
+// 2^-62.  Both are binary fractions, so this is integer arithmetic.
 //
 // It cannot overflow: encode_fraction rounds to nearest, so the encoded l is
 // within half an ulp of the target, which bounds the result by 2^(61-p).  The
@@ -93,11 +101,11 @@ constexpr size_t table_size = sizeof(table) / sizeof(table[0]);
 template<typename TakumLog>
 bool log_distance(const TakumLog& v, const takum_log_constant& k, int64_t& distance) {
 	auto d = TakumLog::Codec::decode(v.magnitude_bits());
-	if (d.p > takum_log_constant_qbits) return false;             // table too narrow to judge
+	if (d.p > kDistanceBits) return false;                        // finer than the distance unit
 	const int64_t dc = d.c - k.c;
 	if (dc < -1 || dc > 1) return false;                          // outside the safe window
-	const int64_t N_enc = static_cast<int64_t>(d.M_bits << (takum_log_constant_qbits - d.p));
-	distance = dc * (int64_t(1) << takum_log_constant_qbits) + (N_enc - static_cast<int64_t>(k.N));
+	const int64_t N_enc = static_cast<int64_t>(d.M_bits << (kDistanceBits - d.p));
+	distance = dc * (int64_t(1) << kDistanceBits) + (N_enc - table_N62(k));
 	if (distance < 0) distance = -distance;
 	return true;
 }
@@ -237,7 +245,7 @@ int VerifyTableValues(bool reportTestCases) {
 		const long double fl = std::floor(l);
 		const int64_t c_ref = static_cast<int64_t>(fl);
 		const long double frac = l - fl;
-		const long double scaled = frac * std::pow(2.0L, static_cast<long double>(takum_log_constant_qbits));
+		const long double scaled = frac * std::pow(2.0L, static_cast<long double>(kDistanceBits));
 		const int64_t N_ref = static_cast<int64_t>(scaled + 0.5L);
 
 		const int64_t dc = t.k.c - c_ref;
@@ -249,8 +257,8 @@ int VerifyTableValues(bool reportTestCases) {
 			}
 			continue;
 		}
-		int64_t distance = dc * (int64_t(1) << takum_log_constant_qbits)
-		                 + (static_cast<int64_t>(t.k.N) - N_ref);
+		int64_t distance = dc * (int64_t(1) << kDistanceBits)
+		                 + (table_N62(t.k) - N_ref);
 		if (distance < 0) distance = -distance;
 		if (distance > tolerance) {
 			++nrOfFailedTests;
@@ -309,6 +317,68 @@ int VerifyTableOrdering(bool reportTestCases) {
 	return nrOfFailedTests;
 }
 
+// The constants at 400 bits, computed from their definitions and not from the table.
+using Ref = sw::universal::takum_math::efloat_t;   // the engine's efloat; set_precision grows it past 128 bits
+constexpr unsigned kRefBits = 400;
+
+Ref ref_int(int v) { Ref r(v); r.set_precision(kRefBits); return r; }
+
+// 2 ln X for each table entry, in table order
+std::vector<Ref> reference_logs() {
+	using namespace sw::universal;
+	const Ref one = ref_int(1), two = ref_int(2), three = ref_int(3), four = ref_int(4), five = ref_int(5), ten = ref_int(10);
+	const Ref pi = four * atan(one);
+	const Ref s2 = sqrt(two), s3 = sqrt(three), s5 = sqrt(five);
+	const Ref phi = (one + s5) / two;
+	Ref gamma(0); gamma.set_precision(kRefBits);
+	gamma.assign("0.57721566490153286060651209008240243104215933593992359880576723488486772677766467");
+	const Ref values[] = {
+		pi / four, pi / three, pi / two, three * pi / four, pi, two * pi, three * pi, four * pi,
+		four / pi, three / pi, two / pi, one / pi, two / sqrt(pi),
+		s2, one / s2, s3, s5,
+		phi, one / phi,
+		exp(one), one / exp(one), sqrt(exp(one)),
+		gamma, one / log(two), one / log(ten), log(two), log(three), log(four), log(ten),
+	};
+	std::vector<Ref> logs;
+	for (const Ref& v : values) logs.push_back(two * log(v));
+	return logs;
+}
+
+// Every entry must encode, at every width, to the takum_log nearest its 400-bit
+// reference.  Exact constants (e, 1/e, sqrt(e)) have an integer l, which the
+// reference reproduces only to its own precision: they are compared by their
+// characteristic instead, in VerifyExactConstants.
+template<unsigned nbits, unsigned rbits>
+int VerifyCorrectlyRounded(const std::vector<Ref>& logs, bool reportTestCases) {
+	using TL = sw::universal::takum_log<nbits, rbits, std::uint64_t>;
+	int nrOfFailedTests = 0;
+	for (size_t i = 0; i < table_size; ++i) {
+		if (table[i].k.N == 0) continue;                          // exact: integer l
+		const TL got  = sw::universal::takum_log_constant_cast<TL>(table[i].k);
+		const TL want = sw::universal::takum_log_math::encode<TL>(logs[i], false);
+		if (got.raw_bits() != want.raw_bits()) {
+			++nrOfFailedTests;
+			if (reportTestCases) {
+				std::cout << "FAIL " << table[i].name << " takum_log<" << nbits << ',' << rbits << "> table encodes 0x"
+				          << std::hex << got.raw_bits() << ", correctly rounded 0x" << want.raw_bits() << std::dec << '\n';
+			}
+		}
+	}
+	return nrOfFailedTests;
+}
+
+template<unsigned rbits>
+int VerifyCorrectlyRoundedAllWidths(const std::vector<Ref>& logs, bool reportTestCases) {
+	return VerifyCorrectlyRounded<12, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<16, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<24, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<32, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<48, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<56, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<58, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<59, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<60, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<61, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<62, rbits>(logs, reportTestCases) + VerifyCorrectlyRounded<63, rbits>(logs, reportTestCases)
+	     + VerifyCorrectlyRounded<64, rbits>(logs, reportTestCases);
+}
+
 } // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -341,12 +411,23 @@ try {
 
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyTableEncoding<64, 3>(true, improvements), "takum_log<64,3>", "table vs double literal");
+	nrOfFailedTestCases += ReportTestResult(
+		VerifyCorrectlyRoundedAllWidths<1>(reference_logs(), true), "takum_log<12..64,1>", "correctly rounded");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS;
 #else
 
 #if REGRESSION_LEVEL_1
+	{
+		const std::vector<Ref> logs = reference_logs();
+		nrOfFailedTestCases += ReportTestResult(
+			VerifyCorrectlyRoundedAllWidths<1>(logs, reportTestCases), "takum_log<12..64,1>", "correctly rounded vs 400-bit reference");
+		nrOfFailedTestCases += ReportTestResult(
+			VerifyCorrectlyRoundedAllWidths<2>(logs, reportTestCases), "takum_log<12..64,2>", "correctly rounded vs 400-bit reference");
+		nrOfFailedTestCases += ReportTestResult(
+			VerifyCorrectlyRoundedAllWidths<3>(logs, reportTestCases), "takum_log<12..64,3>", "correctly rounded vs 400-bit reference");
+	}
 	nrOfFailedTestCases += ReportTestResult(
 		VerifyTableValues(reportTestCases), "table", "entries match 2*ln(x)");
 	nrOfFailedTestCases += ReportTestResult(

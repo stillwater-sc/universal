@@ -217,6 +217,29 @@ constexpr wide_value widen(const operand& x) noexcept {
 	return wide_value{ make_u128(x.S), x.e, x.sign, false };
 }
 
+// |v| = (V + theta) * 2^e for a finite, nonzero floating-point v of any binary format (#2335), with
+// V the top 128 bits of the significand and inexact set when bits below them were dropped (binary128
+// keeps 113, x87 64, so neither drops any).  The scaling is by powers of two only, which a binary
+// format performs exactly while the value stays normal: v is scaled TOWARD [2^63, 2^64), never past
+// its range, so a subnormal v only grows.  Constant-evaluable: no frexp.
+template<typename Real>
+constexpr wide_value decompose_binary(Real v) noexcept {
+	const bool sign = v < Real(0);
+	if (sign) v = -v;
+	int64_t e = 0;
+	const Real two64 = Real(18446744073709551616.0);                  // 2^64, exact in every binary format
+	const Real two63 = Real(9223372036854775808.0);
+	while (v >= two64) { v /= two64; e += 64; }                        // v >= 2^64: the quotient stays >= 1
+	while (v < Real(1)) { v *= two64; e -= 64; }
+	while (v < two63) { v *= Real(2); --e; }                           // now v in [2^63, 2^64)
+	while (v >= two64) { v /= Real(2); ++e; }
+	const uint64_t hi = static_cast<uint64_t>(v);                     // exact: the integer part of v
+	const Real r = (v - static_cast<Real>(hi)) * two64;                // exact: v - hi has the low bits
+	const uint64_t lo = static_cast<uint64_t>(r);
+	const bool inexact = (r - static_cast<Real>(lo)) != Real(0);
+	return wide_value{ u128{ hi, lo }, e - 64, sign, inexact };
+}
+
 // ---------------------------------------------------------------------------
 // The three producers
 // ---------------------------------------------------------------------------
@@ -232,6 +255,16 @@ constexpr wide_value divide(const operand& a, const operand& b) noexcept {
 	// (S_a << 64) / S_b by restoring division.  The running remainder stays below
 	// the divisor, which is under 2^62, so doubling it cannot overflow a uint64_t.
 	// The quotient is at most (2^62 << 64) / 1 = 2^126 and cannot overflow either.
+#if defined(__SIZEOF_INT128__)
+	// Two 128/64 divisions, one per 64-bit quotient digit (#2335: the bit-serial loop below took
+	// 128 steps, 8x a multiply).  The first remainder is below S_b < 2^62, so the second dividend
+	// rem * 2^64 fits 126 bits.
+	__extension__ typedef unsigned __int128 native_u128;   // __extension__: no -Wpedantic warning
+	const uint64_t qhi = a.S / b.S, r1 = a.S % b.S;
+	const native_u128 n2 = static_cast<native_u128>(r1) << 64;
+	const uint64_t qlo = static_cast<uint64_t>(n2 / b.S), rem = static_cast<uint64_t>(n2 % b.S);
+	return wide_value{ u128{ qhi, qlo }, a.e - b.e - 64, a.sign != b.sign, rem != 0ull };
+#else
 	const u128 num = shift_left(make_u128(a.S), 64u);
 	u128 q{ 0ull, 0ull };
 	uint64_t rem = 0ull;
@@ -241,6 +274,7 @@ constexpr wide_value divide(const operand& a, const operand& b) noexcept {
 		if (rem >= b.S) { rem -= b.S; q.lo |= 1ull; }
 	}
 	return wide_value{ q, a.e - b.e - 64, a.sign != b.sign, rem != 0ull };
+#endif
 }
 
 // sqrt(S * 2^e) developed to a 64-bit root with a sticky remainder.
@@ -278,11 +312,28 @@ constexpr wide_value rsqrt(const operand& a) noexcept {
 	// S < 2^62, so doubling it cannot overflow.
 	u128     Q{ 0ull, 0ull };
 	uint64_t rem = 0ull;
+#if defined(__SIZEOF_INT128__)
+	// 64 numerator bits at a time (#2335): the numerator 2^M has M + 1 <= 190 bits, three digits at
+	// most, and every remainder is below S < 2^62, so rem * 2^64 + digit fits 126 bits.  Q < 2^128,
+	// so the digits above its low two are zero.
+	{
+		__extension__ typedef unsigned __int128 native_u128;   // __extension__: no -Wpedantic warning
+		const int64_t ndigits = (M / 64) + 1;                      // the digit holding 2^M is the top one
+		for (int64_t d = ndigits - 1; d >= 0; --d) {
+			const uint64_t digit = (d == M / 64) ? (1ull << static_cast<unsigned>(M % 64)) : 0ull;
+			const native_u128 n = (static_cast<native_u128>(rem) << 64) | digit;
+			const uint64_t qd = static_cast<uint64_t>(n / a.S);
+			rem = static_cast<uint64_t>(n % a.S);
+			Q = u128{ Q.lo, qd };                                  // shift in the next quotient digit
+		}
+	}
+#else
 	for (int64_t i = M; i >= 0; --i) {
 		rem = (rem << 1) | ((i == M) ? 1ull : 0ull);
 		Q = shift_left(Q, 1u);
 		if (rem >= a.S) { rem -= a.S; Q.lo |= 1ull; }
 	}
+#endif
 	bool inexact = false;
 	const uint64_t root = isqrt128(Q, inexact);
 	return wide_value{ make_u128(root), -(M + a.e) / 2, false, inexact || rem != 0ull };
