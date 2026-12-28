@@ -43,7 +43,7 @@ and from `inf`, the one point at infinity, back to `(-inf, -maxpos)`. A valid is
 
 ### Reserved encodings
 
-A pair whose upper tile is the one just before its lower tile runs around the whole circle. There are many such pairs, so four of them are reserved:
+A pair whose upper tile is the one just before its lower tile runs around the whole circle. There are many such pairs, so three of them are reserved, for the whole circle, the empty set and NaR. The whole real line is listed with them, but it is an ordinary run, one tile short of the circle:
 
 | set | lower tile | upper tile | test |
 |-----|------------|------------|------|

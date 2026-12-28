@@ -137,6 +137,10 @@ class valid {
 		if constexpr (std::is_integral_v<Lower> && std::is_integral_v<Upper>)
 			// unary + promotes bool and the character types, which std::cmp_greater rejects (#2080)
 			reversed = std::cmp_greater(+lower, +upper);
+		else if constexpr (std::is_integral_v<Lower>)
+			reversed = int_above(lower, upper);
+		else if constexpr (std::is_integral_v<Upper>)
+			reversed = float_above(lower, upper);
 		else
 			reversed = static_cast<long double>(lower) > static_cast<long double>(upper);
 		const key_type lo = key_of(lower), hi = key_of(upper);
@@ -524,6 +528,24 @@ class valid {
 	};
 
 	bool special() const noexcept { return isnar() || isempty(); }
+
+	// i > f and f > i without rounding the integer: where long double is double (MSVC), a 64-bit
+	// integer can round to the float it is compared with. i > f exactly when i > floor(f), and
+	// f > i exactly when ceil(f) > i; each rounded value is an integer, exact in long double.
+	template<typename I, typename F>
+	static bool int_above(I i, F f) noexcept {
+		const long double t = std::floor(static_cast<long double>(f));
+		if (t >= 18446744073709551616.0L) return false;   // 2^64 and up, and +inf
+		if (t < -9223372036854775808.0L) return true;      // below -2^63, and -inf
+		return t < 0 ? std::cmp_greater(+i, static_cast<long long>(t)) : std::cmp_greater(+i, static_cast<unsigned long long>(t));
+	}
+	template<typename F, typename I>
+	static bool float_above(F f, I i) noexcept {
+		const long double t = std::ceil(static_cast<long double>(f));
+		if (t >= 18446744073709551616.0L) return true;
+		if (t < -9223372036854775808.0L) return false;
+		return t < 0 ? std::cmp_less(+i, static_cast<long long>(t)) : std::cmp_less(+i, static_cast<unsigned long long>(t));
+	}
 	// an ordinary run of the real line, which the comparisons can order
 	bool ordered() const noexcept { return !special() && !holds(kinf); }
 

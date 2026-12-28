@@ -394,7 +394,9 @@ int VerifyWide(const char* tag, bool report) {
 	const V w = V(1) / V(P(-1), P(1));
 	f += expect(w == V(P(1), P(-1)) && w.contains_infinity() && !w.contains(0.5), std::string(tag) + " 1 / [-1, 1] is [1, -1]", report);
 	f += expect((V(1) / V(0)).isinf() && (V(0) / V(0)).isfull() && sqrt(V(-2)).isempty(), std::string(tag) + " exceptional cases", report);
-	f += expect(V::full().tiles() == V::full().tiles() && V::empty().tiles() == typename V::pos_type(0) && (V(2) + V(3)).isexact(), std::string(tag) + " tiles and exact addition", report);
+	typename V::pos_type circle(1);
+	circle <<= (V::nbits + 1);   // 2^(nbits + 1): every tile of the circle
+	f += expect(V::full().tiles() == circle && V::entire().tiles() == circle - typename V::pos_type(1) && V::empty().tiles() == typename V::pos_type(0) && (V(2) + V(3)).isexact(), std::string(tag) + " tiles and exact addition", report);
 	f += expect(intersect(V(P(2), P(-2)), V(P(-3), P(3))) == V(P(2), P(-2)), std::string(tag) + " intersection through inf", report);
 	return f;
 }

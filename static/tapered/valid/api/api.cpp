@@ -81,6 +81,17 @@ int VerifyConstruction(bool report) {
 	f += expect(Valid(-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()).isfull(), "[-inf, inf] is the whole circle", report);
 	f += expect(!Valid(-1, 1u).isnar() && !Valid(-1, 1u).contains_infinity(), "mixed-sign integral bounds preserve ordering", report);
 	f += expect(Valid(1u, -1).contains_infinity() && Valid(1u, -1).contains(-1) && !Valid(1u, -1).contains(0), "reversed mixed-sign integral bounds wrap", report);
+	{
+		// an integer and a float compared exactly: 2^53 + 1 rounds to 2^53 where long double is
+		// double (MSVC), which made the reversed pair one tile. Both lie past maxpos of posit<7,1>,
+		// in the tile (maxpos, inf).
+		using V7 = sw::universal::valid<7, 1>;
+		f += expect(V7(9007199254740993ULL, 9007199254740992.0).isfull(), "a reversed integer and float in one tile are the whole circle", report);
+		f += expect(V7(9007199254740992.0, 9007199254740993ULL).tiles() == 1u, "an ordered float and integer in one tile are that tile", report);
+		f += expect(V7(-9007199254740993LL, -9007199254740992.0).tiles() == 1u && V7(-9007199254740992.0, -9007199254740993LL).isfull(), "negative integer and float ends", report);
+		f += expect(V7(3, 2.5).contains_infinity() && V7(2.5, 3).tiles() == V7(2.5, 3.0).tiles() && V7(2, 2.0).isexact(), "integer and float ends of different and equal value", report);
+		f += expect(V7(1, std::numeric_limits<double>::infinity()).hi_key() == V7::kinf && V7(-std::numeric_limits<double>::infinity(), 1).lo_key() == V7::kinf, "integer and infinite ends", report);
+	}
 	const Valid nativeOverflow(1.0, 1.0e300);
 	f += expect(!nativeOverflow.isnar() && nativeOverflow.upper_open(), "native overflow has an unbounded upper poxel", report);
 

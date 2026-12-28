@@ -20,6 +20,7 @@
 #include <string>
 
 #include <universal/number/areal/areal.hpp>
+#include <universal/number/valid/valid.hpp>
 #include <universal/utility/tile_interval.hpp>
 #include <universal/utility/ubox_trace.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -67,6 +68,17 @@ namespace {
 			const I e = I::entire();
 			const long long want = static_cast<long long>(e.hi_key()) - static_cast<long long>(e.lo_key()) + 1;
 			fails += expect_true(make_ubox(e).tiles == want, "entire() of areal<16,5> counts every tile", reportTestCases);
+		}
+		{
+			// valid counts its own tiles (#2001): a run through +-inf, the empty set, and the wide
+			// count of valid<63,2>, which is an integer<> rather than a native integer
+			using V = valid<7, 1>;
+			const V w = V::from_keys(V::kmax - 1, -V::kmax + 1);   // 2 tiles, inf, 2 tiles
+			fails += expect_true(make_ubox(w).tiles == 5, "a run through inf counts its tiles, got " + std::to_string(make_ubox(w).tiles), reportTestCases);
+			using W = valid<63, 2>;
+			fails += expect_true(make_ubox(W::empty()).tiles == 0, "the empty valid<63,2> has 0 tiles, got " + std::to_string(make_ubox(W::empty()).tiles), reportTestCases);
+			fails += expect_true(make_ubox(W::full()).tiles == std::numeric_limits<long long>::max(), "the whole circle of valid<63,2> saturates the tile count", reportTestCases);
+			fails += expect_true(make_ubox(W(1.0)).tiles == 1, "a point of valid<63,2> is 1 tile", reportTestCases);
 		}
 		return fails;
 	}
