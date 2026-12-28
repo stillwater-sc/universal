@@ -121,10 +121,12 @@ int VerifyDirectedBounds(bool report) {
 	f += expect(v.lower<double>() == 1.0 && v.lower<float>() == 1.0f, "lower<double, float> at or below", report);
 	f += expect(v.upper<long double>() > 1.0L && v.lower<long double>() >= 1.0L, "long double bounds of 1 + 2^-60", report);
 	const V64 third = V64(1) / V64(3);
-	// against long double's 1/3, which lies between the float and double neighbors of 1/3
-	const long double oneThird = 1.0L / 3.0L;
-	f += expect(third.lower<float>() < oneThird && third.upper<float>() > oneThird, "float bounds enclose 1/3", report);
-	f += expect(third.lower<double>() < oneThird && third.upper<double>() > oneThird, "double bounds enclose 1/3", report);
+	// against the neighbors of 1/3 in each type, exact on every platform (long double is double on
+	// MSVC): 1.0f / 3 rounds above 1/3, 1.0 / 3 below it
+	const float  fAbove = 1.0f / 3.0f, fBelow = std::nextafter(fAbove, 0.0f);
+	const double dBelow = 1.0 / 3.0,   dAbove = std::nextafter(dBelow, 1.0);
+	f += expect(third.lower<float>() <= fBelow && third.upper<float>() >= fAbove, "float bounds enclose 1/3", report);
+	f += expect(third.lower<double>() <= dBelow && third.upper<double>() >= dAbove, "double bounds enclose 1/3", report);
 	const Valid rational(Posit(1.5), Posit(2.5));
 	f += expect(rational.lower<int>() == 1 && rational.upper<int>() == 3, "int bounds round outward: [1.5, 2.5] -> [1, 3]", report);
 	const Valid toEnd(Poxel(Posit(1)), Poxel(SpecificValue::infpos));

@@ -13,6 +13,8 @@
 // These configurations now evaluate in efloat, whose range ends at 2^(2^62), so the argument
 // and the result are exact or correctly rounded over the whole b-posit range.
 //
+// hypot is not left to the loop: hypot_exact below decides its near-ties exactly.
+//
 // evaluate() is posit's Ziv loop (posit/math/evaluate.hpp, #1855) on the b-posit side: f(W) is
 // correctly rounded at W bits, so when y - 1 ulp and y + 1 ulp round to the same b-posit, so does
 // the exact result. Otherwise W doubles, up to 8 times the first W, which carries 30 bits past the
@@ -24,6 +26,7 @@
 // bit lie inside that word.
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <universal/number/efloat/efloat.hpp>
 #include <universal/number/efloat/mathlib.hpp>
 
@@ -119,20 +122,58 @@ BP evaluate(Function&& f, Saturation saturation = Saturation::none) {
 	return p;
 }
 
-// sqrt(x^2 + y^2 + z^2): the squares and their sum exact, then one correctly rounded square root
+// hypot(x, y, z) = sqrt(x^2 + y^2 + z^2) correctly rounded, decided exactly (z = 0 for the two-argument
+// hypot). A Ziv loop cannot decide it: 4194303^2 + 4096^2 is 4194305^2, a midpoint of bposit<32,6,8>,
+// and a z of 2^-1400 moves the sum 2^-2800 off it, past any precision a loop reaches (CodeRabbit on
+// #2336). The qd engine's last stage assumed an undecided result lies on a midpoint, which z breaks
+// alike. So the b-posit is chosen by comparing the sum S with the squares of the midpoints next to a
+// 256-bit square root.
+//
+// The comparisons are exact. The squares are exact. S is formed by two exact_sums, a >= b >= c: the
+// first carried at 256 bits past a's top, the second at 256 bits past the first sum's last bit, so a
+// proxied term moves S only within a gap between consecutive multiples of 2^(scale(a) - 140). A
+// midpoint m has at most 64 significant bits and lies within a factor 2 of sqrt(a), so m^2 is a
+// multiple of that unit, as a is, and S - m^2 has the sign of the exact sum minus m^2.
 template<typename BP>
-efloat_t hypot3(const BP& x, const BP& y, const BP& z, unsigned W) {
-	constexpr unsigned P = 2u * 64u;
-	auto a = efloat_detail::exact_product(argument(x, P), argument(x, P));
-	auto b = efloat_detail::exact_product(argument(y, P), argument(y, P));
-	auto c = efloat_detail::exact_product(argument(z, P), argument(z, P));
+BP hypot_exact(const BP& x, const BP& y, const BP& z) {
+	const efloat_environment_guard environment;
+	using efloat_detail::exact_product;
+	using efloat_detail::exact_sum;
+	constexpr unsigned P = 2u * 64u, pad = 256u;
+	efloat_t a = exact_product(argument(x, P), argument(x, P));
+	efloat_t b = exact_product(argument(y, P), argument(y, P));
+	efloat_t c = exact_product(argument(z, P), argument(z, P));
 	auto smaller = [](const efloat_t& u, const efloat_t& v) { return u.iszero() || (!v.iszero() && u.scale() < v.scale()); };
-	if (smaller(b, a)) std::swap(a, b);
-	if (smaller(c, b)) std::swap(b, c);
-	if (smaller(b, a)) std::swap(a, b);
-	const unsigned pad = 4u * W + 8u;
-	const auto sum = efloat_detail::exact_sum(efloat_detail::exact_sum(a, b, pad), c, pad);
-	return sqrt(efloat_detail::widened(sum, 2u * W));   // widening appends zeros: exact
+	if (smaller(a, b)) std::swap(a, b);
+	if (smaller(b, c)) std::swap(b, c);
+	if (smaller(a, b)) std::swap(a, b);
+	if (a.iszero()) return BP(0);
+	const efloat_t t = exact_sum(a, b, pad);
+	const efloat_t S = exact_sum(t, c, efloat_detail::significant_bits(t) + pad);
+	BP p;
+	from_efloat(p, sqrt(efloat_detail::widened(S, 2u * pad)));
+	// the exact value against the midpoint of p and q: -1 below, 0 on it, +1 above
+	auto versus = [&](const BP& q) {
+		efloat_t m = exact_sum(argument(p, P), argument(q, P), pad);
+		m = ldexp(m, -1);
+		const efloat_t d = exact_sum(S, -exact_product(m, m), efloat_detail::significant_bits(S) + pad);
+		return d.iszero() ? 0 : d.sign();
+	};
+	auto even = [](const BP& u, const BP& v) { return (u.raw() & 1u) == 0u ? u : v; };
+	BP up(p), down(p);
+	++up;
+	--down;
+	if (!up.isnar()) {                         // p below maxpos: does the value pass p's upper midpoint?
+		const int s = versus(up);
+		if (s > 0) return up;
+		if (s == 0) return even(p, up);
+	}
+	if (!down.iszero()) {                      // p above minpos: does it fall below the lower one?
+		const int s = versus(down);
+		if (s < 0) return down;
+		if (s == 0) return even(down, p);
+	}
+	return p;
 }
 
 }}}} // namespace sw::universal::bposit_math::wide

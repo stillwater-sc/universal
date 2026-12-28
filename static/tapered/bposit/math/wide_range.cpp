@@ -188,6 +188,43 @@ int VerifyRemainder(unsigned count, bool report) {
 	return f;
 }
 
+// hypot near its ties (CodeRabbit on #2336): x^2 + y^2 = m^2 with m the midpoint of neighbors lo < hi,
+// at x = (2^k - 1) 2^j, y = 2^((k+2)/2 + j) and m = (2^k + 1) 2^j, k = nf + 1 at m's scale, k even.
+// hypot(x, y) and hypot(x, y, 0) are the tie, rounded to the even one; hypot(x, y, minpos) lies just
+// above it, so it is hi. A Ziv loop, and quad-double's last stage, took that for the tie.
+template<typename B>
+int VerifyHypotNearTies(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using bm::engine;
+	using sw::universal::SpecificValue;
+	int fails = 0, cases = 0;
+	auto expect_eq = [&](const B& got, const B& want, const char* what, int s) {
+		if (got == want) return;
+		if (report && ++fails <= 6) std::cerr << "FAIL " << sw::universal::type_tag(got) << ' ' << what << " at scale " << s << '\n';
+		else if (!report) ++fails;
+	};
+	for (int s = B::minscale + 2; s <= B::maxscale - 2; ++s) {
+		const int nf = static_cast<int>(B::pow2(s).decode_fields().nf), k = nf + 1, j = s - k;
+		if (k % 2 != 0 || k > 60 || (k + 2) / 2 + j < B::minscale) continue;
+		const B x = B(static_cast<double>((std::uint64_t(1) << k) - 1u)) * B::pow2(j), y = B::pow2((k + 2) / 2 + j);
+		const B lo = B::pow2(s), hi = B(static_cast<double>((std::uint64_t(1) << k) + 2u)) * B::pow2(j);
+		B next(lo);
+		++next;
+		const auto dx = x.decode_fields();
+		if (next != hi || dx.scale != s - 1 || static_cast<int>(dx.nf) < k - 1) continue;   // x not exact here
+		++cases;
+		const B tiny(SpecificValue::minpos), even = (lo.raw() & 1u) == 0u ? lo : hi;
+		expect_eq(hypot(x, y, tiny), hi, "hypot(x, y, minpos)", s);
+		expect_eq(bm::hypot<engine::qd_only>(x, y, tiny), hi, "hypot(x, y, minpos), qd only", s);
+		expect_eq(bm::hypot<engine::dd_then_qd>(x, y, tiny), hi, "hypot(x, y, minpos), dd then qd", s);
+		expect_eq(hypot(x, y, B(0)), even, "hypot(x, y, 0) on the tie", s);
+		expect_eq(hypot(x, y), even, "hypot(x, y) on the tie", s);
+		expect_eq(bm::hypot<engine::qd_only>(x, y), even, "hypot(x, y) on the tie, qd only", s);
+	}
+	if (cases == 0) { ++fails; if (report) std::cerr << "FAIL " << sw::universal::type_tag(B()) << " no tie scales found\n"; }
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -220,6 +257,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPastDouble(reportTestCases), "bposit<32,6,8>", "past double");
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstQd(300, reportTestCases), "bposit<32,6,8>", "against qd");
 	nrOfFailedTestCases += ReportTestResult(VerifyRemainder(3000, reportTestCases), "bposit<32,6,8>", "fmod, remainder");
+	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<B>(reportTestCases), "bposit<32,6,8>", "hypot near its ties");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyAgainstQd(3000, reportTestCases), "bposit<32,6,8>", "against qd");
