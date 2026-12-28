@@ -888,13 +888,28 @@ int VerifyLgammaEngines(bool report) {
 
 // The default engine end to end for the functions whose dd stage is newest (#2321): tgamma and
 // lgamma on sampled arguments and at the negative zeros, hypot with two and three arguments
+//
+// The reference needs a long double that holds the 64-bit argument exactly (x87). Where long double
+// is double (MSVC, ARM64 macOS) check() falls back to double for the domain and ereal for the value,
+// and that fallback is wrong for these functions: a tgamma that saturates at minpos is taken for 0,
+// and ereal's pow is not accurate at this precision. There the test is skipped, as level 2 and up
+// would need to be.
 template<typename B>
 int VerifyGammaHypotDefault(unsigned count, bool report) {
+	if (!long_double_exact<B>()) {
+		if (report) std::cout << "  " << sw::universal::type_tag(B()) << " tgamma, lgamma, hypot: skipped, long double cannot hold the argument\n";
+		return 0;
+	}
 	Tally t;
 	std::uint64_t state = 0x2545F4914F6CDD1Dull;
 	for (const auto& u : functions<B>()) {
 		const std::string name(u.name);
 		if (name != "tgamma" && name != "lgamma") continue;
+#if defined(__MINGW32__)
+		// MinGW's tgammal is the reference here, and it overflows for large negative non-integers,
+		// where tgamma is tiny: CI showed maxpos wanted at x = -849182027167.19
+		if (name == "tgamma") continue;
+#endif
 		for (unsigned k = 0; k < count; ++k) check(u, sample<B>(state, k), engine::libm_then_qd, report, t);
 		for (double c : { -2.4570247382208006, -2.7476826467274127, -3.0 + 1.0 / 6.0, 0.5, 1.5, 2.5 }) {
 			B a(c);
