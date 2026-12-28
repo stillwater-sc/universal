@@ -61,6 +61,32 @@ namespace sw { namespace universal { namespace multidouble_verification {
 				if (reportTestCases) std::cerr << "FAIL: " << tag << " pow(-1.375, " << y << ") != " << (odd ? "-" : "") << "pow(1.375, " << y << ")\n";
 			}
 		}
+		// an odd y whose parity is in a lower limb: 2^60 + 1 is y[0] = 2^60 and y[1] = 1, so the parity
+		// of y[0] alone says even (#2329, from QA sweep #2334); 2^60 + 2 is even
+		{
+			const Real big = Real(std::ldexp(1.0, 60)) + Real(1.0), bigEven = Real(std::ldexp(1.0, 60)) + Real(2.0);
+			auto expect = [&](const Real& x, const Real& y, double want, const char* what) {
+				const double got = double(pow(x, y));
+				if (got != want || std::signbit(got) != std::signbit(want)) {
+					++nrOfFailedTests;
+					if (reportTestCases) std::cerr << "FAIL: " << tag << ' ' << what << " = " << got << ", expected " << want << '\n';
+				}
+			};
+			if (big[1] == 1.0) {   // the type holds 2^60 + 1 exactly
+				expect(Real(-1.0), big, -1.0, "pow(-1, 2^60 + 1)");
+				expect(Real(-1.0), -big, -1.0, "pow(-1, -(2^60 + 1))");
+				expect(Real(-0.0), big, -0.0, "pow(-0, 2^60 + 1)");
+				expect(Real(-0.0), -big, -inf, "pow(-0, -(2^60 + 1))");
+				expect(Real(-inf), -big, -0.0, "pow(-inf, -(2^60 + 1))");
+				expect(Real(-inf), big, -inf, "pow(-inf, 2^60 + 1)");
+				expect(Real(-1.0), bigEven, 1.0, "pow(-1, 2^60 + 2)");
+				expect(Real(-0.0), bigEven, 0.0, "pow(-0, 2^60 + 2)");
+			}
+			else {
+				++nrOfFailedTests;
+				if (reportTestCases) std::cerr << "FAIL: " << tag << " does not hold 2^60 + 1\n";
+			}
+		}
 		// pow(x, double) goes through the same cases
 		{
 			const double got = double(pow(Real(-2.0), 3.0));

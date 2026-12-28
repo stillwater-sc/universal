@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **takum**: `pow(NaR, 0)` is NaR (was 1); far-range `exp`, `log`, `pow`, hyperbolic, `erf`, `erfc` and `atan2` of the linear takum are correctly rounded (`takum<64,4>` missed the nearest encoding); bposit `atan2` at scale gaps -85 and -86 rounds an exact midpoint toward zero ([#2327](https://github.com/stillwater-sc/universal/pull/2327))
 - **dd, dd_cascade**: compare, add and subtract an `__int128` exactly (`dd(0) + w` compared equal to a 127-bit w); `pow` of dd, qd, dd_cascade, td_cascade and qd_cascade follows C99 Annex F (`pow(-2, 2)` = 4, `pow(1, inf)` = 1, `pow(NaN, 0)` = 1, `pow(-0, 3)` = -0) ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 - **dd, qd, dd_cascade, td_cascade, qd_cascade**: `tgamma` and `lgamma` of a small negative argument with low limbs are accurate to the type's precision; the shared `sin_pi` took x - floor(x) = 1 - |x|, which rounded those limbs away (dd `tgamma(-(2^-110 + 2^-170))` was good to about 2^-60) ([#2332](https://github.com/stillwater-sc/universal/pull/2332))
+- **takum, takum_log**: results change where they rounded through double: 64-bit `trunc`, `floor`, `ceil`, `round`, `frac`, `fmod`, `remainder` and `hypot` (`trunc(2^40 - 2^-15)` was 2^40), long double conversion (values outside double's range were NaR, 0 or minpos), takum_log `fma` at every width, takum_log `pow(x, n)` for large n, and takum_log constants at 61 to 64 bits; `numeric_limits::digits10` drops by one at some widths (`takum<64,3>`: 18 to 17), and `nextafter(takum, NaR)` is NaR ([#2338](https://github.com/stillwater-sc/universal/pull/2338))
+- **bposit**: configurations past the quad-double engine (such as `bposit<32,6,8>`) evaluate their math in efloat, not double (`sqrt(2^1400)` was NaR); `remainder` past 2^1024 is decided exactly; `operator>>` of a value past long double's range saturates instead of failing ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
+- **valid**: `<=` and `>=` mean certainly at or below (`[1,2] <= [1,2]` is false, `NaR <= NaR` false); `contains()` is exact for every type (`[0.5, 0.75].contains(0)` was true); `lower<Real>()` and `upper<Real>()` round outward; `1 / [0, 1]` is `[1, inf)`, not the entire line; `round_style` is `round_indeterminate`; valid is trivially constructible, so a default-constructed valid holds no value ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
 
 ### Added
 
@@ -61,6 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **math**: Exact wide-integer operands for dd, C99 pow specials for the multi-doubles ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 - **math**: The width-class benchmark samples the partial bottom binade of each domain (`lns<8,6>` had no input below 1); the baseline is retaken whole, and a new ctest `mathlib_width_check` compares the 4-, 8- and 10-bit accuracy results with it in CI_LITE ([#2330](https://github.com/stillwater-sc/universal/pull/2330))
 - **math**: multi-double `sin_pi` takes the nearest integer off limb by limb, exactly, for the reflection of tgamma and lgamma ([#2332](https://github.com/stillwater-sc/universal/pull/2332))
+- **takum**: Exact 64-bit rounding functions and long double conversion; correctly rounded takum_log `fma`, `pow` and constants ([#2338](https://github.com/stillwater-sc/universal/pull/2338))
+- **bposit, valid**: Wide bposit math in efloat, exact `fma` and `remainder` without a stack quire; certain valid `<=` and exact `contains` ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
 
 ### Performance
 
@@ -70,6 +75,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **bposit**: `to_native` rounds in the word at a normal scale: 10-14 ns instead of 41-164 ns, identical results; takum_log `pow(x, double)` 66-70 ns instead of 327-353 ns at 16 and 32 bits ([#2327](https://github.com/stillwater-sc/universal/pull/2327))
 - **ereal, lns**: ereal to a native type returns from a compensated sum with an error bound, 52 ns instead of 444 ns at 19 limbs; `lns<48,40>` `pow` 5 to 8 times faster from a tighter log-domain margin; same results ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 - **bposit**: `bposit<64,6,5>` `hypot` (two and three arguments), `tgamma` and `lgamma` run a double-double stage before quad-double, with identical results: `lgamma` 8.4, `tgamma` 8.5 and `hypot` 3.7 times faster. Every bposit math function now has a dd stage ([#2332](https://github.com/stillwater-sc/universal/pull/2332))
+- **takum, bposit**: takum wide-path division and rsqrt use 128/64 divisions (`takum<32,3>` division 199 ns to 28 ns); bposit `fmod` and `remainder` reduce by modular exponentiation (`fmod(maxpos, 3 minpos)` at `<64,4,24>` 25 ms to 1 us); `quire::operator+=` adds in place over the limbs the operand touches ([#2338](https://github.com/stillwater-sc/universal/pull/2338), [#2339](https://github.com/stillwater-sc/universal/pull/2339))
+
+### Testing
+
+- **lns, dd, posit**: tests for behaviour no test guarded: lns `pow` next to a half-integer, multi-double `pow` parity past 2^53, wide-integer NaN, posit long double comparisons, multi-double `sin_pi` limbs, each checked against a mutation ([#2341](https://github.com/stillwater-sc/universal/pull/2341))
 
 ### CI/CD
 
@@ -79,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Record the QA sweep #2257 fixes: multi-doubles (#2259), fixed-point (#2258) and follow-ups (#2260)
 - Record the QA sweep #2322 fixes: posit (#2323), bposit/takum/takum_log (#2324), follow-ups (#2325), and the width-benchmark bottom binade (#2328)
+- Record the QA sweep #2334 fixes: takum (#2335), bposit and valid (#2336), follow-up tests (#2337)
 
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 

@@ -7,8 +7,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
-// range fits the quad-double engine, |scale| <= 600; the evaluation in double of phase 1
-// (shim.hpp) serves the rest.
+// range fits the quad-double engine, |scale| <= 600, and in efloat past it
+// (efloat_engine.hpp, #2336).
 //
 // Angles are in radians.  sin, cos and tan reduce their argument exactly modulo pi/2
 // (reduce_pio2.hpp), so they are correct up to maxpos.  asin and acos are NaR outside
@@ -40,7 +40,7 @@ B evaluate_pio2(const B& x, Libm libm, DdKernel dd_kernel, Kernel kernel) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> sin(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::sin(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::sin(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		return evaluate_pio2<E>(x, [](double v) { return std::sin(v); },
@@ -52,7 +52,7 @@ bposit<nbits, rs, es, bt> sin(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> cos(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::cos(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::cos(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar()) return x;
 		return evaluate_pio2<E>(x, [](double v) { return std::cos(v); },
@@ -64,7 +64,7 @@ bposit<nbits, rs, es, bt> cos(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> tan(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::tan(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::tan(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		return evaluate_pio2<E>(x, [](double v) { return std::tan(v); },
@@ -76,7 +76,7 @@ bposit<nbits, rs, es, bt> tan(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> asin(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::asin(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::asin(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		if (abs(x) > BP(1)) return BP(SpecificValue::nar);
@@ -89,7 +89,7 @@ bposit<nbits, rs, es, bt> asin(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> acos(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::acos(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::acos(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar()) return x;
 		if (abs(x) > BP(1)) return BP(SpecificValue::nar);
@@ -103,7 +103,7 @@ bposit<nbits, rs, es, bt> acos(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> atan(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::atan(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::atan(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		return evaluate_dd<E>(x, [](double v) { return std::atan(v); }, [](const dd& xd) { return sw::universal::atan(xd); },
@@ -116,7 +116,10 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> atan2(const bposit<nbits, rs, es, bt>& y, const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar() || y.isnar()) return BP(SpecificValue::nar);
-	if constexpr (!qd_engine<BP>) { return BP(std::atan2(double(y), double(x))); }
+	if constexpr (!qd_engine<BP>) {
+		const BP r = wide::evaluate<BP>([&](unsigned W) { return sw::universal::atan2(wide::argument(y, W), wide::argument(x, W)); });
+		return wide::atan2_midpoint(y, x, r);
+	}
 	else {
 		if (y.iszero()) return x.isneg() ? from_qd<BP>(qd_pi) : BP(0);
 		if (x.iszero()) return from_qd<BP>(y.isneg() ? -qd_pi_2 : qd_pi_2);

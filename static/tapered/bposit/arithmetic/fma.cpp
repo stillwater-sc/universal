@@ -5,7 +5,7 @@
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
-// fma accumulates a*b and c exactly in the quire and rounds once (#1250).  The reference
+// fma forms a*b + c exactly and rounds once (#1250; in a 256-bit window since #2336).  The reference
 // is the exact value of a*b + c as an integer at the quire's scale 2^-radix_point, where
 // every bposit value and every product of two is an integer (the same oracle as fdp.cpp).
 // The result must be that value rounded once: to nearest, ties to the even encoding, and
@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <string>
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/number/integer/integer.hpp>
@@ -181,6 +182,45 @@ int VerifySpecialCases(bool report) {
 	return fails;
 }
 
+// Wide exponent fields, es >= 13: the quire is 16 KB at bposit<64,4,13> and 2 MB at <64,4,20>, and an
+// integer reference at its scale would be as wide. Until #2336 fma built that quire on the stack, a
+// crash at <64,4,20>. The reference here is the quire on the heap, a different algorithm from fma's
+// 256-bit window: a*b and c accumulated exactly and rounded once by quire_resolve.
+template<typename B>
+B quire_reference(const B& a, const B& b, const B& c) {
+	auto q = std::make_unique<sw::universal::quire<B>>();
+	*q += sw::universal::quire_mul(a, b);
+	if (!c.iszero()) {
+		sw::universal::blocktriple<B::fbits, sw::universal::BlockTripleOperator::REP, typename B::BlockType> addend;
+		c.normalize(addend);
+		*q += addend;
+	}
+	return sw::universal::quire_resolve(*q);
+}
+
+template<typename B>
+int VerifyWideExponent(unsigned count, bool report) {
+	int fails = 0;
+	std::uint64_t state = 0x3C6EF372FE94F82Bull;
+	auto next = [&]() { state = state * 6364136223846793005ull + 1442695040888963407ull; B v; v.setbits(state >> (64 - B::nbits)); return v; };
+	for (unsigned k = 0; k < count; ++k) {
+		const B a = next(), b = next();
+		if (a.isnar() || b.isnar()) continue;
+		B c = next();
+		if (k % 2 == 1 && !a.iszero() && !b.iszero()) c = -(a * b);   // the product's rounding error
+		if (c.isnar()) continue;
+		const B got = fma(a, b, c), want = quire_reference(a, b, c);
+		if (got.raw() != want.raw()) {
+			++fails;
+			if (report && fails < 10) std::cerr << "FAIL " << sw::universal::type_tag(a) << " fma(" << a.raw() << ", " << b.raw() << ", " << c.raw()
+			                                    << ") = " << got.raw() << ", want " << want.raw() << '\n';
+		}
+	}
+	const B two(2), three(3);
+	if (fma(two, three, B(-6)) != B(0) || fma(two, three, B(1)) != B(7)) { ++fails; if (report) std::cerr << "FAIL wide-exponent fma exact cases\n"; }
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -224,6 +264,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyRandom<bposit16>(2000, reportTestCases),  "bposit16",       "random");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandom<bposit32>(2000, reportTestCases),  "bposit32",       "random");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandom<bposit64>(1000, reportTestCases),  "bposit64",       "random");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent<bposit<64, 4, 13, std::uint64_t>>(500, reportTestCases), "bposit<64,4,13>", "against the quire");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent<bposit<64, 4, 20>>(100, reportTestCases), "bposit<64,4,20>", "against the quire");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyAllPairs<B8>(4, reportTestCases),         "bposit<8,4,0>",  "all pairs");

@@ -7,8 +7,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
-// range fits the quad-double engine, |scale| <= 600; the evaluation in double of phase 1
-// (shim.hpp) serves the rest.
+// range fits the quad-double engine, |scale| <= 600, and in efloat past it
+// (efloat_engine.hpp, #2336).
 //
 // e^x, 2^x and 10^x are positive for every real x, so beyond the range they saturate to
 // maxpos and minpos, never to NaR or 0.  The screen also keeps the kernels inside double's range.
@@ -23,7 +23,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> exp(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::nonzero<BP>(std::exp(double(x)), false); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::exp(wide::argument(x, W)); }, wide::Saturation::both); }
 	else {
 		if (above_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::minpos);
@@ -36,7 +36,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> exp2(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::nonzero<BP>(std::exp2(double(x)), false); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::exp2(wide::argument(x, W)); }, wide::Saturation::both); }
 	else {
 		if (above_range<BP>(double(x))) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x))) return BP(SpecificValue::minpos);
@@ -49,7 +49,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> exp10(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::nonzero<BP>(std::pow(10.0, double(x)), false); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::exp10(wide::argument(x, W)); }, wide::Saturation::both); }
 	else {
 		if (above_range<BP>(double(x) * 3.3219280948873622)) return BP(SpecificValue::maxpos);
 		if (below_range<BP>(double(x) * 3.3219280948873622)) return BP(SpecificValue::minpos);
@@ -62,7 +62,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> expm1(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::expm1(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::expm1(wide::argument(x, W)); }, wide::Saturation::overflow); }
 	else {
 		if (above_range<BP>(double(x) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
 		return evaluate_dd<E>(x, [](double v) { return std::expm1(v); }, [](const dd& xd) { return sw::universal::expm1(xd); },

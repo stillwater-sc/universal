@@ -7,7 +7,8 @@
 //
 // #196.  The smaller root of 3x^2 + 100x + 2 = 0 (The End of Error, pp. 181-184; see also
 // quadratic_roots.cpp), evaluated step by step in tile intervals of areal and poxel and in
-// valid (the Type III unum interval, #1690) at 16 and 32 bits, in two forms:
+// valid (the Type III unum interval, #1690; 16- and 32-bit posit ends since #2001) at 16 and 32
+// bits, in two forms:
 //     as written    r1 = (-b + sqrt(b^2 - 4ac)) / (2a)
 //     rearranged    r1 = 2c / (-b - sqrt(b^2 - 4ac))
 // and with two kinds of operands: exact a, b, c, and a, b, c known only to within one tile
@@ -204,7 +205,7 @@ try {
 	write_html(page, "The uncertainty box through the quadratic formula",
 	           "Each step of r1 for 3x^2 + 100x + 2 = 0 is evaluated in tile intervals: guaranteed enclosures built "
 	           "from areal (float lattice) and poxel (posit lattice) tiles, and in valid (the Type III unum interval, "
-	           "a pair of poxel tiles), at 16 and 32 bits.  The chart plots the "
+	           "a pair of posits with their ubits, one bit finer than the poxel of its width), at 16 and 32 bits.  The chart plots the "
 	           "relative width of each box per step; the rows draw every type's box on one number line around the "
 	           "exact value (dashed).  Solid caps are closed ends, dashed caps open ends; a box narrower than the "
 	           "scale resolves is drawn as a thin mark.  Hover for the interval and its width in tiles.",
@@ -238,17 +239,27 @@ try {
 	bool counts = true;
 	for (std::size_t k = 3; k < nseries; ++k) counts = counts && final_box(tw, k).tiles >= 1365 && final_box(tr, k).tiles <= 3;
 	check(nseries == 6 && counts, "at 32 bits r1 as written spans 1365+ tiles and the rearranged r1 at most 3, as quadratic_roots.cpp reports");
-	// valid is a pair of poxel tiles with the same outward rounding as tile_interval<poxel>, so the
-	// two must give the same box at every step: series 1 and 2 at 16 bits, 4 and 5 at 32 bits (#1690)
+	// valid<n> is a pair of poxel<n + 1> tiles (#2001) with the same outward rounding as
+	// tile_interval<poxel<n + 1>>, so on one lattice the two must give the same box at every step
+	// (#1690). The traced valid<16,2> and valid<32,2> are one bit finer than poxel<16,2> and
+	// poxel<32,2>, so the check runs valid<15,2> and valid<31,2> against them, off the page.
 	bool same = true;
-	for (const ubox_trace* t : { &tw, &tr, &uw, &ur })
-		for (std::size_t k : { std::size_t(1), std::size_t(4) }) {
-			const auto& P = t->all_series()[k].boxes;
-			const auto& V = t->all_series()[k + 1].boxes;
-			for (std::size_t i = 0; i < P.size(); ++i)
-				same = same && P[i].lo == V[i].lo && P[i].hi == V[i].hi && P[i].lo_open == V[i].lo_open && P[i].hi_open == V[i].hi_open && P[i].tiles == V[i].tiles;
-		}
-	check(same, "valid and tile_interval<poxel> give the same box at every step");
+	{
+		ubox_trace cw("", "", ""), cr("", "", ""), cuw("", "", ""), cur("", "", "");
+		as_written_steps(cw); rearranged_steps(cr); as_written_steps(cuw); rearranged_steps(cur);
+		trace_type<poxel16>("poxel<16,2>", 6, cw, cr, cuw, cur);
+		trace_valid<valid<15, 2, std::uint16_t>>("valid<15,2>", 6, cw, cr, cuw, cur);
+		trace_type<poxel32>("poxel<32,2>", 9, cw, cr, cuw, cur);
+		trace_valid<valid<31, 2, std::uint32_t>>("valid<31,2>", 9, cw, cr, cuw, cur);
+		for (const ubox_trace* t : { &cw, &cr, &cuw, &cur })
+			for (std::size_t k : { std::size_t(0), std::size_t(2) }) {
+				const auto& P = t->all_series()[k].boxes;
+				const auto& V = t->all_series()[k + 1].boxes;
+				for (std::size_t i = 0; i < P.size(); ++i)
+					same = same && P[i].lo == V[i].lo && P[i].hi == V[i].hi && P[i].lo_open == V[i].lo_open && P[i].hi_open == V[i].hi_open && P[i].tiles == V[i].tiles;
+			}
+	}
+	check(same, "valid<n> and tile_interval<poxel<n + 1>> give the same box at every step");
 
 	std::cout << (fails == 0 ? "PASS\n" : "FAIL\n");
 	return (fails == 0 ? EXIT_SUCCESS : EXIT_FAILURE);

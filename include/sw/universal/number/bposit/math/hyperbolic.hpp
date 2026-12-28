@@ -7,8 +7,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded for every input (correctly_rounded.hpp), in every configuration whose
-// range fits the quad-double engine, |scale| <= 600; the evaluation in double of phase 1
-// (shim.hpp) serves the rest.
+// range fits the quad-double engine, |scale| <= 600, and in efloat past it
+// (efloat_engine.hpp, #2336).
 //
 // sinh and cosh saturate beyond the range.  acosh is NaR below 1, and atanh is NaR outside
 // (-1, 1), with poles at +/-1.  Near 0 and 1, where the textbook formulas cancel, the
@@ -23,7 +23,7 @@ namespace bposit_math {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> sinh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::sinh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::sinh(wide::argument(x, W)); }, wide::Saturation::overflow); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		if (above_range<BP>(std::fabs(double(x)) * 1.4426950408889634)) return BP(x.isneg() ? SpecificValue::maxneg : SpecificValue::maxpos);
@@ -34,7 +34,7 @@ bposit<nbits, rs, es, bt> sinh(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> cosh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::cosh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::cosh(wide::argument(x, W)); }, wide::Saturation::overflow); }
 	else {
 		if (x.isnar()) return x;
 		if (above_range<BP>(std::fabs(double(x)) * 1.4426950408889634)) return BP(SpecificValue::maxpos);
@@ -45,7 +45,7 @@ bposit<nbits, rs, es, bt> cosh(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> tanh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::tanh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::tanh(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		return evaluate_dd<E>(x, [](double v) { return std::tanh(v); }, [](const dd& xd) { return tanh_dd(xd); }, [](const qd& xq) { return tanh_qd(xq); });
@@ -55,7 +55,7 @@ bposit<nbits, rs, es, bt> tanh(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> asinh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::asinh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::asinh(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x.iszero()) return x;
 		return evaluate_dd<E>(x, [](double v) { return std::asinh(v); }, [](const dd& xd) { return asinh_dd(xd); }, [](const qd& xq) { return asinh_qd(xq); });
@@ -65,7 +65,7 @@ bposit<nbits, rs, es, bt> asinh(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> acosh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::acosh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::acosh(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || x < BP(1)) return BP(SpecificValue::nar);
 		if (x == BP(1)) return BP(0);
@@ -76,7 +76,7 @@ bposit<nbits, rs, es, bt> acosh(const bposit<nbits, rs, es, bt>& x) {
 template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> atanh(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
-	if constexpr (!qd_engine<BP>) { return BP(std::atanh(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::atanh(wide::argument(x, W)); }); }
 	else {
 		if (x.isnar() || !(abs(x) < BP(1))) return BP(SpecificValue::nar);
 		if (x.iszero()) return x;

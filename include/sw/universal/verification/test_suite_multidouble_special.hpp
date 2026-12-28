@@ -125,6 +125,24 @@ namespace sw { namespace universal { namespace multidouble_verification {
 			expect(agreement(tgamma(x), Oracle(1.0) / xo - gamma, 0.0) >= precision<Real> - 22.0, "tgamma(-2^-110 - 2^-170 - ...) = 1/x - gamma");
 			expect(agreement(lgamma(x), -log(-xo) - gamma * xo, 1.0) >= precision<Real> - 22.0, "lgamma(-2^-110 - 2^-170 - ...) = -log|x| - gamma x");
 		}
+		// sin(pi x) of the reflection, taken off limb by limb (#2332, from QA sweep #2334). The test
+		// above has |x| < 2^-109, so its loop never runs. Here it does: a leading limb over 1/2 with
+		// low limbs below it, and a leading limb past 2^53, whose low limbs carry the fraction. The
+		// reference is (-1)^n sin(pi f) in the oracle, f = x - n exact there; a single pass leaves a
+		// large f to pi * f, and an inexact f - n loses the low limbs
+		{
+			auto check_sin_pi = [&](const Real& x, double n, bool odd, const char* what) {
+				const Oracle f = to_oracle(x) - Oracle(n);
+				const Oracle s = sin(ereal_pi<8>() * f);
+				expect(agreement(multidouble::special_detail::sin_pi(x), odd ? Oracle(-s) : s, 0.0) >= precision<Real> - 12.0, what);
+			};
+			Real x(-3.25);
+			for (int e : { -60, -120, -180 }) x += Real(-std::ldexp(1.0, e));
+			check_sin_pi(x, -3.0, true, "sin_pi(-(3.25 + 2^-60 + 2^-120 + 2^-180))");
+			Real y = Real(-std::ldexp(1.0, 100)) + Real(-(std::ldexp(1.0, 46) + 0.25));
+			for (int e : { -60, -120 }) y += Real(-std::ldexp(1.0, e));
+			check_sin_pi(y, -(std::ldexp(1.0, 100) + std::ldexp(1.0, 46)), false, "sin_pi(-(2^100 + 2^46 + 0.25 + 2^-60 + 2^-120))");
+		}
 		// erf is odd, and erf + erfc = 1
 		for (double x : { 0.1, 0.7, 1.3, 2.9, 3.1, 5.0, 7.5 }) {
 			expect(erf(Real(-x)) == -erf(Real(x)), "erf is odd");
