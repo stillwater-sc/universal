@@ -76,26 +76,30 @@ inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, int
 	auto l = to_log_value(x);
 	// l scaled by n, exactly: n*(c + N/2^q) == n*c + n*N/2^q, then renormalize the
 	// fraction back into [0,1) by folding its integer part into the characteristic.
+	// N < 2^q and |n| < 2^31, so n*N fits 128 bits and its integer part n*N / 2^q is
+	// below 2^31; only n*c can leave int64_t, and then the result is far past the
+	// range and saturates.  This used to fall back to a double for |n| > ~32 at 64
+	// bits, one ulp off (#2335).
 	const int64_t  a  = (n < 0) ? -static_cast<int64_t>(n) : static_cast<int64_t>(n);
 	const uint64_t ua = static_cast<uint64_t>(a);
-	// guard the two products before forming them
-	const uint64_t den = (l.q > 0) ? (1ull << l.q) : 1ull;
-	if (ua != 0 && (l.N > (~0ull) / ua)) {
-		if constexpr (!TL::range_fits_double) {   // #1626
-			if (auto far = takum_wide_range::pow(x, double(n))) return *far;
-		}
-		return saturate_from_double<TL>(std::pow(double(x), double(n)), true);    // fraction product would wrap
+	const takum_wide::u128 prod = takum_wide::mul64(l.N, ua);
+	uint64_t carry = 0, Nn = 0;
+	if (l.q == 0) { carry = prod.lo; Nn = 0; }                     // N == 0
+	else {
+		carry = (l.q >= 64) ? prod.hi : ((prod.hi << (64u - l.q)) | (prod.lo >> l.q));
+		Nn = prod.lo & ((l.q >= 64) ? ~0ull : ((1ull << l.q) - 1ull));
 	}
-	const int64_t  cmag = (l.c < 0) ? -l.c : l.c;
-	if (cmag != 0 && a > (INT64_MAX - 1) / cmag) {
-		if constexpr (!TL::range_fits_double) {   // #1626
-			if (auto far = takum_wide_range::pow(x, double(n))) return *far;
-		}
-		return saturate_from_double<TL>(std::pow(double(x), double(n)), true);    // characteristic product would wrap
+	const int64_t cmag = (l.c < 0) ? -l.c : l.c;
+	if (cmag != 0 && a > (INT64_MAX / 4) / cmag) {
+		// |n c| > 2^61: past every characteristic range (rbits 5 reaches 2^32). The sign of n l
+		// decides overflow or underflow; c and l share a sign unless c == -1, which cmag rules out
+		const bool grows = (l.c > 0) == (n > 0);
+		TL r;
+		if (grows) { if (negative) r.maxneg(); else r.maxpos(); }
+		else       { if (negative) r.minneg(); else r.minpos(); }
+		return r;
 	}
-	uint64_t Nn   = l.N * ua;
-	int64_t  cn   = l.c * a;
-	if (l.q > 0) { cn += static_cast<int64_t>(Nn / den); Nn = Nn % den; }
+	const int64_t cn = l.c * a + static_cast<int64_t>(carry);
 	takum_log_value scaled{ cn, Nn, l.q };
 	if (n < 0) scaled = negate(scaled);
 	return from_log_value<TL>(scaled, negative);
@@ -159,12 +163,18 @@ inline takum_log<nbits, rbits, bt> pow(const takum_log<nbits, rbits, bt>& x, dou
 		lm::E L(y); L.set_precision(P);
 		return L * lm::exact_l(lx, P);
 	};
+	// When the double test cannot decide, the exact L is encoded directly. Handing it to evaluate()'s
+	// Ziv loop instead cost 1.8-3.3x for a dyadic y (0.5, 1.5, 3): there y l often lies exactly on a
+	// rounding boundary, so no margin ever cleared it and all four attempts ran (#2335).
 	if constexpr (lm::double_fast_path<TL>) {
-		return lm::evaluate<TL>(negative, [&] { return y * to_double(lx); }, exact_L);
+		const double L = y * to_double(lx);
+		if (std::isinf(L)) return lm::encode<TL>(L, negative);            // past every range: saturates
+		const double margin = std::ldexp(std::max(1.0, std::fabs(L)), -44);
+		const TL lo = lm::encode<TL>(L - margin, negative), hi = lm::encode<TL>(L + margin, negative);
+		if (lo == hi && !lo.isnar()) return lo;
 	}
-	else {
-		return lm::encode<TL>(exact_L(160u), negative);
-	}
+	const takum_math::efloat_environment_guard environment;
+	return lm::encode<TL>(exact_L(160u), negative);
 }
 
 // Exact integer power via repeated squaring; no double round-trip.

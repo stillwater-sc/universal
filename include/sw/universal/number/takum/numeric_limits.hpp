@@ -7,6 +7,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 #include <cstdint>
 #include <limits>
+#include <universal/utility/decimal_digits.hpp>   // digits10, max_digits10 (#2335)
 
 namespace sw { namespace universal {
 
@@ -116,8 +117,8 @@ public:
 
 	// Maximum mantissa bits: nbits - overhead (when r=0)
 	static constexpr int digits       = TAKUM::maxCharBits + 1; // +1 for implicit leading bit
-	static constexpr int digits10     = static_cast<int>(digits * 0.301029995663981); // log10(2)
-	static constexpr int max_digits10 = static_cast<int>(digits * 0.301029995663981) + 2;
+	static constexpr int digits10     = sw::universal::decimal_digits10(digits);       // floor((digits - 1) log10 2) (#2335)
+	static constexpr int max_digits10 = sw::universal::decimal_max_digits10(digits);
 	static constexpr bool is_signed   = true;
 	static constexpr bool is_integer  = false;
 	static constexpr bool is_exact    = false;
@@ -208,8 +209,8 @@ public:
 	static constexpr TAKUMLOG signaling_NaN() { return TAKUMLOG(NAN); }
 
 	static constexpr int digits       = TAKUMLOG::maxCharBits + 1;
-	static constexpr int digits10     = static_cast<int>(digits * 0.301029995663981);
-	static constexpr int max_digits10 = static_cast<int>(digits * 0.301029995663981) + 2;
+	static constexpr int digits10     = sw::universal::decimal_digits10(digits);       // #2335
+	static constexpr int max_digits10 = sw::universal::decimal_max_digits10(digits);
 	static constexpr bool is_signed   = true;
 	static constexpr bool is_integer  = false;
 	static constexpr bool is_exact    = false;

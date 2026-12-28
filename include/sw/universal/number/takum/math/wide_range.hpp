@@ -557,7 +557,7 @@ inline int compare_scaled(uint64_t A, int64_t ea, uint64_t B, int64_t eb) {
 // exponentiation, so 2^65535 mod 3 costs ~16 squarings.  The result is exact before
 // the single rounding into the takum.
 template<typename T>
-std::optional<T> fmod_exact(const T& x, const T& y, bool ieee_remainder) {
+std::optional<T> fmod_exact(const T& x, const T& y, bool ieee_remainder, bool every_value = false) {
 	if constexpr (is_takum_log<T>) {
 		// not dyadic: only the cases that need no quotient
 		if (x.isnar() || y.isnar() || y.iszero() || x.iszero()) return std::nullopt;
@@ -569,7 +569,9 @@ std::optional<T> fmod_exact(const T& x, const T& y, bool ieee_remainder) {
 	}
 	else {
 		if (x.isnar() || y.isnar() || y.iszero() || x.iszero()) return std::nullopt;
-		if (!is_far(x) && !is_far(y)) return std::nullopt;
+		// every_value: a significand past a double's 53 bits, where the double path is wrong at any
+		// magnitude (#2335)
+		if (!every_value && !is_far(x) && !is_far(y)) return std::nullopt;
 		const auto dx = T::Codec::decode(x.magnitude_bits());
 		const auto dy = T::Codec::decode(y.magnitude_bits());
 		const uint64_t Sx = (1ull << dx.p) | dx.M_bits, Sy = (1ull << dy.p) | dy.M_bits;

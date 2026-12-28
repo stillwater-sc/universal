@@ -38,7 +38,10 @@ inline std::ostream& operator<<(std::ostream& ostr, const takum_log<nn, nr, nb>&
 template<unsigned nn, unsigned nr, typename nb>
 inline std::istream&
 operator>>(std::istream& istr, takum_log<nn, nr, nb>& v) {
-	double d; istr >> d; v = d; return istr;
+	// as the linear takum above (#1450): a failed read leaves v alone (#2335)
+	double d{};
+	if (istr >> d) v = d;
+	return istr;
 }
 
 }} // namespace sw::universal

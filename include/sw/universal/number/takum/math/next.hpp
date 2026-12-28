@@ -14,15 +14,11 @@ namespace sw { namespace universal {
 // NaR (Not-a-Real) is the sole exceptional encoding; it sorts outside all finite values.
 template<unsigned nbits, unsigned rbits, typename bt>
 takum<nbits, rbits, bt> nextafter(const takum<nbits, rbits, bt>& x, const takum<nbits, rbits, bt>& target) {
-	if (x == target || x.isnar()) return x;
 	takum<nbits, rbits, bt> result(x);
-	if (target.isnar()) {
-		// direction toward NaR: increase magnitude (move away from zero)
-		if (x.isneg()) { --result; } else { ++result; }
-	}
-	else {
-		if (x > target) { --result; } else { ++result; }
-	}
+	// NaR propagates, as a NaN does through std::nextafter and as takum_log does (#2335)
+	if (x.isnar() || target.isnar()) { result.setnar(); return result; }
+	if (x == target) return result;
+	if (x > target) { --result; } else { ++result; }
 	return result;
 }
 

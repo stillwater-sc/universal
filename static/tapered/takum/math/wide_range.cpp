@@ -210,6 +210,19 @@ int VerifyErrorFunctions(const std::string& tag, bool report) {
 	expect_ln(t, erf(tiny),  ln_of(tiny) + sw::universal::log(dd_cascade(2.0) / sw::universal::sqrt(PI)), false, "erf(tiny)");
 	expect_ln(t, erf(-tiny), ln_of(tiny) + sw::universal::log(dd_cascade(2.0) / sw::universal::sqrt(PI)), true,  "erf(-tiny)");
 	expect_bits(t, erfc(tiny), T(1.0), "erfc(tiny)");
+	// huge arguments, past double's range: #2327 sends them to efloat through libm_argument, where
+	// double(x) used to be inf (erf(inf) = 1 held by luck, tanh and expm1 too). Pin the limits.
+	const T huge = pow2<T>(2000) * T(1.375);
+	expect_bits(t, erf(huge),   T(1.0),  "erf(huge)");
+	expect_bits(t, erf(-huge),  T(-1.0), "erf(-huge)");
+	expect_bits(t, erfc(-huge), T(2.0),  "erfc(-huge)");
+	expect_bits(t, tanh(huge),  T(1.0),  "tanh(huge)");
+	expect_bits(t, tanh(-huge), T(-1.0), "tanh(-huge)");
+	expect_bits(t, expm1(-huge), T(-1.0), "expm1(-huge)");
+	{
+		T minpos(sw::universal::SpecificValue::minpos);
+		expect_bits(t, erfc(huge), minpos, "erfc(huge) saturates at minpos");
+	}
 	return t.fails;
 }
 
