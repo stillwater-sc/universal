@@ -83,6 +83,8 @@ namespace {
 			fails += expect_true(reads == 2, "two values are read", reportTestCases);
 			fails += expect_true(a == TestType(2.0) && b == TestType(1.0),
 				"and both survive the terminating read", reportTestCases);
+			fails += expect_true(sink == TestType(1.0),
+				"and the terminating read at EOF leaves its own target alone", reportTestCases);
 		}
 
 		return fails;

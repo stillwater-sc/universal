@@ -157,6 +157,10 @@ namespace sw { namespace universal { namespace takum_exact {
 	template<typename TakumLog>
 	TakumLog integral_log(const TakumLog& x, integral_mode mode) {
 		if (x.isnar() || x.iszero()) return x;
+		// past characteristic 510, |x| > e^255 > 2^367: a change of less than 1 cannot reach the next
+		// encoding, so x is its own rounding. The engine below would need more than 2048 bits for the
+		// phase at rbits 4 and 5 and return NaR (#2338 review)
+		if (takum_wide_range::is_huge(x)) return x;
 		auto slow = [mode](const E& v) {
 			const E n = apply(v, mode);
 			// an error of |v| 2^-Wv in v moves n only across a jump; kappa = |v| / distance makes the
@@ -167,6 +171,8 @@ namespace sw { namespace universal { namespace takum_exact {
 		return takum_log_math::detail::evaluate_real_efloat<TakumLog>(x, slow, true);
 	}
 
+	// A huge x needs log2|x| bits for its fraction; past 2048 the engine returns NaR, the same limit
+	// as the far takum_log fmod (fmod(x, 1) = frac(x) for positive x)
 	template<typename TakumLog>
 	TakumLog frac_log(const TakumLog& x) {
 		if (x.isnar() || x.iszero()) return x;
@@ -192,9 +198,12 @@ namespace sw { namespace universal { namespace takum_exact {
 		if (ax == ay) { TakumLog r; r.setzero(); return r; }
 		if (!ieee_remainder && ax < ay) return x;
 		const takum_math::efloat_environment_guard environment;
+		// log2 |x / y|, decided as a double: at rbits 5 it reaches ~6e9, past an unsigned (#2338 review).
+		// A quotient that needs more than 4096 bits has no correct bits within reach: NaR, as for the
+		// far takum_log fmod in wide_range.hpp
 		const double lq = 0.5 * (takum_log_math::l_double(ax) - takum_log_math::l_double(ay)) / 0.6931471805599453;
+		if (!(lq <= 4088.0)) { TakumLog r; r.setnar(); return r; }
 		const unsigned extra = (lq > 0.0) ? static_cast<unsigned>(std::ceil(lq)) + 8u : 8u;
-		if (extra > 4096u) { TakumLog r; r.setnar(); return r; }
 		unsigned W = TakumLog::maxCharBits + 1u + 30u;
 		TakumLog t;
 		for (int attempt = 0; ; ++attempt) {

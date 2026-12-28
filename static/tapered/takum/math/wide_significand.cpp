@@ -257,6 +257,28 @@ int VerifyLogHypot(std::mt19937_64& rng, int count, bool report) {
 	return fails;
 }
 
+// huge values at rbits 4 and 5, where the takum_log exact path meets its precision limits (#2338
+// review): rounding a huge x to an integer is x itself, and a quotient past 4096 bits is NaR
+// without undefined behaviour on the way
+int VerifyLogHugeLimits(bool report) {
+	int fails = 0;
+	auto check = [&](bool ok, const std::string& what) { if (!ok) { ++fails; if (report) std::cout << "FAIL " << what << '\n'; } };
+	using L644 = takum_log<64, 4, std::uint64_t>;
+	using L645 = takum_log<64, 5, std::uint64_t>;
+	L644 huge;
+	huge.setbits(L644::Codec::encode_fraction(4096, 0, 0).magnitude);   // e^2048
+	check(!huge.isnar() && !huge.iszero(), "takum_log<64,4> e^2048 is a value");
+	check(trunc(huge) == huge, "trunc(e^2048) == e^2048");
+	check(floor(huge) == huge, "floor(e^2048) == e^2048");
+	check(ceil(huge) == huge, "ceil(e^2048) == e^2048");
+	check(round(-huge) == -huge, "round(-e^2048) == -e^2048");
+	const L645 maxpos(SpecificValue::maxpos), minpos(SpecificValue::minpos);
+	check(fmod(maxpos, minpos).isnar(), "takum_log<64,5> fmod(maxpos, minpos) is NaR");
+	check(remainder(maxpos, minpos).isnar(), "takum_log<64,5> remainder(maxpos, minpos) is NaR");
+	check(fmod(minpos, maxpos) == minpos, "takum_log<64,5> fmod(minpos, maxpos) == minpos");
+	return fails;
+}
+
 } // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -301,6 +323,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLogIntegral<TL64>(rng, 100, reportTestCases), "takum_log<64,3>", "trunc floor ceil round frac");
 	nrOfFailedTestCases += ReportTestResult(VerifyLogFmod<TL64>(rng, 60, reportTestCases), "takum_log<64,3>", "fmod remainder");
 	nrOfFailedTestCases += ReportTestResult(VerifyLogHypot<TL64>(rng, 100, reportTestCases), "takum_log<64,3>", "hypot");
+	nrOfFailedTestCases += ReportTestResult(VerifyLogHugeLimits(reportTestCases), "takum_log<64,4..5>", "huge values, precision limits");
 #endif
 
 #if REGRESSION_LEVEL_2
