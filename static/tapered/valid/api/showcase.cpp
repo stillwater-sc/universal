@@ -352,6 +352,51 @@ void Dependency() {
 	      "x * x is [-2, 4], square(x) the true range [0, 4]: how a formula is written changes the enclosure");
 }
 
+// 9. The BBP series for pi, sum over k of 16^-k (4/(8k+1) - 2/(8k+4) - 1/(8k+5) - 1/(8k+6)): the
+// remainder after 15 terms. The valid sums terms 15 to 40 and adds [0, bound] for every term after
+// them, so its box holds the whole infinite tail.
+template<typename V>
+V bbp_tail() {
+	V sum(0), factor(1);
+	for (int k = 15; k <= 40; ++k) {
+		sum += factor * (V(4) / V(8 * k + 1) - V(2) / V(8 * k + 4) - V(1) / V(8 * k + 5) - V(1) / V(8 * k + 6));
+		factor /= V(16);
+	}
+	V scale(1);
+	for (int k = 0; k < 15; ++k) scale /= V(16);
+	const V bound = factor * V(4) / V(8 * 41 + 1) * V(16) / V(15);   // the terms past k = 40 sum to less
+	const V rest(typename V::poxel_type(0), bound.ub());
+	return scale * (sum + rest);
+}
+
+void BBP() {
+	using V16 = valid<15, 3>;
+	using V32 = valid<31, 2>;
+	say("\n9. The remainder of the BBP series for pi after 15 terms, exactly 9.109012415e-22.");
+	ieee partial(0), factor(1);
+	for (int k = 0; k < 15; ++k) {
+		partial = partial + factor * (ieee(4) / ieee(8 * k + 1) - ieee(2) / ieee(8 * k + 4) - ieee(1) / ieee(8 * k + 5) - ieee(1) / ieee(8 * k + 6));
+		factor = factor / ieee(16);
+	}
+	const double cancelled = (ieee(3.141592653589793) - partial).v;
+	ieee tail(0), f(factor);
+	for (int k = 15; k <= 40; ++k) {
+		tail = tail + f * (ieee(4) / ieee(8 * k + 1) - ieee(2) / ieee(8 * k + 4) - ieee(1) / ieee(8 * k + 5) - ieee(1) / ieee(8 * k + 6));
+		f = f / ieee(16);
+	}
+	report_double("double pi - sum", cancelled);
+	report_double("double, summed", tail.v);
+	const V16 t16 = bbp_tail<V16>();
+	const V32 t32 = bbp_tail<V32>();
+	report(name<V16>(), t16);
+	report(name<V32>(), t32);
+	const long double exact = 9.109012415203973971e-22L;
+	claim(cancelled == 0.0, "double computing pi - partial sum cancels the remainder to 0");
+	claim(t16.sign() == valid_sign::positive && t16.contains(exact) && t16.upper<long double>() < 2.0e-21L,
+	      "a 16-bit " + name<V16>() + " bounds the infinite remainder, near 1e-21, and proves it positive");
+	claim(t32.contains(exact) && relative_width(t32) < 0.01L, name<V32>() + " pins it to within 1%");
+}
+
 }  // anonymous namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -395,6 +440,7 @@ try {
 	Griewank();
 	Projective();
 	Dependency();
+	BBP();
 	say("");
 	nrOfFailedTestCases += ReportTestResult(failures, test_tag, "showcase claims");
 #endif

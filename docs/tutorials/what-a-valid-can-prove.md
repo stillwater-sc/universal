@@ -7,7 +7,7 @@ A [`valid`](../number-systems/valid.md) answers a different question. It does no
 - A **sign** is reported only when the whole set proves it.
 - When a valid has lost all its information, it says so: the result is the whole circle of reals.
 
-This tutorial runs eight classic computations in `double` and in `valid`, and reads what each enclosure says. The program is [`static/tapered/valid/api/showcase.cpp`](https://github.com/stillwater-sc/universal/blob/main/static/tapered/valid/api/showcase.cpp). Every claim it prints is checked, so it is also a regression test, and its output is the same with gcc and clang, with or without fused multiply-add.
+This tutorial runs nine classic computations in `double` and in `valid`, and reads what each enclosure says. The program is [`static/tapered/valid/api/showcase.cpp`](https://github.com/stillwater-sc/universal/blob/main/static/tapered/valid/api/showcase.cpp). Every claim it prints is checked, so it is also a regression test, and its output is the same with gcc and clang, with or without fused multiply-add.
 
 ```bash
 cmake -DUNIVERSAL_BUILD_NUMBER_VALIDS=ON ..
@@ -162,6 +162,23 @@ Converted to an ordinary `interval<double>` with `to_interval`, a set through in
 ```
 
 Every interval method has this limitation, and a valid is no exception. `x * x` multiplies two independent members of `[-1, 2]`, so it can reach -2. `square(x)` knows both operands are the same x and gives the true range, `[0, 4]`. Both are correct enclosures, but one is tighter. The width of an enclosure measures the algorithm as well as the arithmetic, which is why section 3 can rank two algebraically equal formulas.
+
+## 9. The BBP series: bounding what a sum leaves out
+
+```text
+9. The remainder of the BBP series for pi after 15 terms, exactly 9.109012415e-22.
+     double pi - sum         0
+     double, summed          9.1090124152e-22
+     valid<15,3>             (6.35274710441e-22, 1.27054942088e-21)  0 digits, positive, 3 tiles
+     valid<31,2>             (9.09898673808e-22, 9.11553035033e-22)  2 digits, positive, 1 tile
+```
+
+The Bailey-Borwein-Plouffe series converges to pi, gaining about 1.2 digits per term. How much is left after 15 terms?
+- **pi minus the partial sum,** in double, is 0. The remainder is about half a million times smaller than the spacing of doubles near pi, so the subtraction cancels it completely.
+- **Summing the terms directly,** double gets 9.109e-22. That is right, but it is the sum of the terms from 15 to 40. Nothing in the number accounts for the infinitely many terms after them.
+- **The valid** sums the same terms, then adds the set `[0, bound]` for all the terms after k = 40. Its box holds the whole infinite remainder. A valid of 16 bits, `valid<15,3>`, already proves the remainder positive and below 1.3e-21, and 32 bits pin it to within 1%.
+
+A truncated series is an approximation that floating point cannot bound. An enclosure can, because a set can stand in for everything the computation left out.
 
 ## What this means for an accuracy question
 
