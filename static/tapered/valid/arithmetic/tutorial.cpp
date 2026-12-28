@@ -1,20 +1,23 @@
+// tutorial.cpp: the classic numerical traps, each enclosed by a valid
+//
+// Copyright (C) 2017 Stillwater Supercomputing, Inc.
+// SPDX-License-Identifier: MIT
+//
+// This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// Rump's polynomial, the Muller-Kahan recurrence, a near-singular matrix, the BBP tail, Griewank's
+// function and the quadratic formula: the enclosure holds the exact answer, and where the floating
+// answer is wrong the valid says so by its width or an undecidable sign.
+#include <universal/utility/directives.hpp>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-
+#include <string>
 #include <universal/number/valid/valid.hpp>
+#include <universal/verification/test_suite.hpp>
 
 namespace {
-
-int failures = 0;
-
-void check(bool ok, const char* message) {
-	if (!ok) {
-		++failures;
-		std::cerr << "FAIL: " << message << '\n';
-	}
-}
 
 template<typename Valid>
 bool contains(const Valid& v, long double x) {
@@ -44,13 +47,12 @@ V bbp_tail() {
 	return scale * (sum + remainderRange);
 }
 
-}  // namespace
-
-int main() {
+int VerifyPoxelConversions(bool report) {
 	using namespace sw::universal;
+	int f = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++f; if (report) std::cerr << "FAIL: " << what << '\n'; } };
 	using Poxel8 = poxel<8, 1>;
 	using V32    = valid<32, 2, std::uint32_t>;
-	using V64    = valid<64, 2, std::uint64_t>;
 
 	// A single poxel is not an enclosure after sticky arithmetic.
 	const Poxel8 pxl = Poxel8(1) / Poxel8(3);
@@ -65,6 +67,15 @@ int main() {
 	const V32 broad = V32(1) / V32(0.001, 0.002);
 	check(contains(broad, 500.0L) && contains(broad, 1000.0L), "reciprocal widens across poxels");
 	check(broad.lb() != broad.ub(), "reciprocal needs two poxel bounds");
+	return f;
+}
+
+int VerifyTraps(bool report) {
+	using namespace sw::universal;
+	int f = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++f; if (report) std::cerr << "FAIL: " << what << '\n'; } };
+	using V32 = valid<32, 2, std::uint32_t>;
+	using V64 = valid<64, 2, std::uint64_t>;
 
 	// 1. Rump's polynomial: the 32-bit enclosure cannot determine the sign.
 	const V32 r = rump<V32>();
@@ -108,7 +119,54 @@ int main() {
 	check(stable.ub().key() - stable.lb().key() < direct.ub().key() - direct.lb().key(),
 	      "stable formula spans fewer poxels");
 
-	if (failures == 0)
-		std::cout << "valid tutorial: PASS\n";
-	return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+	return f;
+}
+
+}  // anonymous namespace
+
+#define MANUAL_TESTING 0
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
+
+int main()
+try {
+	using namespace sw::universal;
+	std::string test_suite  = "valid tutorial";
+	std::string test_tag    = "tutorial";
+	bool reportTestCases    = true;
+	int nrOfFailedTestCases = 0;
+	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+#if MANUAL_TESTING
+	nrOfFailedTestCases += ReportTestResult(VerifyTraps(true), "valid", "numerical traps");
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+#else
+#if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyPoxelConversions(reportTestCases), "poxel<8,1>", "poxel to valid");
+	nrOfFailedTestCases += ReportTestResult(VerifyTraps(reportTestCases), "valid", "numerical traps");
+#endif
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+#endif
+}
+catch (char const* msg) {
+	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;
+	return EXIT_FAILURE;
+}
+catch (const std::runtime_error& err) {
+	std::cerr << "Caught unexpected runtime error: " << err.what() << std::endl;
+	return EXIT_FAILURE;
+}
+catch (...) {
+	std::cerr << "Caught unknown exception" << std::endl;
+	return EXIT_FAILURE;
 }

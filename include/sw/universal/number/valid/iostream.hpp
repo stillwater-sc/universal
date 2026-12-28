@@ -12,7 +12,8 @@ std::ostream& operator<<(std::ostream& stream, const valid<nbits, es, bt>& value
 	if (value.isnar())
 		return stream << "[nar]";
 
-	if (value.isexact())
+	// one tile, exact or open, prints once: V(1e300) printed ((1024, inf), (1024, inf)) (#2336)
+	if (value.lb() == value.ub())
 		return stream << value.lb();
 
 	return stream << (value.lower_open() ? '(' : '[') << value.lb() << ", " << value.ub()

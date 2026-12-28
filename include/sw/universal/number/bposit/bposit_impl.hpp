@@ -290,10 +290,12 @@ public:
 			m = 1ull;                                               // never round a nonzero value to 0
 		}
 		else {
+			// floor division by 2^es as a shift and a mask, both defined for a negative scale in C++20.
+			// The truncating / and % with a fixup gave a regime one too low on MSVC at scales that are
+			// exact negative multiples of 2^es (wide_range.cpp, PR #2339)
 			constexpr int useed = 1 << es;
-			int r = scale / useed;
-			int e = scale % useed;
-			if (e < 0) { e += useed; --r; }                         // floor division
+			const int r = scale >> es;
+			const int e = scale & (useed - 1);
 			unsigned rlen = 0;
 			std::uint64_t regime = 0;
 			if (r >= 0) {

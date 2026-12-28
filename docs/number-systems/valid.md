@@ -47,7 +47,15 @@ Interval arithmetic rules ensure that every operation produces bounds that conta
 - **Multiplication**: `[a,b] × [c,d] = [min(ac,ad,bc,bd), max(ac,ad,bc,bd)]`
 - **Division**: `[a,b] / [c,d] = [a,b] × [1/d, 1/c]` (when 0 not in [c,d])
 
-Arithmetic evaluates exact poxels at the endpoints and selects enclosing poxels for the result. Exact endpoints remain closed when attainable; inexact endpoints remain open. Division by an interval containing zero widens to the entire representable real line, while division by exact zero produces NaR.
+Arithmetic evaluates exact poxels at the endpoints and selects enclosing poxels for the result. Exact endpoints remain closed when attainable; inexact endpoints remain open. Division by an interval with zero strictly inside widens to the entire representable real line, and division by exact zero produces NaR. A closed zero end is not a divisor: `x / [0, b]` is `x / (0, b]`, so `1 / [0, 1]` is `[1, inf)` and `1 / [-1, 0]` is `(-inf, -1]`.
+
+### Comparisons and membership
+
+The orderings are the certain ones. `x < y` holds when every member of `x` is below every member of `y`, and `x <= y` when every member is at or below, `sup(x) <= inf(y)`, with open ends respected. So `valid(1) <= [1, 2]` and `[1, 2] <= [2, 3]` hold, but `[1, 2] <= [1, 2]` does not: an interval of nonzero width is not certainly at or below itself, and `x <= y` is not `x < y || x == y`. NaR, and an unbounded end that matters, are unordered, so `NaR <= NaR` is false. `==` compares the encodings.
+
+`contains(v)` is exact for every arithmetic type: the tile that holds `v` must lie between the two ends. A NaN or an infinity is never a member. `lower<Real>()` and `upper<Real>()` round outward into `Real`, so `lower<float>()` is at or below the interval and `upper<float>()` at or above it. An integral `Real` gets the floor and the ceiling, and an unbounded end gives the type's extreme (`INT_MAX` for `int`, `inf` for `double`).
+
+A valid is trivially constructible, like `posit` and `cfloat`: `valid<32, 2> v;` holds no value until it is assigned, while `valid<32, 2>{}` and `valid<32, 2>(0)` are exact zero. `std::numeric_limits<valid>::round_style` is `round_indeterminate`, since every operation rounds its ends outward rather than to nearest. A valid of one tile, exact or open, prints as that one poxel.
 
 ## How to Use It
 

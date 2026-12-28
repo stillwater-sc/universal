@@ -153,7 +153,7 @@ python3 tools/notebooks/plot_precision_profiles.py out/Q15.csv out/fp16.csv out/
 | `min()` | minpos |
 | `max()` | maxpos |
 | `lowest()` | -maxpos |
-| `epsilon()` | `2^-(nbits - 3 - es)`, the gap above 1.0 |
+| `epsilon()` | `2^-(nbits - 3 - es)`, the gap above 1.0; `minpos` where that gap lies below the range (for example `bposit<32,4,2>`) |
 | `digits` | `nbits - 2 - es`, the significand bits at 1.0 |
 | `radix` | 2 |
 | `round_style` | `round_to_nearest` |
@@ -186,7 +186,7 @@ Exact accumulation in bposit therefore comes from the **quire** (below), which a
 
 ## Quire: exact dot products
 
-`quire<bposit<...>>` is the generalized quire, sized by `quire_traits<bposit<nbits, rs, es, bt>>`. Every product of two bposits lands in it exactly; `fdp(x, y)` accumulates `quire_mul(x[i], y[i])` and rounds the sum once with `quire_resolve`, through bposit's own encoder, so the result saturates to +/-minpos or +/-maxpos like any other bposit result, never to 0 or NaR.
+`quire<bposit<...>>` is the generalized quire, sized by `quire_traits<bposit<nbits, rs, es, bt>>`. Every product of two bposits lands in it exactly; `fdp(x, y)` accumulates `quire_mul(x[i], y[i])` and rounds the sum once with `quire_resolve`, through bposit's own encoder, so the result saturates to +/-minpos or +/-maxpos like any other bposit result, never to 0 or NaR. A quire larger than 64 KB, as at the wide exponent fields (`es >= 13`), is held on the heap by `fdp` and `fdp_stride`, and `quire::operator+=` changes the accumulator in place, so a dot product does not overflow the stack.
 
 The layout puts the smallest product **bit** at bit 0 and maxpos^2 below the top:
 
@@ -211,7 +211,7 @@ bposit32 s = quire_resolve(q);
 
 ### Fused multiply-add
 
-`fma(a, b, c)` is the shortest quire sum: `a*b` and `c` accumulated exactly, rounded once. It follows the `std::fma` contract, so `has_fma_v<bposit<...>>` is true and the ADL two-step `using std::fma; fma(a, b, c)` in a generic kernel finds it. A NaR operand gives NaR; a result that cancels to exactly zero is zero; a nonzero result below minpos or above maxpos saturates like any other bposit result. `static/tapered/bposit/arithmetic/fma.cpp` checks it against the exact value over every `(a, b)` pair of the 6- and 8-bit configurations, including `c = -(a*b rounded)`, where the result is the product's rounding error and is often below minpos.
+`fma(a, b, c)` forms `a*b + c` exactly and rounds it once. It is computed in a 256-bit window around the larger of `a*b` and `c`, with a sticky bit for anything below, which gives the quire's result without building a quire: at `bposit<64,4,20>` the quire is 2 MB. It follows the `std::fma` contract, so `has_fma_v<bposit<...>>` is true and the ADL two-step `using std::fma; fma(a, b, c)` in a generic kernel finds it. A NaR operand gives NaR; a result that cancels to exactly zero is zero; a nonzero result below minpos or above maxpos saturates like any other bposit result. `static/tapered/bposit/arithmetic/fma.cpp` checks it against the exact value over every `(a, b)` pair of the 6- and 8-bit configurations, including `c = -(a*b rounded)`, where the result is the product's rounding error and is often below minpos.
 
 ## Math library
 
@@ -238,7 +238,7 @@ The posit standard requires every function to be correctly rounded for every inp
 
 The quad-double kernels avoid the cancellations of the textbook formulas: log near 1 goes through log1p of the exact `x - 1`, `asin` and `acos` through `atan2` of exact differences, and `sin`, `cos` and `tan` reduce their argument exactly with Payne and Hanek's method, from 1280 bits of 2/pi, so `sin(maxpos)` is correctly rounded too. The truncations, `fmod` and `remainder` are computed exactly in integers from the encodings.
 
-The fast path needs the argument to convert to double exactly (`fbits + 1 <= 53`), which holds for every 16- and 32-bit configuration. `bposit<64, 6, 5>` takes the quad-double path every time, at some 5 to 15 microseconds per call. The quad-double engine needs the range inside double's: `|scale| <= 600`, which covers every standard and DSP-fitted configuration; a configuration beyond it falls back to the evaluation in double, which is not correctly rounded.
+The fast path needs the argument to convert to double exactly (`fbits + 1 <= 53`), which holds for every 16- and 32-bit configuration. `bposit<64, 6, 5>` takes the quad-double path every time, at some 5 to 15 microseconds per call. The quad-double engine needs the range inside double's: `|scale| <= 600`, which covers every standard and DSP-fitted configuration. A configuration beyond it, such as `bposit<32,6,8>` with its range of 2^-1536 to 2^1535, is evaluated in `efloat` (`math/efloat_engine.hpp`) with Ziv's strategy: the function at `fbits + 31` bits, the precision doubled until the result rounds the same way from both ends of its error. `static/tapered/bposit/math/wide_range.cpp` checks those configurations past double's range. `hypot` is decided exactly instead: x^2 + y^2 can equal the square of a midpoint, and a tiny third argument then moves the sum off it by less than any Ziv precision reaches, or quad-double's 2^-170. Where the earlier stages cannot decide, the sum of the exact squares is compared with the squares of the midpoints next to a 256-bit square root.
 
 `static/tapered/bposit/math/correct_rounding.cpp` checks every result for equality with an oracle that shares no code with the library: long double libm first, and `ereal<8>` with exact midpoint comparisons when that is ambiguous. Every encoding of `bposit<16,4,2>`, `<16,5,2>` and `<16,6,5>` is checked through 26 functions, by both the default path and the quad-double engine alone, and the 32- and 64-bit configurations and the two-argument functions are sampled.
 

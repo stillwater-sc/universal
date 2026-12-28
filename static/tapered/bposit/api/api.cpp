@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 // arithmetic exceptions on: division by zero and NaR operands throw
 #define BPOSIT_THROW_ARITHMETIC_EXCEPTION 1
+#include <sstream>
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -30,6 +31,39 @@ static_assert(B840::encode(false, -9, 0ull, 0u, false) == 0x01, "below minpos sa
 static_assert(B840::encode(false, -3, 0b0011ull, 4u, false) == 0x0A, "9/128 + 5/64 = 19/128 ties to the even encoding 0x0A = 5/32");
 static_assert(sw::universal::bposit16::minscale == -192 && sw::universal::bposit16::maxscale == 191, "rS = 6, eS = 5: 2^-192 .. 2^192");
 static_assert(sw::universal::bposit16::fbitsmin == 4 && sw::universal::bposit32::fbitsmin == 20 && sw::universal::bposit64::fbitsmin == 52, "F_min = nbits - 12");
+
+// epsilon() is the gap above 1, 2^-fbits, where that is representable; below the range it is minpos,
+// the user's decision on #2336 (bposit/numeric_limits.hpp)
+template<typename B>
+int VerifyEpsilon(bool report) {
+	using sw::universal::SpecificValue;
+	const B one(1);
+	B next(one);
+	++next;
+	const B eps = std::numeric_limits<B>::epsilon();
+	const bool representable = -static_cast<int>(B::fbits) >= B::minscale;
+	const bool ok = representable ? (eps == next - one && eps == B::pow2(-static_cast<int>(B::fbits))) : (eps == B(SpecificValue::minpos));
+	return expect(ok, (sw::universal::type_tag(B{}) + " epsilon").c_str(), report);
+}
+
+// extraction of a value past long double's range saturates, as the conversions do (#2336): it set
+// failbit and left the target unchanged
+template<typename B>
+int VerifyExtractionRange(bool report) {
+	using sw::universal::SpecificValue;
+	int f = 0;
+	auto read = [](const char* text, B& v) { std::istringstream in(text); in >> v; return !in.fail(); };
+	B v(7);
+	f += expect(read("1e5000", v) && v == B(SpecificValue::maxpos), "1e5000 reads as maxpos", report);
+	v = 7; f += expect(read("-1e5000", v) && v == B(SpecificValue::maxneg), "-1e5000 reads as maxneg", report);
+	v = 7; f += expect(read("1e-5000", v) && v == B(SpecificValue::minpos), "1e-5000 reads as minpos", report);
+	v = 7; f += expect(read("-1e-5000", v) && v == B(SpecificValue::minneg), "-1e-5000 reads as minneg", report);
+	v = 7; f += expect(read("0e-5000", v) && v.iszero(), "0e-5000 reads as 0", report);
+	v = 7; f += expect(read("1.5", v) && v == B(1.5), "1.5 reads as 1.5", report);
+	v = 7; f += expect(read("nar", v) && v.isnar(), "nar reads as NaR", report);
+	v = 7; f += expect(!read("abc", v) && v == B(7), "a bad token sets failbit and leaves the target", report);
+	return f;
+}
 
 }  // anonymous namespace
 
@@ -98,10 +132,25 @@ try {
 		int f = 0;
 		using L = std::numeric_limits<bposit16>;
 		f += expect(double(L::epsilon()) == std::ldexp(1.0, -8) && L::digits == 9, "epsilon and digits", reportTestCases);
+		// every configuration the regression suite uses, two where 2^-fbits lies below minpos
+		f += VerifyEpsilon<B840>(reportTestCases);
+		f += VerifyEpsilon<bposit<8, 3, 1>>(reportTestCases);
+		f += VerifyEpsilon<bposit<16, 4, 2>>(reportTestCases);
+		f += VerifyEpsilon<bposit<16, 5, 2>>(reportTestCases);
+		f += VerifyEpsilon<bposit32>(reportTestCases);
+		f += VerifyEpsilon<bposit<32, 4, 2>>(reportTestCases);
+		f += VerifyEpsilon<bposit<32, 5, 2>>(reportTestCases);
+		f += VerifyEpsilon<bposit<32, 6, 8, std::uint32_t>>(reportTestCases);
+		f += VerifyEpsilon<bposit64>(reportTestCases);
+		f += VerifyEpsilon<bposit<64, 2, 0, std::uint32_t>>(reportTestCases);
+		f += expect(std::numeric_limits<bposit<32, 4, 2>>::epsilon() == bposit<32, 4, 2>(SpecificValue::minpos), "bposit<32,4,2> epsilon is minpos", reportTestCases);
 		f += expect(L::min() == bposit16(SpecificValue::minpos) && L::max() == bposit16(SpecificValue::maxpos) && L::lowest() == bposit16(SpecificValue::maxneg), "min, max, lowest", reportTestCases);
 		f += expect(L::min_exponent == -191 && L::max_exponent == 192 && !L::has_infinity && L::quiet_NaN().isnar(), "exponent range, no infinity, NaR", reportTestCases);
 		nrOfFailedTestCases += ReportTestResult(f, "bposit16", "numeric_limits");
 	}
+
+	nrOfFailedTestCases += ReportTestResult(VerifyExtractionRange<bposit32>(reportTestCases), "bposit32", "operator>> past long double");
+	nrOfFailedTestCases += ReportTestResult(VerifyExtractionRange<bposit<32, 6, 8, std::uint32_t>>(reportTestCases), "bposit<32,6,8>", "operator>> past long double");
 
 	{
 		int f = 0;

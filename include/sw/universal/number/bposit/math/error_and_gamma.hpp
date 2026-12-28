@@ -7,7 +7,7 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // Correctly rounded (correctly_rounded.hpp), in every configuration whose range fits the
-// quad-double engine; the evaluation in double (shim.hpp) serves the rest.  libm's erfc and
+// quad-double engine, and in efloat past it (efloat_engine.hpp, #2336).  libm's erfc and
 // tgamma are given wider error bounds (8 and 16 ulps) than the other functions, and lgamma's
 // is counted in ulps of max(|lgamma|, 1), because libm's lgamma is only accurate in absolute
 // terms near its zeros.  All four have a dd stage before qd: erf and erfc (#2316), tgamma and
@@ -54,7 +54,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> erf(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar() || x.iszero()) return x;
-	if constexpr (!qd_engine<BP>) { return BP(std::erf(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::erf(wide::argument(x, W)); }); }
 	else {
 		return evaluate_dd<E>(x, [](double v) { return std::erf(v); }, [](const dd& xd) { return erf_dd(xd); }, [](const qd& xq) { return sw::universal::erf(xq); });
 	}
@@ -64,7 +64,7 @@ template<engine E, unsigned nbits, unsigned rs, unsigned es, typename bt>
 bposit<nbits, rs, es, bt> erfc(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
-	if constexpr (!qd_engine<BP>) { return bposit_shim::nonzero<BP>(std::erfc(double(x)), false); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::erfc(wide::argument(x, W)); }, wide::Saturation::both); }
 	else {
 		const double v = double(x);
 		// erfc(v) < e^-v^2 / (v sqrt(pi)): saturate once that is far below minpos
@@ -86,8 +86,9 @@ bposit<nbits, rs, es, bt> tgamma(const bposit<nbits, rs, es, bt>& x) {
 	if (gamma_pole(x)) return BP(SpecificValue::nar);
 	const bool negative = gamma_negative(x);
 	if constexpr (!qd_engine<BP>) {
-		const double d = double(x);
-		return bposit_shim::nonzero<BP>(std::tgamma(d), negative);
+		// an efloat underflow is a 0 of either sign: the sign of Gamma(x) is known
+		const BP r = wide::evaluate<BP>([&](unsigned W) { return sw::universal::tgamma(wide::argument(x, W)); }, wide::Saturation::both);
+		return (negative && r.ispos()) ? -r : r;
 	}
 	else {
 		const double l2 = lgamma_estimate(x) * 1.4426950408889634;         // log2 |Gamma(x)|, to screen the range
@@ -108,7 +109,7 @@ bposit<nbits, rs, es, bt> lgamma(const bposit<nbits, rs, es, bt>& x) {
 	using BP = bposit<nbits, rs, es, bt>;
 	if (x.isnar()) return x;
 	if (gamma_pole(x)) return BP(SpecificValue::nar);
-	if constexpr (!qd_engine<BP>) { return bposit_shim::finite<BP>(std::lgamma(double(x))); }
+	if constexpr (!qd_engine<BP>) { return wide::evaluate<BP>([&](unsigned W) { return sw::universal::lgamma(wide::argument(x, W)); }, wide::Saturation::overflow); }
 	else {
 		const double l = lgamma_estimate(x);
 		if (above_range<BP>(std::log2(std::fabs(l)))) return BP(l > 0 ? SpecificValue::maxpos : SpecificValue::maxneg);

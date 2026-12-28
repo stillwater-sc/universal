@@ -13,7 +13,6 @@
 // truncations and remainders exactly in integers, the rest by Ziv's strategy, libm in double
 // first and quad-double where that cannot decide (math/correctly_rounded.hpp).  The complex
 // functions are evaluated through std::complex<double>, one rounding per component.
-#include <universal/number/bposit/math/shim.hpp>
 #include <universal/number/bposit/math/classify.hpp>
 #include <universal/number/bposit/math/complex.hpp>
 #include <universal/number/bposit/math/error_and_gamma.hpp>

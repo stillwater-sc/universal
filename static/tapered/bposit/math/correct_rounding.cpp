@@ -816,6 +816,111 @@ int VerifyDdBudget(unsigned count, bool report) {
 	return t.fails;
 }
 
+// hypot near its ties (CodeRabbit on #2336): x^2 + y^2 = m^2 with m the midpoint of neighbors lo < hi,
+// at x = (2^k - 1) 2^j, y = 2^((k+2)/2 + j) and m = (2^k + 1) 2^j, k = nf + 1 at m's scale, k even.
+// hypot(x, y) and hypot(x, y, 0) are the tie, rounded to the even one; hypot(x, y, minpos) lies just
+// above it, so it is hi. A Ziv loop, and quad-double's last stage, took that for the tie.
+template<typename B>
+int VerifyHypotNearTies(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	using sw::universal::SpecificValue;
+	int fails = 0, cases = 0;
+	auto expect_eq = [&](const B& got, const B& want, const char* what, int s) {
+		if (got == want) return;
+		if (report && ++fails <= 6) std::cerr << "FAIL " << sw::universal::type_tag(got) << ' ' << what << " at scale " << s << '\n';
+		else if (!report) ++fails;
+	};
+	for (int s = B::minscale + 2; s <= B::maxscale - 2; ++s) {
+		const int nf = static_cast<int>(B::pow2(s).decode_fields().nf), k = nf + 1, j = s - k;
+		if (k % 2 != 0 || k > 60 || (k + 2) / 2 + j < B::minscale) continue;
+		const B x = B(static_cast<double>((std::uint64_t(1) << k) - 1u)) * B::pow2(j), y = B::pow2((k + 2) / 2 + j);
+		const B lo = B::pow2(s), hi = B(static_cast<double>((std::uint64_t(1) << k) + 2u)) * B::pow2(j);
+		B next(lo);
+		++next;
+		const auto dx = x.decode_fields();
+		if (next != hi || dx.scale != s - 1 || static_cast<int>(dx.nf) < k - 1) continue;   // x not exact here
+		++cases;
+		const B tiny(SpecificValue::minpos), even = (lo.raw() & 1u) == 0u ? lo : hi;
+		expect_eq(hypot(x, y, tiny), hi, "hypot(x, y, minpos)", s);
+		expect_eq(bm::hypot<engine::qd_only>(x, y, tiny), hi, "hypot(x, y, minpos), qd only", s);
+		expect_eq(bm::hypot<engine::dd_then_qd>(x, y, tiny), hi, "hypot(x, y, minpos), dd then qd", s);
+		expect_eq(hypot(x, y, B(0)), even, "hypot(x, y, 0) on the tie", s);
+		expect_eq(hypot(x, y), even, "hypot(x, y) on the tie", s);
+		expect_eq(bm::hypot<engine::qd_only>(x, y), even, "hypot(x, y) on the tie, qd only", s);
+	}
+	if (cases == 0) { ++fails; if (report) std::cerr << "FAIL " << sw::universal::type_tag(B()) << " no tie scales found\n"; }
+	return fails;
+}
+
+// lgamma's dd stage and the quad-double engine must agree where lgamma is hardest: next to its
+// negative zeros, where the result is a cancellation, and next to the poles, where it is huge.
+// VerifyDdBudget measures the dd kernel's error; this pins the rounded results to each other, so a
+// dd decision that rounds the wrong way is caught on the inputs where it is most likely (#2336).
+template<typename B>
+int VerifyLgammaEngines(bool report) {
+	namespace bm = sw::universal::bposit_math;
+	Tally t;
+	auto both = [&](const B& x) {
+		if (x.isnar()) return;
+		judge("lgamma dd vs qd", x, bm::lgamma<engine::dd_then_qd>(x), bm::lgamma<engine::qd_only>(x), report, t);
+	};
+	std::vector<double> centers{ -2.4570247382208006, -2.7476826467274127 };
+	double factorial = 2.0;
+	for (int n = 3; n <= 18; ++n) {
+		factorial *= n;
+		centers.push_back(-n + 1.0 / factorial);
+		centers.push_back(-n - 1.0 / factorial);
+	}
+	for (double c : centers) {
+		B a(c);
+		for (int d = 0; d < 16; ++d) --a;
+		for (int d = 0; d < 32; ++d, ++a) both(a);
+	}
+	for (int n = 1; n <= 40; ++n) {
+		B a(-n);
+		for (int d = 1; d <= 8; ++d) { --a; both(a); }
+		a = B(-n);
+		for (int d = 1; d <= 8; ++d) { ++a; both(a); }
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " lgamma dd == qd: " << t.checked << " results\n";
+	return t.fails;
+}
+
+// The default engine end to end for the functions whose dd stage is newest (#2321): tgamma and
+// lgamma on sampled arguments and at the negative zeros, hypot with two and three arguments
+//
+// The reference needs a long double that holds the 64-bit argument exactly (x87). Where long double
+// is double (MSVC, ARM64 macOS) check() falls back to double for the domain and ereal for the value,
+// and that fallback is wrong for these functions: a tgamma that saturates at minpos is taken for 0,
+// and ereal's pow is not accurate at this precision. There the test is skipped, as level 2 and up
+// would need to be.
+template<typename B>
+int VerifyGammaHypotDefault(unsigned count, bool report) {
+	if (!long_double_exact<B>()) {
+		if (report) std::cout << "  " << sw::universal::type_tag(B()) << " tgamma, lgamma, hypot: skipped, long double cannot hold the argument\n";
+		return 0;
+	}
+	Tally t;
+	std::uint64_t state = 0x2545F4914F6CDD1Dull;
+	for (const auto& u : functions<B>()) {
+		const std::string name(u.name);
+		if (name != "tgamma" && name != "lgamma") continue;
+#if defined(__MINGW32__)
+		// MinGW's tgammal is the reference here, and it overflows for large negative non-integers,
+		// where tgamma is tiny: CI showed maxpos wanted at x = -849182027167.19
+		if (name == "tgamma") continue;
+#endif
+		for (unsigned k = 0; k < count; ++k) check(u, sample<B>(state, k), engine::libm_then_qd, report, t);
+		for (double c : { -2.4570247382208006, -2.7476826467274127, -3.0 + 1.0 / 6.0, 0.5, 1.5, 2.5 }) {
+			B a(c);
+			for (int d = 0; d < 4; ++d) --a;
+			for (int d = 0; d < 8; ++d, ++a) check(u, a, engine::libm_then_qd, report, t);
+		}
+	}
+	if (report) std::cout << "  " << sw::universal::type_tag(B()) << " tgamma, lgamma, default engine: " << t.checked << " results\n";
+	return t.fails + VerifyBinary<B>(count, engine::libm_then_qd, report);
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -868,6 +973,13 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "atan2 midpoints");
 	nrOfFailedTestCases += ReportTestResult(VerifyAtan2Midpoints<bposit64>(engine::qd_only, reportTestCases), "bposit<64,6,5>", "atan2 midpoints, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "asin acos near +-1");
+	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit64>(reportTestCases), "bposit<64,6,5>", "lgamma dd == qd near zeros and poles");
+	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit32>(reportTestCases), "bposit<32,6,5>", "lgamma dd == qd near zeros and poles");
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaHypotDefault<bposit64>(40, reportTestCases), "bposit<64,6,5>", "tgamma lgamma hypot, default engine");
+	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit16>(reportTestCases), "bposit<16,6,5>", "hypot near its ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit32>(reportTestCases), "bposit<32,6,5>", "hypot near its ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit16_42>(reportTestCases), "bposit<16,4,2>", "hypot near its ties");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinary<bposit16_42>(1000, engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "pow atan2 hypot, default engine");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyExhaustive<bposit16_42>(engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "exhaustive");
