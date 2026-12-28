@@ -129,6 +129,8 @@ The design questions of [#2001](https://github.com/stillwater-sc/universal/issue
 
 ## How to Use It
 
+The tutorial [What a valid can prove](../tutorials/what-a-valid-can-prove.md) runs eight classic computations in double and in valid, and reads what each enclosure says about the accuracy of the answer.
+
 ### Include
 
 ```cpp
