@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-28**: [valid on the Projective Circle (issue #2001)](./2026-12-28_valid_projective_circle.md)
+  - Status: #2001 closed -- PR #2344 merged; #2345 filed
 - **2026-12-28**: [QA Sweep #2334 (bposit, takum, valid)](./2026-12-28_qa_sweep_2334_tapered.md)
   - Status: sweep #2334 closed -- PRs #2338, #2339, #2341 merged; #2342 filed
 - **2026-12-27**: [bposit<64,6,5> Double-Double Stage for hypot, tgamma and lgamma (issue #2321)](./2026-12-27_bposit64_dd_hypot_gamma.md)
