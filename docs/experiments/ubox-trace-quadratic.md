@@ -66,7 +66,11 @@ whole point of the experiment.
 |---|---|---|
 | `tile_interval<areal<16,5>>`, `tile_interval<areal<32,8>>` | floating-point, with an uncertainty bit | a pair of tiles, rounded outward |
 | `tile_interval<poxel<16,2>>`, `tile_interval<poxel<32,2>>` | posit (tapered), with an uncertainty bit | a pair of tiles, rounded outward |
-| `valid<16,2>`, `valid<32,2>` | posit, as the Type III unum interval | a pair of poxel tiles |
+| `valid<16,2>`, `valid<32,2>` | posit, as the Type III unum interval | two posit<16,2> or posit<32,2> ends, each with its ubit |
+
+`valid<n,es>` has `posit<n,es>` ends, each with its ubit: a pair of `poxel<n+1,es>` tiles
+([#2001](https://github.com/stillwater-sc/universal/issues/2001)). Its lattice is therefore one
+bit finer than that of the poxel of the same width, and it has twice as many tiles.
 
 The uncertainty bit makes each tile either an exact lattice point or the open interval between
 two of them. A pair of tiles encloses the true value, with open or closed ends, so no result
@@ -118,18 +122,25 @@ At 32 bits with exact operands, the formula as written loses its accuracy in one
 
 ![Relative width of the box at every step of r1 rearranged, exact operands: no jump](../img/experiments/ubox-trace-rearranged.png)
 
-The poxel and valid lines coincide, so only valid's is visible. At 16 bits the formula as
+valid's line lies just below poxel's: its lattice is one bit finer. At 16 bits the formula as
 written is worse than inaccurate:
-- **poxel<16,2> and valid<16,2>:** the box of r1 is (-0.083374, 0.041687). It contains 0, so
-  not even the sign of the root is decided.
+- **poxel<16,2>:** the box of r1 is (-0.083374, 0.041687). It contains 0, so not even the sign
+  of the root is decided.
+- **valid<16,2>:** the box is (-0.041687, 0.0208435), half as wide, and it still contains 0.
 - **areal<16,5>:** the box is (-0.041687, 0), with an open upper end. It proves that r1 < 0
   but bounds its magnitude only to within a factor of two.
-- **The rearranged form at 16 bits** ends at 3 tiles in areal and 7 in poxel.
+- **The rearranged form at 16 bits** ends at 3 tiles in areal and 7 in poxel and valid. valid's
+  7 tiles are on its finer lattice: (-0.0200348, -0.0199738) against poxel's (-0.0200806,
+  -0.0199585).
+
+At 32 bits valid<32,2> ends r1 as written in 1365 tiles, as areal and poxel do, but in the box
+(-0.0200120609, -0.0200119019). The rearranged r1 is a single open tile,
+(-0.0200120145, -0.0200120143).
 
 With operands known only to within one tile, every box starts wider and stays at least as
 wide at every step (interval arithmetic is inclusion monotone). The gap between the two
-forms survives: at 32 bits, r1 as written ends 8195 tiles wide in areal and 17753 in poxel,
-and r1 rearranged ends 9 and 15 tiles wide.
+forms survives: at 32 bits, r1 as written ends 8195 tiles wide in areal and 17753 in poxel and
+valid, and r1 rearranged ends 9 tiles wide in areal and 15 in poxel and valid.
 
 ### What the experiment checks
 
@@ -142,8 +153,10 @@ The program asserts the claims above every time it runs, and fails if any does n
 - at 32 bits, r1 as written spans at least 1365 tiles and r1 rearranged at most 3, the same
   counts as the [`quadratic_roots.cpp`](https://github.com/stillwater-sc/universal/blob/main/applications/precision/ubit/quadratic_roots.cpp)
   application;
-- `valid` and `tile_interval<poxel>` give the same box at every step, as they must, since
-  `valid` is a pair of poxel tiles with the same outward rounding.
+- `valid<n,es>` and `tile_interval<poxel<n+1,es>>` give the same box at every step, as they
+  must, since `valid` is a pair of poxel tiles with the same outward rounding. The traced
+  `valid<16,2>` and `valid<32,2>` are one bit finer than the traced poxels, so the program runs
+  this check off the page, with `valid<15,2>` and `valid<31,2>`.
 
 ### Running it
 
@@ -226,6 +239,10 @@ Good candidates for tracing:
   against an exact oracle, and adds it to the trace
   ([#1690](https://github.com/stillwater-sc/universal/issues/1690)).
 - **December 2026:** the trace is published as this experiment.
+- **December 2026:** `valid<n,es>` gets `posit<n,es>` ends, a pair of `poxel<n+1,es>`, and the
+  projective circle ([#2001](https://github.com/stillwater-sc/universal/issues/2001)). The
+  valid series of the trace are retaken: each is one bit finer than before, and no longer
+  coincides with the poxel of its width.
 
 ### Next steps
 

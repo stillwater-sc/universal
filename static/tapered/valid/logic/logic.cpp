@@ -19,7 +19,7 @@ namespace {
 
 using Posit = sw::universal::posit<7, 1>;
 using Poxel = sw::universal::poxel<8, 1>;
-using Valid = sw::universal::valid<8, 1>;
+using Valid = sw::universal::valid<7, 1>;
 
 int expect(bool ok, const char* what, bool report) {
 	if (ok) return 0;
@@ -132,15 +132,15 @@ try {
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
 #if MANUAL_TESTING
-	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLessOrEqual(true), "valid<8,1>", "<= >=");
+	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLessOrEqual(true), "valid<7,1>", "<= >=");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyEquality(reportTestCases), "valid<8,1>", "== !=");
-	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLess(reportTestCases), "valid<8,1>", "< >");
-	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLessOrEqual(reportTestCases), "valid<8,1>", "<= >=");
-	nrOfFailedTestCases += ReportTestResult(VerifySignAndHull(reportTestCases), "valid<8,1>", "sign and hull");
+	nrOfFailedTestCases += ReportTestResult(VerifyEquality(reportTestCases), "valid<7,1>", "== !=");
+	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLess(reportTestCases), "valid<7,1>", "< >");
+	nrOfFailedTestCases += ReportTestResult(VerifyCertainlyLessOrEqual(reportTestCases), "valid<7,1>", "<= >=");
+	nrOfFailedTestCases += ReportTestResult(VerifySignAndHull(reportTestCases), "valid<7,1>", "sign and hull");
 #endif
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

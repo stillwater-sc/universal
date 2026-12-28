@@ -122,7 +122,14 @@ ubox_box make_ubox(const I& x, int precision = 10) {
 	b.lo_open = x.lower_open();
 	b.hi_open = x.upper_open();
 	b.exact = x.isexact();
-	if constexpr (requires { x.lo_key(); x.hi_key(); }) {
+	if constexpr (requires { { x.tiles() } -> std::integral; }) {
+		// a type that counts its own tiles: valid, whose run can wrap through +-inf, where
+		// hi_key() - lo_key() is not its width (#2001)
+		const auto n = x.tiles();
+		constexpr unsigned long long cap = static_cast<unsigned long long>(std::numeric_limits<long long>::max());
+		b.tiles = (static_cast<unsigned long long>(n) >= cap) ? std::numeric_limits<long long>::max() : static_cast<long long>(n);
+	}
+	else if constexpr (requires { x.lo_key(); x.hi_key(); }) {
 		using K = std::decay_t<decltype(x.lo_key())>;
 		if constexpr (std::is_integral_v<K>) {
 			// the span in unsigned, where the difference is defined, saturated at the largest

@@ -52,7 +52,7 @@ int VerifyPoxelConversions(bool report) {
 	int f = 0;
 	auto check = [&](bool ok, const char* what) { if (!ok) { ++f; if (report) std::cerr << "FAIL: " << what << '\n'; } };
 	using Poxel8 = poxel<8, 1>;
-	using V32    = valid<32, 2, std::uint32_t>;
+	using V32    = valid<31, 2, std::uint32_t>;
 
 	// A single poxel is not an enclosure after sticky arithmetic.
 	const Poxel8 pxl = Poxel8(1) / Poxel8(3);
@@ -74,8 +74,8 @@ int VerifyTraps(bool report) {
 	using namespace sw::universal;
 	int f = 0;
 	auto check = [&](bool ok, const char* what) { if (!ok) { ++f; if (report) std::cerr << "FAIL: " << what << '\n'; } };
-	using V32 = valid<32, 2, std::uint32_t>;
-	using V64 = valid<64, 2, std::uint64_t>;
+	using V32 = valid<31, 2, std::uint32_t>;
+	using V64 = valid<63, 2, std::uint64_t>;
 
 	// 1. Rump's polynomial: the 32-bit enclosure cannot determine the sign.
 	const V32 r = rump<V32>();
@@ -98,7 +98,7 @@ int VerifyTraps(bool report) {
 	check((phi * phi1 - V64(1)).sign() == valid_sign::positive, "golden-ratio matrix determinant positive");
 
 	// 4. BBP tail: the extended posit regime preserves a strictly positive bound.
-	const auto tail = bbp_tail<valid<16, 3>>();
+	const auto tail = bbp_tail<valid<15, 3>>();
 	check(tail.sign() == valid_sign::positive, "BBP tail is positive");
 	check(tail.upper<long double>() < 1.0e-16L, "BBP tail upper bound");
 
@@ -108,7 +108,7 @@ int VerifyTraps(bool report) {
 	check(g.sign() == valid_sign::positive, "Griewank sign positive");
 
 	// 6. Quadratic: stable algebra avoids the cancellation of the direct formula.
-	using V16 = valid<16, 2>;
+	using V16 = valid<15, 2>;
 	const V16 a(3), b(100), c(2);
 	const V16 root   = sqrt(b * b - V16(4) * a * c);
 	const V16 direct = (-b + root) / (V16(2) * a);

@@ -77,13 +77,13 @@ try {
 	ReportTestSuiteHeader(test_suite, reportTestCases);
 
 #if MANUAL_TESTING
-	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<8, 1>>(true), "valid<8,1>", "divide by zero");
+	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<7, 1>>(true), "valid<7,1>", "divide by zero");
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
 #else
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<8, 1>>(reportTestCases), "valid<8,1>", "divide by zero");
-	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<80, 2, std::uint32_t>>(reportTestCases), "valid<80,2>", "divide by zero");
+	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<7, 1>>(reportTestCases), "valid<7,1>", "divide by zero");
+	nrOfFailedTestCases += ReportTestResult(VerifyDivideByZero<valid<79, 2, std::uint32_t>>(reportTestCases), "valid<79,2>", "divide by zero");
 #endif
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
