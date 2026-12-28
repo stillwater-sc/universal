@@ -24,7 +24,7 @@ Each line is one result:
 ```
 
 - **The box** is the set. A parenthesis is an open end, a bracket a closed one.
-- **Digits** is the number of decimal digits the box knows: -log10 of its relative width, (hi - lo) / max(|lo|, |hi|).
+- **Digits** is the number of decimal digits the box knows: -log10 of its relative width, (hi - lo) / max(|lo|, |hi|). It is measured in long double, so a box narrower than long double can resolve shows as `18+ digits`. The output here is from x86-64 Linux; where long double is double (MSVC, macOS ARM64), such a box shows as `15+ digits`.
 - **The sign** is negative, positive or zero only when every member of the box has it.
 - **Tiles** is the width in the type's own lattice. `valid<n, es>` has `posit<n, es>` ends, each with an uncertainty bit, so a tile is either an exact posit or the open gap between two neighbouring posits. One tile is the best a type can say.
 
@@ -36,14 +36,14 @@ Each line is one result:
      double                  -1.18059162072e+21
      valid<63,2>             (-3.96140812571e+28, 5.94211218869e+28)  0 digits, sign undecided, 18446743420874522625 tiles
      valid<127,2>            (-2147483646.83, 2147483649.17)  0 digits, sign undecided, 2^64 tiles or more
-     valid<159,2>            (-0.827396059947, -0.827396059947)  19 digits, negative, 3 tiles
+     valid<159,2>            (-0.827396059947, -0.827396059947)  18+ digits, negative, 3 tiles
 ```
 
 The polynomial cancels terms near 10^36 to leave a value near 1. `double` returns -1.18e21: wrong by 21 orders of magnitude, with no sign of trouble.
 
 The valid's result changes with the width:
 - **64 and 128 bits:** the box holds the exact value but spans both signs. The valid is saying that this precision cannot answer the question.
-- **160 bits:** the box is three tiles wide, proves the value negative and knows 19 digits.
+- **160 bits:** the box is three tiles wide and proves the value negative. It knows at least 18 digits, all that long double can measure.
 
 So the enclosure measures how much precision the computation needs. That is the accuracy question, answered by running the computation, not by an error analysis.
 

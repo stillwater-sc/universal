@@ -15,12 +15,15 @@
 // Every claim the program prints is also checked, so it is a regression test (#2348). The
 // write-up of its output is docs/tutorials/what-a-valid-can-prove.md.
 #include <universal/utility/directives.hpp>
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <universal/number/interval/interval.hpp>
 #include <universal/number/valid/valid.hpp>
@@ -93,13 +96,17 @@ long double relative_width(const V& v) {
 	return (lo == hi || mag == 0) ? 0.0L : (hi - lo) / mag;
 }
 
+// a box too narrow for long double to measure: its bounds, rounded outward, are within a few
+// units of each other. long double is double on MSVC and macOS ARM64, 64 bits on x86 Linux.
+constexpr long double resolution = 8 * std::numeric_limits<long double>::epsilon();
+
 // the digits a box knows: -log10 of its relative width, (hi - lo) / max(|lo|, |hi|). A box
-// narrower than long double can resolve knows at least 19.
+// narrower than long double can measure knows at least long double's digits10.
 template<typename V>
 std::string digits(const V& v) {
 	if (v.isnar() || v.isempty() || v.contains_infinity()) return "0 digits";
 	const long double lo = v.template lower<long double>(), hi = v.template upper<long double>();
-	if (lo == hi) return "19+ digits";
+	if (relative_width(v) <= resolution) return std::to_string(std::numeric_limits<long double>::digits10) + "+ digits";
 	const long double mag = std::max(std::fabs(lo), std::fabs(hi));
 	if (mag == 0) return "0 digits";
 	const long double d = -std::log10((hi - lo) / mag);
@@ -181,8 +188,8 @@ void Rump() {
 	      name<V63>() + " holds the exact value and does not decide its sign");
 	claim(holds_ratio(r127, -54767, 66192) && r127.sign() == valid_sign::undecidable,
 	      name<V127>() + " holds it too and still does not decide the sign");
-	claim(holds_ratio(r159, -54767, 66192) && r159.sign() == valid_sign::negative && relative_width(r159) < 1.0e-18L,
-	      name<V159>() + " holds it, proves it negative and knows 19 digits: the question needs that many bits");
+	claim(holds_ratio(r159, -54767, 66192) && r159.sign() == valid_sign::negative && r159.tiles() <= typename V159::pos_type(3),
+	      name<V159>() + " holds it, proves it negative and is 3 tiles wide: the question needs that many bits");
 }
 
 // 2. The Muller-Kahan recurrence x(n+1) = 111 - (1130 - 3000 / x(n-1)) / x(n): exactly, it tends
@@ -228,8 +235,11 @@ V QuadraticAt(bool& stableWins, bool& held) {
 	const V stable = (V(2) * c) / (-b - root);
 	report(name<V>() + " as written", direct);
 	report(name<V>() + " rearranged", stable);
+	// the root in long double: checked where long double can resolve the box, which it cannot for
+	// the 64-bit boxes where long double is double
 	const long double exact = -0.0200120144216363534L;
-	held = held && direct.contains(exact) && stable.contains(exact);
+	auto holds = [&](const V& v) { return relative_width(v) <= resolution || v.contains(exact); };
+	held = held && holds(direct) && holds(stable);
 	stableWins = stableWins && stable.tiles() < direct.tiles() && stable.sign() == valid_sign::negative;
 	return direct;
 }
@@ -245,7 +255,7 @@ void Quadratic() {
 	const auto r15 = QuadraticAt<valid<15, 2>>(stableWins, held);
 	QuadraticAt<valid<31, 2>>(stableWins, held);
 	QuadraticAt<valid<63, 2>>(stableWins, held);
-	claim(held, "every box holds the exact root");
+	claim(held, "every box that long double can resolve holds the exact root");
 	claim(r15.sign() == valid_sign::undecidable, "at 16 bits the formula as written does not even decide the root's sign");
 	claim(stableWins, "at every width the rearranged form is negative and fewer tiles wide: the enclosure shows which algorithm to use");
 }
