@@ -556,8 +556,11 @@ int VerifyTrigNearPio2(bool report) {
 		B x = round_oracle<B>(Oracle(k) * oracle_pi() * Oracle(0.5));
 		for (int j = 0; j < 3; ++j) --x;
 		for (int j = 0; j < 7; ++j, ++x) {
+			// the oracle's sin and cos take nearly all of this test's time, so tan reuses them:
+			// ereal's tan is sin(x) / cos(x) formed the same way, and cos is never 0 at a b-posit
 			const Oracle ex = exact(x);
-			const B ws = round_oracle<B>(sin(ex)), wc = round_oracle<B>(cos(ex)), wt = round_oracle<B>(tan(ex));
+			const Oracle os = sin(ex), oc = cos(ex);
+			const B ws = round_oracle<B>(os), wc = round_oracle<B>(oc), wt = round_oracle<B>(os / oc);
 			judge("sin near k pi/2", x, sin(x), ws, report, t);
 			judge("sin near k pi/2 dd", x, bm::sin<engine::dd_then_qd>(x), ws, report, t);
 			judge("sin near k pi/2 qd", x, bm::sin<engine::qd_only>(x), ws, report, t);
@@ -955,7 +958,10 @@ try {
 #else
 #if REGRESSION_LEVEL_1
 	// light enough for the sanitizer and coverage builds, which run unoptimized: the 64-bit
-	// samples need the ereal oracle every time, which is slow there, so they are at level 2
+	// samples need the ereal oracle every time, which is slow there, so they are at level 2.
+	// Under UBSan -O0 the oracle's sin, cos and gamma series set this level's time (#2345):
+	// tgamma and lgamma take 20 random samples here, 100 at level 2, and keep every
+	// argument next to the zeros and the switches of form
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(3000, engine::libm_then_qd, reportTestCases), "bposit<16,4,2>", "sampled");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::qd_only, reportTestCases), "bposit<16,4,2>", "sampled, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit16_42>(400, engine::dd_then_qd, reportTestCases), "bposit<16,4,2>", "sampled, dd then qd");
@@ -975,7 +981,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyArcNearOne<bposit32>(reportTestCases), "bposit<32,6,5>", "asin acos near +-1");
 	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit64>(reportTestCases), "bposit<64,6,5>", "lgamma dd == qd near zeros and poles");
 	nrOfFailedTestCases += ReportTestResult(VerifyLgammaEngines<bposit32>(reportTestCases), "bposit<32,6,5>", "lgamma dd == qd near zeros and poles");
-	nrOfFailedTestCases += ReportTestResult(VerifyGammaHypotDefault<bposit64>(40, reportTestCases), "bposit<64,6,5>", "tgamma lgamma hypot, default engine");
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaHypotDefault<bposit64>(20, reportTestCases), "bposit<64,6,5>", "tgamma lgamma hypot, default engine");
 	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit16>(reportTestCases), "bposit<16,6,5>", "hypot near its ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit32>(reportTestCases), "bposit<32,6,5>", "hypot near its ties");
 	nrOfFailedTestCases += ReportTestResult(VerifyHypotNearTies<bposit16_42>(reportTestCases), "bposit<16,4,2>", "hypot near its ties");
@@ -1000,6 +1006,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPowTies<bposit16>(reportTestCases), "bposit<16,6,5>", "pow ties");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::qd_only, reportTestCases), "bposit<64,6,5>", "sampled, qd only");
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit64>(200, engine::libm_then_qd, reportTestCases), "bposit<64,6,5>", "sampled, dd then qd");
+	nrOfFailedTestCases += ReportTestResult(VerifyGammaHypotDefault<bposit64>(100, reportTestCases), "bposit<64,6,5>", "tgamma lgamma hypot, default engine");
 #endif
 #if REGRESSION_LEVEL_3
 	nrOfFailedTestCases += ReportTestResult(VerifySampled<bposit32_42>(20000, engine::libm_then_qd, reportTestCases), "bposit<32,4,2>", "sampled");
