@@ -101,5 +101,5 @@ CodeRabbit asked for direct includes, and for the BBP tail that #2348 listed but
 
 ## Open
 
-- #2345: `bpst_correct_rounding` under UBSan.
+- #2345: `bpst_correct_rounding` under UBSan -- closed by PR #2351 (2026-12-29).
 - #2342: the MSVC bposit encode miscompile, from the #2334 sweep.
