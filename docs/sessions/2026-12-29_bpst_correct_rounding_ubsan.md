@@ -39,4 +39,4 @@ The step has run `ctest --rerun-failed --output-on-failure` since the workflow's
 
 ## Open
 
-- #2342: the MSVC bposit encode miscompile, from the #2334 sweep.
+- #2342: the MSVC bposit encode miscompile -- cause found the same day, PR #2355 (see 2026-12-29_msvc_floor_division_2342.md).

@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Testing
 
+- **bposit, poxel**: `encode` at every regime boundary (the multiples of 2^es and their neighbours) for es = 0 to 20, and poxel 2^s at every scale, with runtime scales. MSVC 19.52's optimizer miscompiles the truncating `/` and `%` with a floor fixup when inlined into a loop, a quotient one low at exact negative multiples (#2342); poxel's `encode` now floors by a shift and a mask, as bposit's has since #2339 ([#2355](https://github.com/stillwater-sc/universal/pull/2355))
 - **lns, dd, posit**: tests for behaviour no test guarded: lns `pow` next to a half-integer, multi-double `pow` parity past 2^53, wide-integer NaN, posit long double comparisons, multi-double `sin_pi` limbs, each checked against a mutation ([#2341](https://github.com/stillwater-sc/universal/pull/2341))
 
 ### CI/CD
@@ -97,6 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The ubox trace experiment is retaken for the new valid: its valid<16,2> and valid<32,2> series are one bit finer than the poxels of their width and no longer coincide with them; the demo page, both figures and the write-up are regenerated ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
 - Tutorial *What a valid can prove*: the showcase's output, section by section, and how to use a valid to answer an accuracy question ([#2349](https://github.com/stillwater-sc/universal/pull/2349))
 - Record the bpst_correct_rounding sanitizer time (#2345)
+- Record the MSVC floor-division miscompile behind #2342, with the minimal repro for Microsoft
 
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 
