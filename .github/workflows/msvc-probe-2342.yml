@@ -51,4 +51,14 @@ jobs:
           cl %REL% /I old\include\sw old\static\tapered\bposit\math\wide_range.cpp /DREGRESSION_LEVEL_OVERRIDE /DREGRESSION_LEVEL_1=1 /DREGRESSION_LEVEL_2=0 /DREGRESSION_LEVEL_3=0 /DREGRESSION_LEVEL_4=0 /Fe:wide_old_rel.exe && wide_old_rel.exe
           echo ===== the old wide_range test itself, old headers, Debug
           cl %DBG% /I old\include\sw old\static\tapered\bposit\math\wide_range.cpp /DREGRESSION_LEVEL_OVERRIDE /DREGRESSION_LEVEL_1=1 /DREGRESSION_LEVEL_2=0 /DREGRESSION_LEVEL_3=0 /DREGRESSION_LEVEL_4=0 /Fe:wide_old_dbg.exe && wide_old_dbg.exe
+          echo ===== minimal repro: three variants, at several optimization levels
+          for %%v in (1 2 3) do for %%o in ("/Od" "/O1" "/O2" "/Ox" "/O2 /Ob0" "/O2 /Ob1" "/O2 /Oi- /Ot") do (
+            echo --- VARIANT %%v, %%~o
+            cl /nologo /std:c++20 /EHsc /MD %%~o /DVARIANT=%%v .github\probe-2342\repro.cpp /Fe:repro.exe >nul && repro.exe
+          )
+          echo --- VARIANT 3 at /O2, x = -12 and x = -13
+          cl /nologo /std:c++20 /EHsc /MD /O2 /DVARIANT=3 .github\probe-2342\repro.cpp /Fe:repro.exe >nul && repro.exe -12 && repro.exe -13
+          echo --- C++17 and C++14 at /O2, VARIANT 2
+          cl /nologo /std:c++17 /EHsc /MD /O2 /DVARIANT=2 .github\probe-2342\repro.cpp /Fe:repro.exe >nul && repro.exe
+          cl /nologo /std:c++14 /EHsc /MD /O2 /DVARIANT=2 .github\probe-2342\repro.cpp /Fe:repro.exe >nul && repro.exe
           exit /b 0

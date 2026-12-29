@@ -365,9 +365,11 @@ public:
 	static constexpr pattern_type encode(bool neg, int scale, const word_type& frac, unsigned q, bool sticky) noexcept {
 		constexpr unsigned W = lbits - 1;
 		constexpr int useed = 1 << es;
-		int k = scale / useed;
-		int e = scale % useed;
-		if (e < 0) { e += useed; --k; }                            // floor division
+		// floor division by 2^es as a shift and a mask, both defined for a negative scale in C++20.
+		// MSVC's optimizer (19.52) miscompiles the truncating / and % with a floor fixup: at an exact
+		// negative multiple of 2^es it lowers the quotient anyway (#2342), as it did in bposit's encode
+		const int k = scale >> es;
+		const int e = scale & (useed - 1);
 		word_type m(0);                                            // truncated magnitude pattern
 		bool dropped = sticky;
 		if (k >= static_cast<int>(W)) {                           // above maxpos

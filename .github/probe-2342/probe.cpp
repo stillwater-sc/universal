@@ -7,7 +7,10 @@
 // standalone copy of the old floor division, in several forms, to narrow the cause.
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <universal/number/bposit/bposit.hpp>
+#include <universal/number/posit/posit.hpp>
+#include <universal/number/poxel/poxel.hpp>
 
 namespace {
 
@@ -64,6 +67,33 @@ int replica(const char* tag) {
 		if (w.scale != d.scale - k && !carry) {
 			if (++bad <= 6) std::printf("  %s y 0x%08llx k %d: want 0x%08llx has scale %d, not %d\n", tag,
 				static_cast<unsigned long long>(y.raw()), k, static_cast<unsigned long long>(want.raw()), w.scale, d.scale - k);
+		}
+	}
+	std::printf("%-34s %s: %d of %d wrong\n", tag, bad ? "FAIL" : "ok", bad, n);
+	return bad;
+}
+
+// poxel's encode floors the scale with / and % too (poxel_impl.hpp:368): poxel(2^s) must be the
+// exact tile of posit(2^s), whose conversion is separate code, where the posit holds 2^s
+template<unsigned nbits, unsigned es>
+int poxel_sweep(const char* tag) {
+	using X = sw::universal::poxel<nbits, es>;
+	using P = sw::universal::posit<nbits - 1, es>;
+	int bad = 0, n = 0;
+	const int lo = (X::minscale > -1000) ? X::minscale : -1000, hi = (X::maxscale < 1000) ? X::maxscale : 1000;
+	for (int s0 = lo; s0 <= hi; ++s0) {
+		const int s = opaque(s0);
+		for (const double sign : { 1.0, -1.0 }) {
+			const double v = sign * std::ldexp(1.0, s);
+			const P p(v);
+			if (double(p) != v) continue;                        // 2^s is not a posit: the tile is open
+			const X a{v};
+			const X b{p};
+			++n;
+			if (a.raw() != b.raw()) {
+				if (++bad <= 6) std::printf("  %s 2^%d sign %+g: tile 0x%llx, posit's 0x%llx\n", tag, s, sign,
+					static_cast<unsigned long long>(a.raw()), static_cast<unsigned long long>(b.raw()));
+			}
 		}
 	}
 	std::printf("%-34s %s: %d of %d wrong\n", tag, bad ? "FAIL" : "ok", bad, n);
@@ -136,6 +166,9 @@ int main() {
 	bad += sweep<bposit<16, 4, 2, std::uint16_t>>("bposit<16,4,2>");
 	bad += sweep<bposit<64, 6, 5, std::uint64_t>>("bposit<64,6,5>");
 	bad += sweep<bposit<64, 4, 20, std::uint64_t>>("bposit<64,4,20>");
+	bad += poxel_sweep<17, 2>("poxel<17,2>");
+	bad += poxel_sweep<33, 3>("poxel<33,3>");
+	bad += poxel_sweep<33, 5>("poxel<33,5>");
 	bad += narrow_all<1>() + narrow_all<2>() + narrow_all<5>() + narrow_all<6>() + narrow_all<8>();
 	std::printf("total: %d\n", bad);
 	return 0;   // a probe: it reports, the workflow does not fail on it
