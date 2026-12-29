@@ -17,6 +17,7 @@
 //   - every midpoint, and a hair either side of every lattice value, converts to the
 //     unique open tile that contains it -- never rounded
 //   - above maxpos, below minpos and their negatives land on the four end tiles
+//   - for wider lattices, 2^s at every scale is the exact tile of its posit (#2342)
 #include <universal/utility/directives.hpp>
 #include <cmath>
 #include <string>
@@ -104,6 +105,34 @@ int VerifyConversion(bool report) {
 	return fails;
 }
 
+// 2^s at every scale where the posit holds it exactly, for wider lattices (#2342): encode floors the
+// scale by 2^es, which MSVC's optimizer got wrong at exact negative multiples in the / and % form.
+// The scale comes through a volatile, so the compiler sees a runtime argument, as at a call site.
+volatile int encode_scale_sink = 0;
+template<unsigned nbits, unsigned es>
+int VerifyEncodeScales(bool report) {
+	using X = sw::universal::poxel<nbits, es>;
+	using P = sw::universal::posit<nbits - 1, es>;
+	int fails = 0;
+	const int lo = (X::minscale > -1000) ? X::minscale : -1000, hi = (X::maxscale < 1000) ? X::maxscale : 1000;
+	for (int s0 = lo; s0 <= hi; ++s0) {
+		encode_scale_sink = s0;
+		const int s = encode_scale_sink;
+		for (const double sign : { 1.0, -1.0 }) {
+			const double v = sign * std::ldexp(1.0, s);
+			const P p(v);
+			if (double(p) != v) continue;                        // 2^s is not a posit: its tile is open
+			const X a{v};
+			const X b{p};
+			if (a != b || !a.isexact()) {
+				++fails;
+				if (report && fails <= 6) std::cerr << "FAIL " << sw::universal::type_tag(a) << ": 2^" << s << (sign < 0 ? " negative" : "") << " is not the exact tile of its posit\n";
+			}
+		}
+	}
+	return fails;
+}
+
 }  // anonymous namespace
 
 int main()
@@ -125,6 +154,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyConversion<10, 1>(reportTestCases), "poxel<10,1>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyConversion<12, 3>(reportTestCases), "poxel<12,3>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyConversion<16, 2>(reportTestCases), "poxel<16,2>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<17, 2>(reportTestCases)), "poxel<17,2>", "2^s at every scale");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<33, 3>(reportTestCases)), "poxel<33,3>", "2^s at every scale");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<33, 5>(reportTestCases)), "poxel<33,5>", "2^s at every scale");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

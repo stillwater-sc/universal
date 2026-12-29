@@ -291,8 +291,8 @@ public:
 		}
 		else {
 			// floor division by 2^es as a shift and a mask, both defined for a negative scale in C++20.
-			// The truncating / and % with a fixup gave a regime one too low on MSVC at scales that are
-			// exact negative multiples of 2^es (wide_range.cpp, PR #2339)
+			// MSVC's optimizer (19.52) miscompiles the truncating / and % with a floor fixup: at an exact
+			// negative multiple of 2^es it lowered the regime anyway (#2342, found in PR #2339)
 			constexpr int useed = 1 << es;
 			const int r = scale >> es;
 			const int e = scale & (useed - 1);
