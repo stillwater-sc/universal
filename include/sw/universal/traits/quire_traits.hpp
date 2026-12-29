@@ -18,6 +18,7 @@
 // Relates to #345, #545
 
 #include <cstddef>
+#include <cstdint>
 #include <type_traits>
 
 #include <universal/number/quire/quire_fwd.hpp>
@@ -30,6 +31,8 @@
 #include <universal/number/fixpnt/fixpnt_fwd.hpp>
 #include <universal/number/lns/lns_fwd.hpp>
 #include <universal/number/dbns/dbns_fwd.hpp>
+#include <universal/number/takum/takum_fwd.hpp>
+#include <universal/number/takum/takum_codec.hpp>   // the takum field geometry; constexpr, no I/O
 #include <universal/number/integer/integer_fwd.hpp>
 
 namespace sw { namespace universal {
@@ -112,6 +115,51 @@ struct quire_traits<bposit<nbits, rs, es, bt>> {
 	static constexpr unsigned range         = radix_point + upper_range;
 	static constexpr unsigned half_range    = (radix_point > upper_range) ? radix_point : upper_range;
 	static constexpr unsigned capacity      = 30u;
+	static constexpr unsigned product_fbits = 2u * (fbits + 1u);
+	static constexpr unsigned qbits         = range + capacity;
+};
+
+// ============================================================================
+// takum<nbits, rbits, bt>: the LINEAR takum
+//
+// The same layout rule as bposit: the smallest product BIT lands on bit 0, and maxpos^2
+// fits below the upper end.  A takum with regime value r has p = nbits - 5 - r fraction bits
+// (rbits = 3), so in the lowest binade, c = -255 and r = 7, a value still carries nbits - 12
+// of them: its last bit is 2^-(nbits + 243), and the last bit of minpos^2 is twice as far down.
+//   radix_point = 2 nbits + 486             smallest product bit at bit 0
+//   upper_range = 510                       maxpos < 2^255, so maxpos^2 < 2^510
+//   range       = 2 nbits + 996
+//   total       = 1 (sign) + 27 + range = 2 nbits + 1024
+//
+// The closed forms hold for nbits >= 13 and rbits = 3: 1056 bits for takum<16>, 1088 for
+// takum<32>, 1152 for takum<64>.  At nbits <= 12 the lowest binade has no fraction bits, and
+// below 12 it does not store every characteristic bit either.  So the geometry is read from
+// the codec, which also makes it right for other rbits.
+//
+// The lowest bit is that of minpos, pattern 1.  From one pattern to the next c - p, the scale
+// of the last bit, never falls: p rises only on entering a new regime, by 1, and c rises too.
+//
+// capacity is 27 and not the 30 of cfloat and bposit: it makes the total 2 nbits + 1024, a
+// whole number of 64-bit limbs for 32 and 64 bits.  2^27 = 134,217,728 worst-case (maxpos^2)
+// products cannot overflow; pass quire<takum<nbits>, 30> for a wider guard.
+//
+// The LOGARITHMIC takum, takum_log, has no specialization, on purpose: its products are powers
+// of sqrt(e), irrational, and no fixed-point accumulator of any width holds them exactly.
+// ============================================================================
+template<unsigned nbits, unsigned rbits, typename bt>
+struct quire_traits<takum<nbits, rbits, bt>> {
+	static_assert(rbits <= 4, "quire<takum>: rbits = 5 spans 2^33 bits, more than an accumulator can index");
+	using Codec = takum_codec<nbits, rbits>;
+	static constexpr typename Codec::decoded minpos = Codec::decode(1u);
+	static constexpr typename Codec::decoded maxpos = Codec::decode(Codec::magnitude_mask());
+	static constexpr std::int64_t min_lsb_scale = minpos.c - static_cast<std::int64_t>(minpos.p);
+
+	static constexpr unsigned radix_point   = static_cast<unsigned>(-2 * min_lsb_scale);
+	static constexpr unsigned upper_range   = static_cast<unsigned>(2 * maxpos.c + 2);
+	static constexpr unsigned range         = radix_point + upper_range;
+	static constexpr unsigned half_range    = (radix_point > upper_range) ? radix_point : upper_range;
+	static constexpr unsigned capacity      = 27u;
+	static constexpr unsigned fbits         = Codec::maxCharBits;               // most fraction bits
 	static constexpr unsigned product_fbits = 2u * (fbits + 1u);
 	static constexpr unsigned qbits         = range + capacity;
 };

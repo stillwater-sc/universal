@@ -117,6 +117,33 @@ std::vector<takum<32>> data = { takum<32>(1.5), takum<32>(2.3), takum<32>(1.8) }
 auto var = compute_statistics(data);
 ```
 
+### Exact Dot Products
+
+`quire<takum<n>>` accumulates any sum of products exactly and rounds it once, to a takum:
+
+```cpp
+std::vector<takum<32>> x = ..., y = ...;
+takum<32> d = fdp(x, y);                      // exact sum of products, rounded once
+
+quire<takum<32>> q;                           // or accumulate by hand
+for (std::size_t i = 0; i < x.size(); ++i) q += quire_mul(x[i], y[i]);
+takum<32> s = quire_resolve(q);
+```
+
+**Size.** For n >= 13 the quire has 2n + 1024 bits: a sign, 27 guard bits and 2n + 996 bits of product range. The exponent range is the same at every width, so each extra bit of n adds only 2 bits.
+
+| type | product range | total | products that cannot overflow |
+|---|---|---|---|
+| `takum<16>` | 1028 | 1056 | 2^27 |
+| `takum<32>` | 1060 | 1088 | 2^27 |
+| `takum<64>` | 1124 | 1152 | 2^27 |
+
+**Where it comes from.** Every product lies below 2^510. In the lowest binade, 2^-255, a takum has n - 12 fraction bits, so the last bit of minpos^2 has weight 2^-(2n + 486). `quire_traits<takum>` reads both ends from the codec, which covers n <= 12 and other `rbits` too. With `rbits = 4` the quire takes about 32 KB; `rbits = 5` does not compile.
+
+**Rounding out.** As the type rounds: to nearest on the encoding, ties to even. A nonzero sum below minpos gives +/-minpos, never 0, even when it is only the residue of a cancellation. A sum above maxpos, or one that overflows the guard bits, gives +/-maxpos. A NaR operand gives NaR.
+
+**`takum_log` has no quire.** Its products are powers of sqrt(e), which are irrational, so no fixed-point accumulator of any width holds them. `quire<takum_log<...>>` does not compile.
+
 ### Integer casts
 
 Casts of a takum or a takum_log to a native integer truncate toward zero, exactly at every width. A value past the range saturates to `+/-max()` (an unsigned type gives `max() - 1` for a positive overflow and `0` for a negative value), and NaR gives the integer NaR: `min()`, or `max()` for an unsigned type. This is [the library's integer-cast rule](posit.md#integer-casts) (#2079, #2104).

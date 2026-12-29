@@ -28,6 +28,7 @@
 #include <universal/number/lns/fdp.hpp>
 #include <universal/number/dbns/dbns.hpp>
 #include <universal/number/dbns/fdp.hpp>
+#include <universal/number/takum/takum.hpp>
 #include <universal/number/quire/quire.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -459,6 +460,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<16, 1>>(4096.0, true, "posit<16,1>"), "quire<posit<16,1>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<posit<32, 2>>(1048576.0 * 1024.0 * 1024.0, true, "posit<32,2>"), "quire<posit<32,2>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<bposit<16, 6, 5, std::uint16_t>>(4096.0, true, "bposit<16,6,5>"), "quire<bposit<16,6,5>>", "accumulator protocol");
+	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<takum<16>>(4096.0, true, "takum<16>"), "quire<takum<16>>", "accumulator protocol");
+	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<takum<64>>(1152921504606846976.0, true, "takum<64>"), "quire<takum<64>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<cfloat<16, 5, uint16_t, true, false, false>>(4096.0, true, "cfloat<16,5>"), "quire<cfloat<16,5>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<cfloat<32, 8, uint32_t, true, false, false>>(134217728.0, true, "cfloat<32,8>"), "quire<cfloat<32,8>>", "accumulator protocol");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccumulatorProtocol<fixpnt<16, 8, Modulo, uint16_t>>(64.0, false, "fixpnt<16,8>"), "quire<fixpnt<16,8>>", "accumulator protocol");

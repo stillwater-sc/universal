@@ -30,7 +30,7 @@
 // the result doesn't depend on how the terms were split.
 //
 // What is exact depends on the number type's quire_mul. For posit, bposit,
-// cfloat and fixpnt the product is exact, so a sum of products is accumulated
+// takum, cfloat and fixpnt the product is exact, so a sum of products is accumulated
 // exactly and rounded once. For lns and dbns, quire_mul forms the product
 // through double and rounds it (see lns/fdp.hpp and dbns/fdp.hpp): the
 // accumulation of those rounded products is still exact, but each term carries
@@ -44,7 +44,7 @@
 //
 // The functions apply to quire<NT, capacity, LimbType> whenever NT has an
 // ADL-visible quire_mul and quire_resolve, which every Universal number type
-// with a quire provides in its fdp.hpp (posit, bposit, cfloat, fixpnt, lns,
+// with a quire provides in its fdp.hpp (posit, bposit, takum, cfloat, fixpnt, lns,
 // dbns). The element type must be exactly NT. Native float and double quires
 // are excluded here: their quire_mul takes built-in types, so argument-
 // dependent lookup can't find it from here. native/fdp.hpp, which
@@ -117,7 +117,7 @@ void accumulator_assign(quire<NumberType, capacity, LimbType>& q, const Value& v
 	q += quire_mul(v, NumberType(1));   // no power of two down to 2^-8: the product with the type's 1
 }
 
-/// q += a * b. The product is exact for posit, bposit, cfloat and fixpnt;
+/// q += a * b. The product is exact for posit, bposit, takum, cfloat and fixpnt;
 /// lns and dbns round it once in their quire_mul.
 template<typename NumberType, unsigned capacity, typename LimbType, typename Value>
 	requires quire_accumulable<NumberType, capacity, LimbType> && std::same_as<Value, NumberType>

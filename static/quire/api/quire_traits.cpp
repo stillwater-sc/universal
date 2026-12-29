@@ -11,6 +11,7 @@
 #include <universal/number/fixpnt/fixpnt.hpp>
 #include <universal/number/lns/lns.hpp>
 #include <universal/number/dbns/dbns.hpp>
+#include <universal/number/takum/takum.hpp>
 // Include the quire_traits
 #include <universal/traits/quire_traits.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -168,10 +169,40 @@ try {
 	}
 
 	// ========================================================================
+	// linear takum quire traits: 2 nbits + 1024 bits in all, for nbits >= 13
+	// ========================================================================
+	{
+		using QT16 = quire_traits<takum<16>>;
+		using QT32 = quire_traits<takum<32>>;
+		using QT64 = quire_traits<takum<64>>;
+
+		static_assert(QT16::radix_point == 518 && QT16::upper_range == 510, "takum<16> quire geometry");
+		static_assert(QT32::radix_point == 550 && QT32::upper_range == 510, "takum<32> quire geometry");
+		static_assert(QT64::radix_point == 614 && QT64::upper_range == 510, "takum<64> quire geometry");
+		static_assert(1 + QT16::qbits == 1056, "takum<16> quire should be 2n + 1024 = 1056 bits");
+		static_assert(1 + QT32::qbits == 1088, "takum<32> quire should be 2n + 1024 = 1088 bits");
+		static_assert(1 + QT64::qbits == 1152, "takum<64> quire should be 2n + 1024 = 1152 bits");
+		// the first width with a fraction bit at both ends, and two without: the codec decides
+		static_assert(quire_traits<takum<13>>::range == 2 * 13 + 996, "takum<13> range");
+		static_assert(quire_traits<takum<12>>::radix_point == 508,    "takum<12> minpos is 2^-254");
+		static_assert(quire_traits<takum<8>>::radix_point == 478,     "takum<8> minpos is 2^-239");
+
+		if (quire<takum<16>>().total_bits() != 1056) ++nrOfFailedTestCases;
+		if (quire<takum<32>>().total_bits() != 1088) ++nrOfFailedTestCases;
+		if (quire<takum<64>>().total_bits() != 1152) ++nrOfFailedTestCases;
+
+		std::cout << "takum quire widths (2n + 1024 bits):\n";
+		std::cout << "  takum<16>    : " << quire<takum<16>>().total_bits() << " bits\n";
+		std::cout << "  takum<32>    : " << quire<takum<32>>().total_bits() << " bits\n";
+		std::cout << "  takum<64>    : " << quire<takum<64>>().total_bits() << " bits\n";
+		std::cout << '\n';
+	}
+
+	// ========================================================================
 	// Cross-type comparison: show quire sizes for common configurations
 	// ========================================================================
 	{
-		std::cout << "Quire size comparison, qbits without the sign bit (default capacity: posit=31, others=30):\n";
+		std::cout << "Quire size comparison, qbits without the sign bit (default capacity: posit=31, takum=27, others=30):\n";
 		std::cout << "  posit<8,0>   : " << quire_traits<posit<8, 0>>::qbits << " bits\n";
 		std::cout << "  posit<16,1>  : " << quire_traits<posit<16, 1>>::qbits << " bits\n";
 		std::cout << "  posit<32,2>  : " << quire_traits<posit<32, 2>>::qbits << " bits\n";
@@ -180,6 +211,7 @@ try {
 		std::cout << "  fixpnt<16,8> : " << quire_traits<fixpnt<16, 8, Modulo, uint16_t>>::qbits << " bits\n";
 		std::cout << "  fixpnt<32,16>: " << quire_traits<fixpnt<32, 16, Modulo, uint32_t>>::qbits << " bits\n";
 		std::cout << "  lns<16,8>    : " << quire_traits<lns<16, 8, uint16_t>>::qbits << " bits\n";
+		std::cout << "  takum<32>    : " << quire_traits<takum<32>>::qbits << " bits\n";
 		std::cout << '\n';
 	}
 
