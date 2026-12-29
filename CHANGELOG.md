@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **native**: every scalar number system constructs from and converts to the C++23 `<stdfloat>` types (`std::float16_t`, `bfloat16_t`, `float32_t`, `float64_t`). Construction goes through the exact native carrier, so it rounds once and equals `X(float(v))`; the conversions are explicit. The 16-bit out-conversion goes through double and is offered only where every value of the type is a double (cfloat, bfloat16, posit, bposit, fixpnt, areal, takum, microfloat, e8m0, integer), so it never rounds twice. `std::float128_t` is not supported, and without C++23 `<stdfloat>` nothing changes ([#2271](https://github.com/stillwater-sc/universal/pull/2271))
 - **native**: the bposit, areal and ereal native-rounding tests check conversions to long double at its midpoints, x87 extended and binary128, including the subnormals and the overflow threshold; they skip, with the reason printed, where long double is double or IBM double-double ([#2278](https://github.com/stillwater-sc/universal/pull/2278))
 - **valid**: `to_interval<Real>()` (`valid/conversion.hpp`), with a wrapped set as the whole line and NaR or the empty set as the NaN interval; `tiles()`; reserved encodings for the whole circle, the empty set and NaR (`full()`, `empty()`, `nar()`, `infinity()`, `entire()`); `projective.cpp` checks the arithmetic, intersection and hull of every pair of small valids against an exact set-image reference ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
+- **valid**: `valid_showcase` (`static/tapered/valid/api/showcase.cpp`) runs nine classic computations in double and in valid (Rump's polynomial as a precision ladder, Muller-Kahan, the quadratic formula, absorption, a near-singular determinant, Griewank, division through zero on the projective circle, the dependency problem, the BBP tail) and prints what each enclosure proves; every printed claim is asserted ([#2349](https://github.com/stillwater-sc/universal/pull/2349))
 
 ### Fixed
 
@@ -93,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the QA sweep #2322 fixes: posit (#2323), bposit/takum/takum_log (#2324), follow-ups (#2325), and the width-benchmark bottom binade (#2328)
 - Record the QA sweep #2334 fixes: takum (#2335), bposit and valid (#2336), follow-up tests (#2337)
 - The ubox trace experiment is retaken for the new valid: its valid<16,2> and valid<32,2> series are one bit finer than the poxels of their width and no longer coincide with them; the demo page, both figures and the write-up are regenerated ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
+- Tutorial *What a valid can prove*: the showcase's output, section by section, and how to use a valid to answer an accuracy question ([#2349](https://github.com/stillwater-sc/universal/pull/2349))
 
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 

@@ -1,10 +1,10 @@
 # Development Session: valid on the Projective Circle (issue #2001)
 
 **Date:** 2026-12-28
-**Status:** #2001 closed -- PR #2344 merged (4ec362cdc); #2345 filed
+**Status:** #2001 closed -- PR #2344 merged (4ec362cdc); #2348 closed -- PR #2349 merged (10fc1391e); #2345 filed
 **Focus:** finish Gustafson's valid (Posits4, section 3.6) on the poxel tile ring: wrap-around
 through +-inf, the empty set and the whole circle as sets, and the size convention.
-**PRs merged:** #2344 (4ec362cdc)
+**PRs merged:** #2344 (4ec362cdc), #2349 (10fc1391e)
 
 ## Decisions
 
@@ -73,6 +73,31 @@ the "Rerun failed tests" step cannot turn the job green.
 
 A CMake gotcha: passing a different `CMAKE_CXX_COMPILER` to an existing build directory wipes
 its cache and silently drops the `-D` options given with it.
+
+## Follow-up: a showcase for the community (#2348)
+
+No existing test told the accuracy story in a form that could be shared: `tutorial.cpp` checks six traps but prints only failures, and `projective.cpp` is exhaustive but not readable. PR #2349 adds `static/tapered/valid/api/showcase.cpp` (target `valid_showcase`) and the tutorial `docs/tutorials/what-a-valid-can-prove.md`, which is published on the docs site and linked from the valid page.
+
+The showcase runs nine computations in double and in valid. For each it prints the box, the digits it knows, its sign and its width in tiles:
+
+| computation | double | valid |
+|---|---|---|
+| Rump's polynomial | -1.18e21 | sign undecided at 64 and 128 bits, negative in 3 tiles at 160 bits |
+| Muller-Kahan | converges to 100 | holds the exact iterate, excludes double's at n = 15, whole circle by n = 20 |
+| quadratic, as written and rearranged | float loses 3 digits | the rearranged form is narrower at 16, 32 and 64 bits |
+| (1e16 + 1) - 1e16 | 0 | proven positive |
+| near-singular determinant | wrong 5th digit | excluded at 64 bits; 32 bits cannot tell singular |
+| Griewank | -5e-20, the wrong sign | proven positive |
+| 1 / (1 / [-1, 1]) | interval<double> gives the whole line | gives back [-1, 1] |
+| x * x against square(x) | | [-2, 4] against [0, 4] |
+| BBP remainder after 15 terms | pi - sum is 0 | 16 bits bound the infinite remainder, positive |
+
+Every printed claim is asserted, so the showcase is a regression test, and three mutations of the arithmetic each fail it. Two CI lessons from the PR:
+
+- **The double side rounds each operation through a volatile store.** GCC contracts `a * b + c` into a fused multiply-add by default, and clang does on ARM. That changes double's answers, and Griewank's wrong sign would become right. With the store, the output is identical with gcc, clang and `-ffp-contract=fast`.
+- **long double is double on macOS ARM64 and MSVC.** A claim measured in long double ("19 digits", `contains(long double)` on a 64-bit box) failed there. The claims now use tiles, or check only where long double resolves the box. Compiling a copy with every `long double` replaced by `double` reproduces the platform locally.
+
+CodeRabbit asked for direct includes, and for the BBP tail that #2348 listed but the first version left out.
 
 ## Open
 
