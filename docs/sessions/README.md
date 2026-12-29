@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-29**: [The MSVC Floor-Division Miscompile behind bposit encode (issue #2342)](./2026-12-29_msvc_floor_division_2342.md)
+  - Status: cause found (MSVC 19.52 optimizer bug) -- PR #2355 merged; the Microsoft report is pending
 - **2026-12-29**: [bpst_correct_rounding under the UBSan Timeout (issue #2345)](./2026-12-29_bpst_correct_rounding_ubsan.md)
   - Status: #2345 closed -- PR #2351 merged
 - **2026-12-28**: [valid on the Projective Circle (issue #2001)](./2026-12-28_valid_projective_circle.md)
