@@ -133,7 +133,7 @@ convert(q.to_value(), result);
 
 `quire/accumulator.hpp`, included with the quire, defines five free functions for
 `quire<T, capacity, LimbType>`. They cover every number type whose `fdp.hpp` provides
-`quire_mul` and `quire_resolve`: posit, bposit, cfloat, fixpnt, lns and dbns. The native
+`quire_mul` and `quire_resolve`: posit, bposit, takum, cfloat, fixpnt, lns and dbns. The native
 `quire<float>` and `quire<double>` get the same five functions from `native/fdp.hpp`,
 which `quire/quire.hpp` includes.
 
@@ -141,7 +141,7 @@ which `quire/quire.hpp` includes.
 |---|---|
 | `accumulator_clear(q)` | `q = 0` |
 | `accumulator_assign(q, v)` | `q = v`, exactly |
-| `accumulator_add_product(q, a, b)` | `q += a * b` (exact product for posit, bposit, cfloat, fixpnt, float, double) |
+| `accumulator_add_product(q, a, b)` | `q += a * b` (exact product for posit, bposit, takum, cfloat, fixpnt, float, double) |
 | `accumulator_value(q, std::type_identity<R>{})` | rounds `q` to `R`, to nearest even |
 | `accumulator_merge(q, other)` | `q += other`, exactly |
 
@@ -157,7 +157,7 @@ mtl::sparse::factorization::sparse_lu_solve<quire<P>>(A, x, b);  // factor and s
 double e = mtl::dot<quire<double>, double>(u, v);               // exact IEEE dot, one rounding
 ```
 
-The product is exact for posit, bposit, cfloat, fixpnt, float and double (for float and
+The product is exact for posit, bposit, takum, cfloat, fixpnt, float and double (for float and
 double, subnormal operands included). The `quire_mul` of lns and dbns forms the product through `double` and rounds it, so with those types each term carries one product rounding. The accumulation of the products is exact either way.
 
 `accumulator_value` rounds once when `R` is the element type, `float` or `double`. For `float` and `double` it rounds from the full quire, as `convert_to<R>()` does. Any other `R` is reached through the correctly rounded `double`, so it may round twice.
