@@ -87,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### CI/CD
 
 - Retire Codacy from the workflow: the README badge, `.codacy.yaml` and the advisory-checks entry are gone, the repository is removed from Codacy and its webhook deleted ([#2269](https://github.com/stillwater-sc/universal/pull/2269))
+- Cut `bpst_correct_rounding`'s level-1 time under UBSan -O0 by a third (147 s to 94 s solo, locally), after it reached the 600 s sanitizer timeout: the oracle's tan reuses its sin and cos, and the tgamma/lgamma random samples drop from 40 to 20 at level 1 (100 at level 2). The sanitizer workflow says its "Rerun failed tests" step is diagnostic ([#2351](https://github.com/stillwater-sc/universal/pull/2351))
 
 ### Documentation
 
@@ -95,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the QA sweep #2334 fixes: takum (#2335), bposit and valid (#2336), follow-up tests (#2337)
 - The ubox trace experiment is retaken for the new valid: its valid<16,2> and valid<32,2> series are one bit finer than the poxels of their width and no longer coincide with them; the demo page, both figures and the write-up are regenerated ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
 - Tutorial *What a valid can prove*: the showcase's output, section by section, and how to use a valid to answer an accuracy question ([#2349](https://github.com/stillwater-sc/universal/pull/2349))
+- Record the bpst_correct_rounding sanitizer time (#2345)
 
 ## [5.19.0](https://github.com/stillwater-sc/universal/compare/v5.18.0...v5.19.0) (2026-12-16)
 

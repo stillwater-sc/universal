@@ -60,6 +60,8 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-29**: [bpst_correct_rounding under the UBSan Timeout (issue #2345)](./2026-12-29_bpst_correct_rounding_ubsan.md)
+  - Status: #2345 closed -- PR #2351 merged
 - **2026-12-28**: [valid on the Projective Circle (issue #2001)](./2026-12-28_valid_projective_circle.md)
   - Status: #2001 closed -- PR #2344 merged; #2348 closed -- PR #2349 merged; #2345 filed
 - **2026-12-28**: [QA Sweep #2334 (bposit, takum, valid)](./2026-12-28_qa_sweep_2334_tapered.md)
