@@ -15,6 +15,7 @@
 //   - every midpoint between neighbours rounds to the even encoding, and a hair either
 //     side rounds to the nearer neighbour
 //   - saturation: never to 0 or NaR, clamped to +/-minpos and +/-maxpos
+// and, for wider configurations, encode at every regime boundary (#2342).
 #include <universal/utility/directives.hpp>
 #include <cmath>
 #include <cstdint>
@@ -248,6 +249,50 @@ int VerifyWideIntegerCasts(bool report) {
 	return fails;
 }
 
+// encode at every scale with a regime boundary: the exact multiples of 2^es and their neighbors
+// (#2342). MSVC computed the regime of an exact negative multiple of 2^es one step low when
+// encode floored the scale with / and %, at a single call site, from runtime arguments. So the
+// scales come through a volatile, encode sees both 2^s and a sampled 62-bit significand with
+// the sticky bit, and the regime and exponent fields are compared with s >> es and s & (2^es - 1).
+volatile int encode_scale_sink = 0;
+template<unsigned nbits, unsigned rs, unsigned es, typename bt>
+int VerifyEncodeScales(bool report) {
+	using B = sw::universal::bposit<nbits, rs, es, bt>;
+	constexpr int useed = 1 << es;
+	int fails = 0;
+	std::uint64_t state = 0x9E3779B97F4A7C15ull;
+	// from minscale + 1: 2^minscale would be the zero pattern, and encode returns minpos for it
+	for (int s0 = B::minscale + 1; s0 <= B::maxscale; ++s0) {
+		const int off = s0 & (useed - 1);
+		if (off > 2 && off < useed - 2) continue;                // 0, 1, 2 and -1, -2 around each multiple
+		encode_scale_sink = s0;
+		const int s = encode_scale_sink;
+		for (const bool neg : { false, true }) {
+			state = state * 6364136223846793005ull + 1442695040888963407ull;
+			const std::uint64_t sig = (state >> 2) | 1ull;           // a 62-bit fraction, nonzero
+			B a, b;
+			a.setbits(B::encode(neg, s, 0ull, 0u, false));
+			b.setbits(B::encode(neg, s, sig - 1u, 62u, true));
+			const auto fa = a.decode_fields();
+			const auto fb = b.decode_fields();
+			// rounding the sampled significand may carry into 2^(s + 1), with a zero fraction
+			const bool carry = (fb.scale == s + 1) && fb.frac == 0ull;
+			const bool ok = fa.negative == neg && fa.frac == 0ull && fa.scale == s
+			             && fa.r == (s >> es) && static_cast<int>(fa.e) == (s & (useed - 1))
+			             && fb.negative == neg && (fb.scale == s || carry);
+			if (!ok) {
+				++fails;
+				if (report && fails <= 6) {
+					std::cerr << "FAIL " << sw::universal::type_tag(a) << " encode at scale " << s << (neg ? " negative" : "")
+					          << ": 2^s has r " << fa.r << " e " << fa.e << " scale " << fa.scale
+					          << ", the sampled value scale " << fb.scale << '\n';
+				}
+			}
+		}
+	}
+	return fails;
+}
+
 #define MANUAL_TESTING 0
 #ifndef REGRESSION_LEVEL_OVERRIDE
 #undef REGRESSION_LEVEL_1
@@ -292,6 +337,14 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyIntegerCasts<16, 6, 5, std::uint16_t>(reportTestCases)), "bposit<16,6,5>", "integer casts");
 	nrOfFailedTestCases += ReportTestResult((VerifyIntegerCasts<16, 4, 2, std::uint32_t>(reportTestCases)), "bposit<16,4,2>", "integer casts");
 	nrOfFailedTestCases += ReportTestResult(VerifyWideIntegerCasts(reportTestCases), "bposit<64,6,5>", "integer casts");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<8, 4, 0, std::uint8_t>(reportTestCases)),    "bposit<8,4,0>",   "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<16, 4, 1, std::uint16_t>(reportTestCases)),  "bposit<16,4,1>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<16, 4, 2, std::uint16_t>(reportTestCases)),  "bposit<16,4,2>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<32, 6, 5, std::uint32_t>(reportTestCases)),  "bposit<32,6,5>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<32, 6, 6, std::uint32_t>(reportTestCases)),  "bposit<32,6,6>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<32, 6, 8, std::uint32_t>(reportTestCases)),  "bposit<32,6,8>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<64, 6, 5, std::uint64_t>(reportTestCases)),  "bposit<64,6,5>",  "encode at regime boundaries");
+	nrOfFailedTestCases += ReportTestResult((VerifyEncodeScales<64, 4, 20, std::uint64_t>(reportTestCases)), "bposit<64,4,20>", "encode at regime boundaries");
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyEncoding<16, 6, 5>(reportTestCases), "bposit<16,6,5>", test_tag);

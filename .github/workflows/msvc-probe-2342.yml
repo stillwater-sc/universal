@@ -1,0 +1,54 @@
+# Temporary (#2342): reproduce the MSVC bposit encode miscompile. Removed before merge.
+name: MSVC probe 2342
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '.github/probe-2342/**'
+      - '.github/workflows/msvc-probe-2342.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # a2d996957: PR #2339's last commit before the workaround (2f18a6490), the one
+      # whose MSVC job failed in wide_range
+      - name: Old tree (before the workaround)
+        shell: bash
+        run: |
+          git fetch --no-tags origin pull/2339/head
+          git worktree add --detach old a2d996957ad8dbf1241e9001d4bd095b9cec6998
+
+      # CMake's Release flags for MSVC in CI (/O2 /Ob2 /DNDEBUG plus CMakeLists.txt's
+      # /Oi /Ot /Ox /Oy /fp:precise /GS-), and a Debug build
+      - name: Build and run
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
+          cl 2>&1 | findstr /C:"Version"
+          set REL=/nologo /std:c++20 /EHsc /MD /O2 /Ob2 /DNDEBUG /Oi /Ot /Ox /Oy /fp:precise /GS- /Zc:__cplusplus /bigobj
+          set DBG=/nologo /std:c++20 /EHsc /MDd /Od /RTC1 /Zc:__cplusplus /bigobj
+          echo ===== old headers, Release
+          cl %REL% /I old\include\sw .github\probe-2342\probe.cpp /Fe:old_rel.exe && old_rel.exe
+          echo ===== old headers, Debug
+          cl %DBG% /I old\include\sw .github\probe-2342\probe.cpp /Fe:old_dbg.exe && old_dbg.exe
+          echo ===== main headers, Release
+          cl %REL% /I include\sw .github\probe-2342\probe.cpp /Fe:new_rel.exe && new_rel.exe
+          echo ===== main headers, Debug
+          cl %DBG% /I include\sw .github\probe-2342\probe.cpp /Fe:new_dbg.exe && new_dbg.exe
+          echo ===== the old wide_range test itself, old headers, Release
+          cl %REL% /I old\include\sw old\static\tapered\bposit\math\wide_range.cpp /DREGRESSION_LEVEL_OVERRIDE /DREGRESSION_LEVEL_1=1 /DREGRESSION_LEVEL_2=0 /DREGRESSION_LEVEL_3=0 /DREGRESSION_LEVEL_4=0 /Fe:wide_old_rel.exe && wide_old_rel.exe
+          echo ===== the old wide_range test itself, old headers, Debug
+          cl %DBG% /I old\include\sw old\static\tapered\bposit\math\wide_range.cpp /DREGRESSION_LEVEL_OVERRIDE /DREGRESSION_LEVEL_1=1 /DREGRESSION_LEVEL_2=0 /DREGRESSION_LEVEL_3=0 /DREGRESSION_LEVEL_4=0 /Fe:wide_old_dbg.exe && wide_old_dbg.exe
+          exit /b 0
