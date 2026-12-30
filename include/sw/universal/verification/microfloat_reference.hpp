@@ -90,7 +90,8 @@ struct Expected {
 template<unsigned nbits, unsigned es, bool hasInf, bool hasNaN, bool isSaturating>
 Expected encode(double x) {
 	const unsigned signBit = 1u << (nbits - 1u);
-	const unsigned maxCode = maxpos_code<nbits, es, hasInf, hasNaN>();
+	// a constant of the format: found once, not on every call
+	static const unsigned maxCode = maxpos_code<nbits, es, hasInf, hasNaN>();
 	const unsigned fbits = nbits - 1u - es;
 	auto infinityCode = [&](bool neg) -> unsigned {
 		for (unsigned m = 0u; m < signBit; ++m) {
