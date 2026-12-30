@@ -55,7 +55,9 @@ std::ostream& operator<<(std::ostream& ostr, const bposit<nbits, rs, es, bt>& v)
 // Reads a decimal literal, correctly rounded to the b-posit (#2360). The literal is parsed by efloat,
 // correctly rounded at W bits, and rounded once more to the b-posit when y - 1 ulp and y + 1 ulp
 // round to the same b-posit, so that the exact value does too; otherwise W doubles (posit's Ziv loop,
-// bposit_math::wide::evaluate). strtold, the reader before, rounded twice, and past long double's
+// bposit_math::wide::evaluate), up to 8 times the first W. A literal still undecided there lies
+// within 2^-(8 W0) of a midpoint, and from_efloat rounds the last y, ties to even: correct unless the
+// literal is that close to a midpoint without being on it. strtold, the reader before, rounded twice, and past long double's
 // range it gave inf or 0, which became maxpos or minpos: bposit<64,4,20> read "1e5000" as maxpos.
 // A literal past the b-posit's range saturates at maxpos or minpos, as its conversions do (#2336);
 // "nar" and an infinity are NaR, and text that is not a number sets failbit.

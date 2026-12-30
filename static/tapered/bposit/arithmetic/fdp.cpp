@@ -289,7 +289,11 @@ int on_small_stack(F f) {
 	pthread_attr_setstacksize(&attr, 1u << 20);
 	pthread_t t;
 	const auto run = [](void* p) -> void* { auto* j = static_cast<Job*>(p); j->result = j->f(); return nullptr; };
-	if (pthread_create(&t, &attr, +run, &job) != 0) { pthread_attr_destroy(&attr); return f(); }
+	if (pthread_create(&t, &attr, +run, &job) != 0) {   // not a small-stack check: count it as a failure
+		pthread_attr_destroy(&attr);
+		std::cerr << "FAIL could not create a thread with a 1 MB stack\n";
+		return 1;
+	}
 	pthread_join(t, nullptr);
 	pthread_attr_destroy(&attr);
 	return job.result;
