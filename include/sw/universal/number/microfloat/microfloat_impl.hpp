@@ -814,18 +814,36 @@ inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, microfloat<n,e,i,na
 // and a saturating or fn format made maxpos equal to, or unordered with, every larger number
 // (e2m1(6) == 100.0f, e4m3(448) < 1000.0f was false).
 
+// The ordered operators test for NaN first. MSVC's constant evaluator (19.4x) returns true for
+// 1.0f < NaN and 1.0f <= NaN, while x != x is right for a NaN.
+namespace microfloat_detail {
+inline constexpr bool unordered(float a, float b) noexcept { return a != a || b != b; }
+}
+
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() == rhs; }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr bool operator!=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() != rhs; }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() < rhs; }
+inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, float rhs) {
+	const float l = lhs.to_float();
+	return !microfloat_detail::unordered(l, rhs) && l < rhs;
+}
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() > rhs; }
+inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, float rhs) {
+	const float l = lhs.to_float();
+	return !microfloat_detail::unordered(l, rhs) && l > rhs;
+}
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() <= rhs; }
+inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, float rhs) {
+	const float l = lhs.to_float();
+	return !microfloat_detail::unordered(l, rhs) && l <= rhs;
+}
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() >= rhs; }
+inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, float rhs) {
+	const float l = lhs.to_float();
+	return !microfloat_detail::unordered(l, rhs) && l >= rhs;
+}
 
 // literal - microfloat binary logic operators
 
@@ -834,13 +852,13 @@ inline constexpr bool operator==(float lhs, microfloat<n,e,i,na,s> rhs) { return
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr bool operator!=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs != rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs < rhs.to_float(); }
+inline constexpr bool operator<(float lhs, microfloat<n,e,i,na,s> rhs) { return rhs > lhs; }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs > rhs.to_float(); }
+inline constexpr bool operator>(float lhs, microfloat<n,e,i,na,s> rhs) { return rhs < lhs; }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs <= rhs.to_float(); }
+inline constexpr bool operator<=(float lhs, microfloat<n,e,i,na,s> rhs) { return rhs >= lhs; }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs >= rhs.to_float(); }
+inline constexpr bool operator>=(float lhs, microfloat<n,e,i,na,s> rhs) { return rhs <= lhs; }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // microfloat - microfloat binary arithmetic operators

@@ -287,13 +287,16 @@ int VerifyLiteralComparisons(bool reportTestCases) {
 		const double va = (d.kind == Kind::nan) ? std::numeric_limits<double>::quiet_NaN() : d.value;
 		const float fa = float(a);
 		for (float f : probes) {
+			// expected results from the kinds, as in VerifyComparisons: no comparisons of NaN doubles
 			const double vf = static_cast<double>(f);
-			check(a == f, va == vf, fa, "==", f, false);  check(f == a, vf == va, fa, "==", f, true);
-			check(a != f, va != vf, fa, "!=", f, false);  check(f != a, vf != va, fa, "!=", f, true);
-			check(a <  f, va <  vf, fa, "<",  f, false);  check(f <  a, vf <  va, fa, "<",  f, true);
-			check(a >  f, va >  vf, fa, ">",  f, false);  check(f >  a, vf >  va, fa, ">",  f, true);
-			check(a <= f, va <= vf, fa, "<=", f, false);  check(f <= a, vf <= va, fa, "<=", f, true);
-			check(a >= f, va >= vf, fa, ">=", f, false);  check(f >= a, vf >= va, fa, ">=", f, true);
+			const bool unordered = (d.kind == Kind::nan) || std::isnan(f);
+			const bool eq = !unordered && va == vf, lt = !unordered && va < vf, gt = !unordered && va > vf;
+			check(a == f, eq, fa, "==", f, false);         check(f == a, eq, fa, "==", f, true);
+			check(a != f, !eq, fa, "!=", f, false);        check(f != a, !eq, fa, "!=", f, true);
+			check(a <  f, lt, fa, "<",  f, false);         check(f <  a, gt, fa, "<",  f, true);
+			check(a >  f, gt, fa, ">",  f, false);         check(f >  a, lt, fa, ">",  f, true);
+			check(a <= f, lt || eq, fa, "<=", f, false);   check(f <= a, gt || eq, fa, "<=", f, true);
+			check(a >= f, gt || eq, fa, ">=", f, false);   check(f >= a, lt || eq, fa, ">=", f, true);
 		}
 	}
 	return nrOfFailedTests;
@@ -314,8 +317,12 @@ int VerifyComparisons(bool reportTestCases) {
 			b.setbits(j);
 			const Decoded db = decode_of<Microfloat>(j);
 			const double vb = (db.kind == Kind::nan) ? std::numeric_limits<double>::quiet_NaN() : db.value;
-			const bool ok = ((a == b) == (va == vb)) && ((a != b) == (va != vb)) && ((a < b) == (va < vb))
-			             && ((a > b) == (va > vb)) && ((a <= b) == (va <= vb)) && ((a >= b) == (va >= vb));
+			// the expected results from the decodings' kinds, not from comparisons of NaN doubles:
+			// GCC 13 -O2 (MinGW, aarch64) miscompiled that form of this loop, 508 false failures
+			const bool unordered = (da.kind == Kind::nan) || (db.kind == Kind::nan);
+			const bool eq = !unordered && va == vb, lt = !unordered && va < vb, gt = !unordered && va > vb;
+			const bool ok = ((a == b) == eq) && ((a != b) == !eq) && ((a < b) == lt)
+			             && ((a > b) == gt) && ((a <= b) == (lt || eq)) && ((a >= b) == (gt || eq));
 			if (!ok) {
 				++nrOfFailedTests;
 				if (reportTestCases && nrOfFailedTests < 10) std::cerr << "  FAIL comparing " << float(a) << " with " << float(b) << "\n";
