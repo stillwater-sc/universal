@@ -41,15 +41,19 @@ using zfp3d = zfpblock<double, 3>;   // 3D double blocks
 | Mode | Control | Description |
 |------|---------|-------------|
 | `fixed_rate` | Bits per value | Constant bitstream size; predictable memory. A rate below the header + 4 bits (13 bits per block for float, 16 for double), a negative rate and a NaN are clamped up to it; a rate past the raw block size is capped there. At very low rates a block can still decode to zero, as in the ZFP reference |
-| `fixed_precision` | Max bit planes | The top bit planes of each block's coefficients |
+| `fixed_precision` | Max bit planes | The top bit planes of each block's coefficients. The parameter is clamped to [0, precision_bits]: a negative value and a NaN give 0, which codes the header only and decodes to zero, and a value past precision_bits codes every plane (#2359) |
 | `fixed_accuracy` | Error tolerance | Absolute error bound per value: each block codes `emax - floor(log2(tol)) + 2 (Dim + 1)` planes, ZFP's rule |
 | `reversible` | Lossless | Exact round-trip, bit for bit: a block the transform does not reproduce exactly is stored raw |
 
 Reversible mode is lossless, not a compressor for arbitrary data. The full-precision transform
 reproduces only some blocks bit for bit, so most blocks of unrelated values are stored raw, with a
 9-bit header: 137 bits for a `zfpblock<float, 1>` of 4 floats, against 128 bits uncompressed. In a
-sample of 10,000 blocks of uniform random floats, 9,996 took 128 bits or more. Smooth or
-low-precision data compresses: `{0.1f, 0.2f, 0.3f, 0.4f}` takes 111 bits (#2113).
+sample of 10,000 blocks of uniform random floats, 9,996 took 128 bits or more. Low-precision data
+compresses: `{0.1f, 0.2f, 0.3f, 0.4f}` takes 111 bits (#2113). Smooth data rarely does: none of 200
+float 3D blocks of `sin(0.1 i + t)` came out below the 2057 raw bits. The lossy pipeline's
+block-float step and its lifting, which shifts bits out, do not reproduce such blocks, which are
+then stored raw. LLNL ZFP's reversible mode uses a separate integer pipeline, with a lossless
+lifting and no block-float step. Adding that pipeline is tracked in #2363.
 
 ### Special values
 
@@ -124,19 +128,35 @@ for (int i = 0; i < 4; ++i)
 ### Compressed Array Container
 
 ```cpp
-// zfparray provides a compressed array interface
-zfparray<float, 2> compressed_field(1024, 1024);
+// zfparray provides a compressed array interface: extents nx, ny, then the rate in bits per value
+zfparray<float, 2> compressed_field(1024, 1024, 8.0);
 
 // Write values (transparently compressed in blocks)
-for (int i = 0; i < 1024; ++i)
-    for (int j = 0; j < 1024; ++j)
-        compressed_field(i, j) = std::sin(i * 0.01) * std::cos(j * 0.01);
+for (size_t j = 0; j < 1024; ++j)
+    for (size_t i = 0; i < 1024; ++i)
+        compressed_field.set(i, j, std::sin(i * 0.01) * std::cos(j * 0.01));
 
 // Read values (transparently decompressed)
 float val = compressed_field(512, 512);
 
-// Storage: ~4x less than uncompressed float array
+// Storage: 1 MB, a quarter of the 4 MB the floats take
 ```
+
+`zfparray<Real, 1>`, `<Real, 2>` and `<Real, 3>` take extents `(n, rate)`, `(nx, ny, rate)` and
+`(nx, ny, nz, rate)`, each with an optional source array, and index elements as `(i)`, `(i, j)` and
+`(i, j, k)`, with `i` along x. They store the field as ZFP does (#2359):
+
+- **Tiles:** the field is tiled by 4^Dim blocks, so a 2D block is a 4x4 tile and a 3D block a
+  4x4x4 one. A block decodes bit for bit as the same tile compressed through `zfpblock` at the same
+  rate.
+- **Flat index:** `compress()`, `decompress()` and the one-argument accessor use the flat index
+  `i + nx (j + ny k)`, so x varies fastest.
+- **Edges:** a tile that crosses the far edge of an extent is padded as LLNL ZFP's `pad_block` pads
+  it, from the tile's own values along x, then y, then z. A zero pad cost a step that the transform
+  spent its bits on: `{100, 101, 102}` at rate 8 decoded as `102 106 94`, and now decodes as `100 102 102`.
+
+`set()` writes an element, through a one-block write-back cache. Each access to another block
+encodes the cached block if it changed, and decodes the new one.
 
 ### Simulation Data Checkpointing
 
