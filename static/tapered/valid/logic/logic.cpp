@@ -103,7 +103,9 @@ int VerifySignAndHull(bool report) {
 	f += expect(Valid(Posit(-2), Posit(-1)).sign() == valid_sign::negative, "negative interval sign", report);
 	f += expect(Valid(Posit(-1), Posit(1)).sign() == valid_sign::undecidable, "cross-zero interval sign", report);
 	f += expect(Valid(Posit(0), Posit(1)).sign() == valid_sign::undecidable, "zero-touching interval sign", report);
-	f += expect(hull(nar, a) == a && hull(a, nar) == a, "hull ignores NaR inputs", report);
+	f += expect(hull(nar, a).isnar() && hull(a, nar).isnar(), "hull with a NaR input is NaR (#2360)", report);
+	f += expect(hull(Valid::empty(), a) == a && hull(a, Valid::empty()) == a, "hull ignores the empty set", report);
+	f += expect(hull(nar, Valid::empty()).isnar() && hull(Valid::empty(), nar).isnar(), "hull of NaR and the empty set is NaR", report);
 	f += expect(hull(a, b) == Valid(Posit(1), Posit(4)), "hull spans both intervals", report);
 	return f;
 }

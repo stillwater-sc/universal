@@ -372,9 +372,30 @@ int VerifyPowNearHalf(bool report) {
 		++found;
 		if (!check_pow("lns<48,40>", "pow near a half-integer", x, pow(x, y), want, report)) ++fails;
 	}
-	if (found < 4) {
-		++fails;
-		if (report) std::cout << "FAIL pow near a half-integer: only " << found << " cases found\n";
+	// The search predicts the hard cases with this platform's exp2, as pow.hpp computes yd; another
+	// libm can find other cases, or none. VerifyPowNearHalfCases checks the cases glibc finds on
+	// every platform, so the count is reported here, not required (#2360).
+	if (report && found < 4) std::cout << "pow near a half-integer: the search found " << found << " cases with this libm\n";
+	return fails;
+}
+
+// The cases VerifyPowNearHalf finds with glibc's exp2 (x by its exponent field k, y by its encoding):
+// with a cut margin of |z| 2^-60 + 2^-60 each rounded z to the wrong integer (#2329). The reference
+// is efloat, so they are checked the same way with any libm.
+int VerifyPowNearHalfCases(bool report) {
+	using L = lns<48, 40, std::uint64_t>;
+	struct Case { int64_t k; std::uint64_t y; };
+	const Case cases[] = {
+		{ 2045280, 0x180157968473ull }, { 2062167, 0x1800dfd9457cull }, { 2072073, 0x98021e4653f9ull },
+		{ 2074054, 0x9801d4050617ull }, { 2041331, 0x9800d5cc9a52ull }, { 2082147, 0x98002d9d4499ull },
+		{ 2086007, 0x980005159a30ull }, { 2054598, 0x980070901a90ull },
+	};
+	int fails = 0;
+	for (const Case& c : cases) {
+		L x, y;
+		lr::encodeInt(c.k, false, x);
+		y.setbits(c.y);
+		if (!check_pow("lns<48,40>", "pow near a half-integer, recorded case", x, pow(x, y), pow_reference(x, value_of(y), false), report)) ++fails;
 	}
 	return fails;
 }
@@ -477,6 +498,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyPowWrapping(reportTestCases), "lns<16,5,Wrapping> pow", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowNearCutoff(reportTestCases), "lns<40,30,Wrapping> pow near a cutoff", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowNearHalf(reportTestCases), "lns<48,40> pow near a half-integer", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyPowNearHalfCases(reportTestCases), "lns<48,40> pow near a half-integer, recorded cases", test_tag);
 #endif
 #if REGRESSION_LEVEL_2
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectRounding<L32>("lns<32,24>", 200, reportTestCases), "lns<32,24> sampled", test_tag);

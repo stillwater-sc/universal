@@ -17,7 +17,11 @@
 // a*b - c*d of four values near minpos is nonzero only in bits a fixed 800-bit quire
 // would not have; the result must be minpos, not 0.
 #include <universal/utility/directives.hpp>
+#include <memory>
 #include <vector>
+#if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
+#endif
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/number/integer/integer.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -211,6 +215,94 @@ int VerifyWideExponent(bool report) {
 	return fails;
 }
 
+// quire-to-quire arithmetic on a 2 MB quire (#2360): operator-= copied rhs to the stack, q += q copied
+// q, and operator+= went through blockbinary's +=, which forms the sum on the stack. Each crashed a
+// thread with a 1 MB stack. The quires live on the heap, as fdp's do.
+int VerifyWideQuireArithmetic(bool report) {
+	using B = sw::universal::bposit<64, 4, 20>;
+	using Q = sw::universal::quire<B>;
+	using sw::universal::quire_mul;
+	using sw::universal::quire_resolve;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL bposit<64,4,20> quire " << what << '\n'; } };
+	const B big = B::pow2(1000000), one(1), three(3);
+	auto a = std::make_unique<Q>(), b = std::make_unique<Q>();
+	*a += quire_mul(big, big);
+	*a += quire_mul(three, one);                   // a = 2^2000000 + 3
+	*b += quire_mul(big, big);                     // b = 2^2000000
+	*a -= *b;
+	expect(quire_resolve(*a) == three, "(2^2000000 + 3) - 2^2000000 is 3");
+	*a += *b;
+	*a -= *b;
+	expect(quire_resolve(*a) == three, "a + b - b is a");
+	*b -= *a;                                      // 2^2000000 - 3: the larger minus the smaller
+	*b += *a;
+	expect(quire_resolve(*b) == big * big, "b - a + a is b");
+	*a += *a;
+	expect(quire_resolve(*a) == B(6), "q += q doubles: 3 + 3 is 6");
+	*a -= *a;
+	expect(quire_resolve(*a).iszero() && a->iszero(), "q -= q is 0");
+	auto c = std::make_unique<Q>();
+	*c += quire_mul(B(-5), one);
+	*c += *c;
+	expect(quire_resolve(*c) == B(-10), "q += q keeps the sign: -5 + -5 is -10");
+	*c -= *b;
+	expect(quire_resolve(*c) == -(big * big), "-10 - 2^2000000 rounds to -2^2000000");
+	return fails;
+}
+
+// q += q and q -= q on the special states, on a narrow quire
+int VerifySelfArithmetic(bool report) {
+	using B = sw::universal::bposit32;
+	using Q = sw::universal::quire<B>;
+	using sw::universal::quire_mul;
+	using sw::universal::quire_resolve;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL bposit32 quire " << what << '\n'; } };
+	Q zero, nar, x;
+	nar.setnan();
+	x += quire_mul(B(1.5), B(-3));
+	zero += zero;
+	expect(zero.iszero(), "0 + 0 is 0");
+	zero -= zero;
+	expect(zero.iszero(), "0 - 0 is 0");
+	nar += nar;
+	expect(nar.isnan(), "NaR + NaR is NaR");
+	nar -= nar;
+	expect(nar.isnan(), "NaR - NaR is NaR");
+	x += x;
+	expect(quire_resolve(x) == B(-9), "-4.5 + -4.5 is -9");
+	Q y(x);
+	y += x;
+	expect(quire_resolve(y) == B(-18), "a copy plus the original is -18");
+	return fails;
+}
+
+#if defined(__unix__) || defined(__APPLE__)
+// runs f on a thread with a 1 MB stack, the size of a Windows thread's: a quire copied onto it crashes
+template<typename F>
+int on_small_stack(F f) {
+	struct Job { F f; int result; };
+	Job job{ f, -1 };
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, 1u << 20);
+	pthread_t t;
+	const auto run = [](void* p) -> void* { auto* j = static_cast<Job*>(p); j->result = j->f(); return nullptr; };
+	if (pthread_create(&t, &attr, +run, &job) != 0) {   // not a small-stack check: count it as a failure
+		pthread_attr_destroy(&attr);
+		std::cerr << "FAIL could not create a thread with a 1 MB stack\n";
+		return 1;
+	}
+	pthread_join(t, nullptr);
+	pthread_attr_destroy(&attr);
+	return job.result;
+}
+#else
+template<typename F>
+int on_small_stack(F f) { return f(); }   // a Windows thread's stack is 1 MB already
+#endif
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -250,6 +342,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyResidue<bposit32>(reportTestCases),   "bposit32",       "tiny residue");
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyResidue<bposit64>(reportTestCases),   "bposit64",       "tiny residue");
 	nrOfFailedTestCases += ReportTestResult(VerifyWideExponent(reportTestCases),            "bposit<64,4,20>", "a 2 MB quire");
+	nrOfFailedTestCases += ReportTestResult(on_small_stack([=]() { return VerifyWideQuireArithmetic(reportTestCases); }), "bposit<64,4,20>", "quire += -= quire, 1 MB stack");
+	nrOfFailedTestCases += ReportTestResult(VerifySelfArithmetic(reportTestCases),          "bposit32",        "q += q and q -= q");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomDotProducts<B8>(400, reportTestCases),       "bposit<8,4,0>",  "random dot products");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomDotProducts<bposit16>(400, reportTestCases), "bposit16",       "random dot products");
 #endif

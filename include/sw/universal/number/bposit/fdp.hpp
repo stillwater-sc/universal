@@ -224,6 +224,7 @@ template<typename Qy, typename Vector>
 void fdp_qc(Qy& sum_of_products, std::size_t n, const Vector& x, std::size_t incx, const Vector& y, std::size_t incy,
             std::enable_if_t<is_bposit<typename Vector::value_type>, int> = 0) {
 	using Scalar = typename Vector::value_type;
+	static_assert(is_quire_of<Qy, Scalar>, "fdp_qc: the quire must be a quire of the vector's scalar type");
 	if (n == 0) return;
 	Scalar nar;
 	nar.setnar();
