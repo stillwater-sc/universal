@@ -231,8 +231,10 @@ int VerifyBinaryOperator(char op, bool reportTestCases) {
 				++nrOfFailedTests;
 				if (reportTestCases && nrOfFailedTests < 10) {
 					std::cerr << "  FAIL " << float(a) << ' ' << op << ' ' << float(b) << " = " << float(result)
-					          << " (0x" << std::hex << unsigned(result.bits()) << "), expected "
-					          << (expected.isNaN ? std::string("NaN") : ("0x" + std::to_string(expected.code))) << std::dec << "\n";
+					          << " (0x" << std::hex << unsigned(result.bits()) << "), expected ";
+					if (expected.isNaN) std::cerr << "NaN";
+					else std::cerr << "0x" << expected.code;
+					std::cerr << std::dec << "\n";
 				}
 			}
 		}
