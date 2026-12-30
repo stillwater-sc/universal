@@ -1,76 +1,85 @@
-// multiplication.cpp: multiplication correctness tests for microfloat types
+// multiplication.cpp: multiplication tests for microfloat types
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
 //
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
+//
+// Every encoding pair, against the exact result rounded by an independent reference
+// (verification/microfloat_reference.hpp). The expected value was microfloat(fa * fb), which is
+// what the operator itself computes, so the test could not see a rounding bug (#2358). NaN and inf
+// operands are included, and so are the saturating formats and generic configurations.
 #include <universal/utility/directives.hpp>
 
 #define MICROFLOAT_THROW_ARITHMETIC_EXCEPTION 0
 #include <universal/number/microfloat/microfloat.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <universal/verification/microfloat_reference.hpp>
 
-template<typename MicrofloatType>
-int VerifyMultiplication() {
-	constexpr unsigned nbits = MicrofloatType::nbits;
-	constexpr unsigned total_encodings = (1u << nbits);
-	int nrOfFailedTestCases = 0;
-
-	for (unsigned i = 0; i < total_encodings; ++i) {
-		MicrofloatType a;
-		a.setbits(i);
-		if (a.isnan() || a.isinf()) continue;
-
-		for (unsigned j = 0; j < total_encodings; ++j) {
-			MicrofloatType b;
-			b.setbits(j);
-			if (b.isnan() || b.isinf()) continue;
-
-			float fa = float(a);
-			float fb = float(b);
-			float fprod = fa * fb;
-			MicrofloatType prod = a * b;
-			MicrofloatType ref(fprod);
-
-			if (prod.isnan() && ref.isnan()) continue;
-			if (prod.iszero() && ref.iszero()) continue;
-
-			if (prod.bits() != ref.bits()) {
-				++nrOfFailedTestCases;
-				if (nrOfFailedTestCases < 10) {
-					std::cerr << "FAIL: " << float(a) << " * " << float(b)
-						<< " = " << float(prod) << " (expected " << float(ref) << ")\n";
-				}
-			}
-		}
-	}
-	return nrOfFailedTestCases;
-}
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 1
+#define REGRESSION_LEVEL_3 1
+#define REGRESSION_LEVEL_4 1
+#endif
 
 int main()
 try {
 	using namespace sw::universal;
+	using namespace sw::universal::microfloat_reference;
 
-	std::string test_suite = "microfloat multiplication tests";
+	std::string test_suite  = "microfloat multiplication tests";
+	bool reportTestCases    = true;
 	int nrOfFailedTestCases = 0;
 
-	std::cout << "e2m1 multiplication (exhaustive 4-bit)\n";
-	nrOfFailedTestCases += VerifyMultiplication<e2m1>();
+	ReportTestSuiteHeader(test_suite, reportTestCases);
 
-	std::cout << "e2m3 multiplication (exhaustive 6-bit)\n";
-	nrOfFailedTestCases += VerifyMultiplication<e2m3>();
+#if MANUAL_TESTING
 
-	std::cout << "e3m2 multiplication (exhaustive 6-bit)\n";
-	nrOfFailedTestCases += VerifyMultiplication<e3m2>();
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e4m3fn>('*', reportTestCases), "e4m3fn", "multiplication");
 
-	std::cout << "e4m3 multiplication (exhaustive 8-bit)\n";
-	nrOfFailedTestCases += VerifyMultiplication<e4m3>();
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return EXIT_SUCCESS;   // ignore errors
 
-	std::cout << "e5m2 multiplication (exhaustive 8-bit)\n";
-	nrOfFailedTestCases += VerifyMultiplication<e5m2>();
+#else
+
+#if REGRESSION_LEVEL_1
+	// exhaustive: every pair of encodings, 4, 6 and 8 bits
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e2m1>('*', reportTestCases), "e2m1", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e2m3>('*', reportTestCases), "e2m3", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e3m2>('*', reportTestCases), "e3m2", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e4m3fn>('*', reportTestCases), "e4m3fn", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e4m3_saturating>('*', reportTestCases), "e4m3_saturating", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e5m2>('*', reportTestCases), "e5m2", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<e5m2_saturating>('*', reportTestCases), "e5m2_saturating", "multiplication");
+	// generic configurations: NaN without inf, inf without NaN, IEEE-like at 6 bits
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<microfloat<6, 3, false, true, false>>('*', reportTestCases), "microfloat<6,3,nan>", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<microfloat<8, 5, true, false, false>>('*', reportTestCases), "microfloat<8,5,inf>", "multiplication");
+	nrOfFailedTestCases += ReportTestResult(VerifyBinaryOperator<microfloat<6, 2, true, true, false>>('*', reportTestCases), "microfloat<6,2,inf,nan>", "multiplication");
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+
+#endif  // MANUAL_TESTING
 }
 catch (char const* msg) {
 	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;
@@ -81,6 +90,6 @@ catch (const std::runtime_error& err) {
 	return EXIT_FAILURE;
 }
 catch (...) {
-	std::cerr << "caught unknown exception" << std::endl;
+	std::cerr << "Caught unknown exception" << std::endl;
 	return EXIT_FAILURE;
 }

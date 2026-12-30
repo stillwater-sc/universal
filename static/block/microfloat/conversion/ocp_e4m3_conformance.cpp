@@ -365,18 +365,19 @@ try {
 		test_tag, "e4m3 conversion, OCP cases");
 	nrOfFailedTestCases += ReportTestResult(VerifyConversionAgainstOracle(reportTestCases),
 		test_tag, "e4m3 conversion, vs oracle");
-#endif
-
-#if REGRESSION_LEVEL_2
+	// a handful of conversions each: they run where CI runs, at level 1 (#2358)
 	nrOfFailedTestCases += ReportTestResult(VerifySaturatingPolicy(reportTestCases),
 		test_tag, "e4m3_saturating policy");
 	nrOfFailedTestCases += ReportTestResult(VerifyE5m2Boundary(reportTestCases),
 		test_tag, "e5m2 overflow boundary");
+	nrOfFailedTestCases += ReportTestResult(VerifyInfiniteSourceAcrossFormats(reportTestCases),
+		test_tag, "infinite source is never zero");
+#endif
+
+#if REGRESSION_LEVEL_2
 #endif
 
 #if REGRESSION_LEVEL_3
-	nrOfFailedTestCases += ReportTestResult(VerifyInfiniteSourceAcrossFormats(reportTestCases),
-		test_tag, "infinite source is never zero");
 #endif
 
 #if REGRESSION_LEVEL_4
