@@ -97,7 +97,8 @@ int VerifyFixedRate3DFloat(const std::string& tag) {
 		double max_err = 0.0, rmse = 0.0;
 		for (int i = 0; i < 64; ++i) {
 			double err = static_cast<double>(output[i]) - static_cast<double>(input[i]);
-			if (std::abs(err) > max_err) max_err = std::abs(err);
+			if (!std::isfinite(err)) max_err = std::numeric_limits<double>::infinity();   // a NaN decode is an infinite error
+			else if (std::abs(err) > max_err) max_err = std::abs(err);
 			rmse += err * err;
 		}
 		rmse = std::sqrt(rmse / 64.0);

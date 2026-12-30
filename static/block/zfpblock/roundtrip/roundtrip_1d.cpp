@@ -124,7 +124,8 @@ int VerifyFixedRate1DFloat(const std::string& tag) {
 		double max_err = 0.0;
 		for (int i = 0; i < 4; ++i) {
 			double err = std::abs(static_cast<double>(output[i]) - static_cast<double>(input[i]));
-			if (err > max_err) max_err = err;
+			if (!std::isfinite(err)) max_err = std::numeric_limits<double>::infinity();   // a NaN decode is an infinite error
+			else if (err > max_err) max_err = err;
 		}
 
 		std::cout << tag << " rate=" << rate
