@@ -399,12 +399,15 @@ class valid {
 		return hull_of(c);
 	}
 
-	// The tightest valid around both inputs; a NaR or empty input is ignored.
+	// The tightest valid around both inputs. A NaR input gives NaR, as in the arithmetic operators
+	// (#2360: NaR is an input marker, not a set, since #2001); the empty set is ignored.
 	// Example: auto merged = hull(valid<7, 1>(1, 2), valid<7, 1>(4, 5));
 	friend valid hull(const valid& a, const valid& b) noexcept {
-		if (a.special())
+		if (a.isnar() || b.isnar())
+			return nar();
+		if (a.isempty())
 			return b;
-		if (b.special())
+		if (b.isempty())
 			return a;
 		collector c;
 		c.arc(a.lo_key(), a.hi_key());
@@ -413,11 +416,11 @@ class valid {
 	}
 
 	// The tightest valid around the common tiles: two arcs can share two runs of tiles. Disjoint
-	// sets give the empty set (NaR before #2001); a NaR input leaves the first input.
+	// sets give the empty set (NaR before #2001). A NaR input gives NaR, in either order (#2360).
 	// Example: auto shared = intersect(valid<7, 1>(1, 3), valid<7, 1>(2, 4));
 	friend valid intersect(const valid& a, const valid& b) noexcept {
 		if (a.isnar() || b.isnar())
-			return a;
+			return nar();
 		if (a.isempty() || b.isempty())
 			return empty();
 		segment     sa[2], sb[2];

@@ -254,6 +254,10 @@ int VerifyWideIntegerCasts(bool report) {
 // encode floored the scale with / and %, at a single call site, from runtime arguments. So the
 // scales come through a volatile, encode sees both 2^s and a sampled 62-bit significand with
 // the sticky bit, and the regime and exponent fields are compared with s >> es and s & (2^es - 1).
+// What it guards is the floor semantics: every scale, negative multiples of 2^es included, must give
+// the regime and exponent of floor division. Whether it also reproduces the MSVC miscompile of the
+// old / and % form is unconfirmed (#2360): the miscompile depended on inlining into a loop, and the
+// test has not been run on MSVC against the pre-#2355 encode.
 volatile int encode_scale_sink = 0;
 template<unsigned nbits, unsigned rs, unsigned es, typename bt>
 int VerifyEncodeScales(bool report) {

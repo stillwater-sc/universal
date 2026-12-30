@@ -140,6 +140,43 @@ int VerifyRandomLog(std::mt19937_64& rng, int count, bool report) {
 	return fails;
 }
 
+// v exactly, from frexp: its significand as two 64-bit integers (x87 has 64 bits, binary128 113) and
+// its exponent, at any exponent long double has. No double is involved, unlike split_value.
+E exact_value(long double v) {
+	int e = 0;
+	const long double m = std::frexp(v < 0.0L ? -v : v, &e);       // [1/2, 1)
+	const long double sig = std::ldexp(m, 64);                      // [2^63, 2^64)
+	const std::uint64_t hi = static_cast<std::uint64_t>(sig);
+	const std::uint64_t lo = static_cast<std::uint64_t>((sig - static_cast<long double>(hi)) * std::ldexp(1.0L, 64));
+	auto from_u64 = [](std::uint64_t u) {
+		E a(static_cast<double>(u >> 32)), b(static_cast<double>(u & 0xFFFFFFFFull));
+		a.set_precision(256); b.set_precision(256);
+		return ldexp(a, 32) + b;
+	};
+	E w = ldexp(from_u64(hi), e - 64) + ldexp(from_u64(lo), e - 128);
+	return v < 0.0L ? -w : w;
+}
+
+// takum_log past double's range: l = 2 (ln w + E ln2) with E up to 16000, where ln2 needs its low
+// parts (#2360: dropping ln2_lo from operator=(long double) passed every test, as the random test
+// above stays inside +-2^150; here it gives 300 mismatches in 300)
+template<typename TL>
+int VerifyRandomLogWide(std::mt19937_64& rng, int count, bool report) {
+	int fails = 0;
+	if constexpr (kWiderSignificand && kWiderRange) {
+		std::uniform_int_distribution<int> expo(1100, 16000);
+		for (int i = 0; i < count; ++i) {
+			const long double m = 1.0L + static_cast<long double>(rng()) * std::ldexp(1.0L, -64);
+			long double v = std::ldexp(m, (rng() & 2u) ? expo(rng) : -expo(rng));
+			if (rng() & 1u) v = -v;
+			const E w = exact_value(v);
+			const TL got(v), want = takum_log_math::encode<TL>(ldexp(log(abs(w)), 1), v < 0.0L);
+			if (!(got == want)) { ++fails; if (report && fails <= 5) std::cout << "FAIL " << type_tag(got) << " from 2^" << std::ilogb(v) << '\n'; }
+		}
+	}
+	return fails;
+}
+
 // a long double that IS a double must still give the double's conversion
 template<typename T>
 int VerifyDoubleValuesUnchanged(std::mt19937_64& rng, int count, bool report) {
@@ -195,6 +232,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomLinear<takum<64, 3, std::uint64_t>>(rng, 2000, reportTestCases), "takum<64,3>", "random long double");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomLog<takum_log<32, 3, std::uint32_t>>(rng, 500, reportTestCases), "takum_log<32,3>", "random long double");
 	nrOfFailedTestCases += ReportTestResult(VerifyRandomLog<takum_log<64, 3, std::uint64_t>>(rng, 500, reportTestCases), "takum_log<64,3>", "random long double");
+	nrOfFailedTestCases += ReportTestResult(VerifyRandomLogWide<takum_log<64, 5, std::uint64_t>>(rng, 300, reportTestCases), "takum_log<64,5>", "random long double past double's range");
 	nrOfFailedTestCases += ReportTestResult(VerifyDoubleValuesUnchanged<takum<64, 3, std::uint64_t>>(rng, 1000, reportTestCases), "takum<64,3>", "double values unchanged");
 	nrOfFailedTestCases += ReportTestResult(VerifyDoubleValuesUnchanged<takum_log<64, 3, std::uint64_t>>(rng, 1000, reportTestCases), "takum_log<64,3>", "double values unchanged");
 #endif

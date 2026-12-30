@@ -7,7 +7,10 @@
 #include <universal/utility/directives.hpp>
 // arithmetic exceptions on: division by zero and NaR operands throw
 #define BPOSIT_THROW_ARITHMETIC_EXCEPTION 1
+#include <iomanip>
+#include <limits>
 #include <sstream>
+#include <string>
 #include <universal/number/bposit/bposit.hpp>
 #include <universal/verification/test_suite.hpp>
 
@@ -62,6 +65,57 @@ int VerifyExtractionRange(bool report) {
 	v = 7; f += expect(read("1.5", v) && v == B(1.5), "1.5 reads as 1.5", report);
 	v = 7; f += expect(read("nar", v) && v.isnar(), "nar reads as NaR", report);
 	v = 7; f += expect(!read("abc", v) && v == B(7), "a bad token sets failbit and leaves the target", report);
+	return f;
+}
+
+// a decimal literal rounds once, to the nearest b-posit (#2360). bposit32 has 24 fraction bits at 1,
+// so 1 + 2^-25 is the midpoint of 1 and 1 + 2^-24. 2^-80 above it, long double (64 bits) rounded the
+// literal onto the midpoint, and the tie went to the even 1.
+int VerifyCorrectReading(bool report) {
+	using B = sw::universal::bposit32;
+	int f = 0;
+	auto read = [](const char* text) { std::istringstream in(text); B v(7); in >> v; return v; };
+	const B one(1), up = B(1) + B::pow2(-24), up2 = B(1) + B::pow2(-23);
+	f += expect(up > one && (up - one) == B::pow2(-24), "bposit32: the ulp at 1 is 2^-24", report);
+	f += expect(read("1.00000002980232238769531332718061255302767487140869206996285356581211090087890625") == up,
+	            "1 + 2^-25 + 2^-80 rounds up", report);
+	f += expect(read("1.00000002980232238769531167281938744697232512859130793003714643418788909912109375") == one,
+	            "1 + 2^-25 - 2^-80 rounds down", report);
+	f += expect(read("1.0000000298023223876953125") == one, "the midpoint 1 + 2^-25 rounds to the even 1", report);
+	f += expect(read("1.0000000894069671630859375") == up2, "the midpoint 1 + 3 * 2^-25 rounds to the even 1 + 2^-23", report);
+	f += expect(read("-1.00000002980232238769531332718061255302767487140869206996285356581211090087890625") == -up,
+	            "the negative literal rounds by magnitude", report);
+	f += expect(read("0.1") == B(0.1) && read("1e-3") == B(1.0e-3), "short literals", report);
+	return f;
+}
+
+// bposit<64,4,20> holds 2^+-4194303, past long double's 2^+-16383: its literals are read, and its
+// values printed, exactly (#2360). Through strtold "1e5000" read as maxpos, and pow2(20000) printed
+// inf, which read back as NaR.
+int VerifyWideExtraction(bool report) {
+	using sw::universal::SpecificValue;
+	using W = sw::universal::bposit<64, 4, 20, std::uint64_t>;
+	int f = 0;
+	auto read = [](const std::string& text, W& v) { std::istringstream in(text); in >> v; return !in.fail(); };
+	W v(7);
+	// log2(10^5000) = 16609.64...
+	f += expect(read("1e5000", v) && v.scale() == 16609 && v != W(SpecificValue::maxpos), "1e5000 reads in range", report);
+	f += expect(read("-1e-5000", v) && v.scale() == -16610 && v != W(SpecificValue::minneg), "-1e-5000 reads in range", report);
+	f += expect(read("1e2000000", v) && v == W(SpecificValue::maxpos), "1e2000000 saturates at maxpos", report);
+	f += expect(read("1e-2000000", v) && v == W(SpecificValue::minpos), "1e-2000000 saturates at minpos", report);
+	f += expect(read("inf", v) && v.isnar(), "inf reads as NaR", report);
+	f += expect(read("0e5000", v) && v.iszero(), "0e5000 reads as 0", report);
+	// print, then read back: the value comes back when the printed digits determine it
+	for (int k : { 20000, -20000, 16384, -16446, 1000000, -1000000 }) {
+		for (const W x : { W::pow2(k), W::pow2(k) * W(1.75), -W::pow2(k) * W(1.25) }) {
+			std::ostringstream o;
+			o << std::setprecision(std::numeric_limits<W>::max_digits10) << x;
+			W back(7);
+			const bool ok = read(o.str(), back) && back == x && o.str().find("inf") == std::string::npos;
+			if (!ok && report) std::cerr << "  round trip of 2^" << k << " multiple: printed " << o.str() << '\n';
+			f += ok ? 0 : 1;
+		}
+	}
 	return f;
 }
 
@@ -151,6 +205,8 @@ try {
 
 	nrOfFailedTestCases += ReportTestResult(VerifyExtractionRange<bposit32>(reportTestCases), "bposit32", "operator>> past long double");
 	nrOfFailedTestCases += ReportTestResult(VerifyExtractionRange<bposit<32, 6, 8, std::uint32_t>>(reportTestCases), "bposit<32,6,8>", "operator>> past long double");
+	nrOfFailedTestCases += ReportTestResult(VerifyCorrectReading(reportTestCases), "bposit32", "operator>> rounds once");
+	nrOfFailedTestCases += ReportTestResult(VerifyWideExtraction(reportTestCases), "bposit<64,4,20>", "operator>> and << past long double");
 
 	{
 		int f = 0;

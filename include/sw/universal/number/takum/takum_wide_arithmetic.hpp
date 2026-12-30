@@ -229,14 +229,33 @@ constexpr wide_value decompose_binary(Real v) noexcept {
 	int64_t e = 0;
 	const Real two64 = Real(18446744073709551616.0);                  // 2^64, exact in every binary format
 	const Real two63 = Real(9223372036854775808.0);
-	while (v >= two64) { v /= two64; e += 64; }                        // v >= 2^64: the quotient stays >= 1
+	const Real two_m64 = Real(1) / two64;                               // 2^-64, exact
+	while (v >= two64) { v *= two_m64; e += 64; }                      // v >= 2^64: the product stays >= 1
 	while (v < Real(1)) { v *= two64; e -= 64; }
-	while (v < two63) { v *= Real(2); --e; }                           // now v in [2^63, 2^64)
-	while (v >= two64) { v /= Real(2); ++e; }
-	const uint64_t hi = static_cast<uint64_t>(v);                     // exact: the integer part of v
-	const Real r = (v - static_cast<Real>(hi)) * two64;                // exact: v - hi has the low bits
-	const uint64_t lo = static_cast<uint64_t>(r);
-	const bool inexact = (r - static_cast<Real>(lo)) != Real(0);
+	// v in [1, 2^64): to [2^63, 2^64) by 2^32, 2^16, ... 2^1, at most six steps (#2360: one bit at a
+	// time took up to 63, which made long double to takum 4x slower than double)
+	// below 2^(64 - k), v takes the step 2^k: every factor is a power of two, so every product is exact
+	if (v < Real(4294967296.0))          { v *= Real(4294967296.0); e -= 32; }
+	if (v < Real(281474976710656.0))     { v *= Real(65536.0);      e -= 16; }
+	if (v < Real(72057594037927936.0))   { v *= Real(256.0);        e -= 8; }
+	if (v < Real(1152921504606846976.0)) { v *= Real(16.0);         e -= 4; }
+	if (v < Real(4611686018427387904.0)) { v *= Real(4.0);          e -= 2; }
+	if (v < two63)                       { v *= Real(2.0);          e -= 1; }
+	// The integer part through int64_t: a conversion of a value past 2^63 to or from uint64_t takes a
+	// slow path on x87. t = v - 2^63 is exact (both are multiples of v's ulp), and so is t - ti.
+	const Real t = v - two63;
+	const int64_t ti = static_cast<int64_t>(t);
+	const uint64_t hi = static_cast<uint64_t>(ti) | (uint64_t(1) << 63);
+	const Real r = (t - static_cast<Real>(ti)) * two64;               // the bits below 2^0, in [0, 2^64)
+	uint64_t lo = 0;
+	bool inexact = false;
+	if (r != Real(0)) {                                                // binary128: x87 and double have none
+		const bool top = r >= two63;
+		const Real rt = top ? r - two63 : r;
+		const int64_t ri = static_cast<int64_t>(rt);
+		lo = static_cast<uint64_t>(ri) | (top ? (uint64_t(1) << 63) : uint64_t(0));
+		inexact = (rt - static_cast<Real>(ri)) != Real(0);
+	}
 	return wide_value{ u128{ hi, lo }, e - 64, sign, inexact };
 }
 
