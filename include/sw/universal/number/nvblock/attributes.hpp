@@ -42,9 +42,15 @@ namespace sw { namespace universal {
 		scale_minp.minpos();
 		double scale_min_log2 = std::log2(static_cast<double>(scale_minp.to_float()));
 
-		// Block-only range (without tensor_scale): scale_min to scale_max * elem_max
+		// Element min in log2 (smallest positive)
+		ElementType elem_minp;
+		elem_minp.minpos();
+		double elem_min_log2 = std::log2(static_cast<double>(elem_minp.to_float()));
+
+		// Block-only range (without tensor_scale): scale_min * elem_min to scale_max * elem_max.
+		// The minimum left out the element's minpos, so nvfp4 reported 2^-9 for 2^-10 (#2358).
 		double total_max_log2 = scale_max_log2 + elem_max_log2;
-		double total_min_log2 = scale_min_log2;
+		double total_min_log2 = scale_min_log2 + elem_min_log2;
 
 		int decades = static_cast<int>((total_max_log2 - total_min_log2) / std::log2(10.0));
 

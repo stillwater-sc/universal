@@ -30,12 +30,13 @@ public:
 	static constexpr Microfloat lowest() {
 		return Microfloat(sw::universal::SpecificValue::maxneg);
 	}
-	static Microfloat epsilon() {
+	// constexpr, as every operation they use is (#2358)
+	static constexpr Microfloat epsilon() {
 		Microfloat one(1.0f), oneplus(1.0f);
 		++oneplus;
 		return oneplus - one;
 	}
-	static Microfloat round_error() {
+	static constexpr Microfloat round_error() {
 		return Microfloat(0.5f);
 	}
 	static constexpr Microfloat denorm_min() {
@@ -70,9 +71,11 @@ public:
 	static constexpr int min_exponent   = 2 - bias;
 	static constexpr int min_exponent10 = sw::universal::decimal_min_exponent10(min_exponent);
 	// max_exponent is one more than maxpos's scale, as min_exponent is one more than the smallest
-	// normal's (#2096). The top exponent code holds maxpos unless the format spends it on inf: e4m3
-	// and e2m1 have no infinity and reported 8 and 2 for 9 and 3.
-	static constexpr int max_exponent   = static_cast<int>((1u << es) - 1u) - (hasInf ? 1 : 0) - bias + 1;
+	// normal's (#2096). The top exponent code holds maxpos unless the format spends it all on special
+	// values: e5m2 puts inf and NaN there, and a format with one special value and no fraction bits
+	// has nothing else in it (#2358). e4m3 and e2m1 reported 8 and 2 for 9 and 3.
+	static constexpr bool top_exponent_special = (hasInf && hasNaN) || ((hasInf != hasNaN) && fbits == 0);
+	static constexpr int max_exponent   = static_cast<int>((1u << es) - 1u) - (top_exponent_special ? 1 : 0) - bias + 1;
 	static constexpr int max_exponent10 = sw::universal::decimal_max_exponent10(max_exponent);
 	static constexpr bool has_infinity  = hasInf;
 	static constexpr bool has_quiet_NaN = hasNaN;

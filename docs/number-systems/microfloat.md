@@ -73,7 +73,9 @@ A microfloat follows the standard sign-exponent-fraction layout:
 The key differences from standard IEEE-754 are:
 1. **Overflow policy**: a value that rounds past maxpos becomes maxpos when `isSaturating=true`, infinity when the format has one, and NaN when it has a NaN but no infinity (the OCP rule). A format with none of the three has only maxpos to offer.
 2. **No infinity/NaN**: when `hasInf=false` and `hasNaN=false`, all bit patterns encode valid numbers
-3. **Block scaling**: microfloats are typically not used alone -- they are elements in an `mxblock` or `nvblock`, where a shared scale factor extends their dynamic range
+3. **Where the special values live** (#2358): with both `hasInf` and `hasNaN` the format is IEEE-like, and the all-ones exponent holds inf (zero fraction) and NaN (nonzero fraction). With only one of them it follows the OCP E4M3 "fn" layout: that one special value is the all-ones magnitude (`S.1111.111` in e4m3), every other pattern is a number, and maxpos sits just below it. A format with both needs at least one fraction bit.
+4. **Comparisons and mixed arithmetic with a float are exact** (#2358, the rule posit took in #2323): `e4m3(448) < 1000.0f` is true and `e4m3(1) == 1.01f` is false, because the float is compared as it is, not rounded into the format first. `e4m3(-448) + 500.0f` is 52: the operation runs in double and rounds once.
+5. **Block scaling**: microfloats are typically not used alone -- they are elements in an `mxblock` or `nvblock`, where a shared scale factor extends their dynamic range
 
 For example, with e2m1 (4-bit):
 - Bit pattern `0 00 0` = 0.0

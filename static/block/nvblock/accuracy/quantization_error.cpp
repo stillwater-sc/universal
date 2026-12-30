@@ -11,9 +11,16 @@
 #include <cmath>
 #include <random>
 
-// measure nvblock quantization error
+// The bound each element must meet (#2358: the file measured and printed, and asserted nothing).
+// An e2m1 element is off by at most half the widest gap between its values (4 to 6), so 1 in
+// element units; the clamp at elem_max costs less, since the scale is within 2^-4 of
+// amax / elem_max. In input units that is 1 * block_scale * tensor_scale.
+constexpr float e2m1_max_half_gap = 1.0f;
+
+// measure nvblock quantization error; returns the number of elements past the bound
 template<typename NVType>
-void measure_nvblock_error(const std::string& name, float range_min, float range_max, float tensor_scale = 1.0f) {
+int measure_nvblock_error(const std::string& name, float range_min, float range_max, float tensor_scale = 1.0f) {
+	int nrOfFailures = 0;
 	constexpr size_t nBlocks = 100;
 	constexpr size_t blockSize = NVType::blockSize;
 	constexpr size_t nValues = nBlocks * blockSize;
@@ -36,10 +43,14 @@ void measure_nvblock_error(const std::string& name, float range_min, float range
 		NVType blk;
 		blk.quantize(input, tensor_scale);
 		blk.dequantize(output, tensor_scale);
+		const float bound = e2m1_max_half_gap * float(blk.block_scale()) * tensor_scale * (1.0f + 1e-6f);
 
 		for (size_t i = 0; i < blockSize; ++i) {
 			float err = output[i] - input[i];
 			float abs_err = std::fabs(err);
+			if (!(abs_err <= bound)) {
+				if (nrOfFailures++ < 5) std::cerr << "  FAIL " << name << ": " << input[i] << " -> " << output[i] << ", bound " << bound << '\n';
+			}
 			mse += err * err;
 			if (abs_err > max_abs_err) max_abs_err = abs_err;
 			if (std::fabs(input[i]) > 1e-10f) {
@@ -59,11 +70,13 @@ void measure_nvblock_error(const std::string& name, float range_min, float range
 		<< " | MaxErr=" << max_abs_err
 		<< " | AvgRelErr=" << std::fixed << std::setprecision(4) << avg_rel_err
 		<< '\n';
+	return nrOfFailures;
 }
 
-// measure mxblock quantization error for comparison
+// measure mxblock quantization error for comparison; returns the number of elements past the bound
 template<typename MXType>
-void measure_mxblock_error(const std::string& name, float range_min, float range_max) {
+int measure_mxblock_error(const std::string& name, float range_min, float range_max) {
+	int nrOfFailures = 0;
 	constexpr size_t nBlocks = 100;
 	constexpr size_t blockSize = MXType::blockSize;
 	constexpr size_t nValues = nBlocks * blockSize;
@@ -86,10 +99,16 @@ void measure_mxblock_error(const std::string& name, float range_min, float range
 		MXType blk;
 		blk.quantize(input);
 		blk.dequantize(output);
+		// a power-of-two scale puts amax in the element's top binade or below: an element past
+		// elem_max clamps by less than one gap, and the rounding is at most the widest half gap
+		const float bound = 2.0f * e2m1_max_half_gap * blk.scale().to_float() * (1.0f + 1e-6f);
 
 		for (size_t i = 0; i < blockSize; ++i) {
 			float err = output[i] - input[i];
 			float abs_err = std::fabs(err);
+			if (!(abs_err <= bound)) {
+				if (nrOfFailures++ < 5) std::cerr << "  FAIL " << name << ": " << input[i] << " -> " << output[i] << ", bound " << bound << '\n';
+			}
 			mse += err * err;
 			if (abs_err > max_abs_err) max_abs_err = abs_err;
 			if (std::fabs(input[i]) > 1e-10f) {
@@ -109,6 +128,7 @@ void measure_mxblock_error(const std::string& name, float range_min, float range
 		<< " | MaxErr=" << max_abs_err
 		<< " | AvgRelErr=" << std::fixed << std::setprecision(4) << avg_rel_err
 		<< '\n';
+	return nrOfFailures;
 }
 
 int main()
@@ -124,29 +144,29 @@ try {
 
 	// Test with [-1, 1] range (typical neural network activations)
 	std::cout << "--- Range [-1.0, 1.0] (typical activations) ---\n";
-	measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", -1.0f, 1.0f);
-	measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", -1.0f, 1.0f);
+	nrOfFailedTestCases += measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", -1.0f, 1.0f);
+	nrOfFailedTestCases += measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", -1.0f, 1.0f);
 
 	std::cout << '\n';
 
 	// Test with [-10, 10] range (larger activations)
 	std::cout << "--- Range [-10.0, 10.0] (larger activations) ---\n";
-	measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", -10.0f, 10.0f);
-	measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", -10.0f, 10.0f);
+	nrOfFailedTestCases += measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", -10.0f, 10.0f);
+	nrOfFailedTestCases += measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", -10.0f, 10.0f);
 
 	std::cout << '\n';
 
 	// Test with [0.001, 100] range (wide dynamic range)
 	std::cout << "--- Range [0.001, 100.0] (wide dynamic range) ---\n";
-	measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", 0.001f, 100.0f);
-	measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", 0.001f, 100.0f);
+	nrOfFailedTestCases += measure_nvblock_error<nvfp4>("nvfp4 (e2m1)", 0.001f, 100.0f);
+	nrOfFailedTestCases += measure_mxblock_error<mxfp4>("mxfp4 (e2m1)", 0.001f, 100.0f);
 
 	std::cout << '\n';
 
 	// Test with tensor_scale != 1 to show the two-level scaling
 	std::cout << "--- Range [-1.0, 1.0] with tensor_scale=100.0 ---\n";
-	measure_nvblock_error<nvfp4>("nvfp4 (ts=100)", -1.0f, 1.0f, 100.0f);
-	measure_mxblock_error<mxfp4>("mxfp4 (no ts)", -1.0f, 1.0f);
+	nrOfFailedTestCases += measure_nvblock_error<nvfp4>("nvfp4 (ts=100)", -1.0f, 1.0f, 100.0f);
+	nrOfFailedTestCases += measure_mxblock_error<mxfp4>("mxfp4 (no ts)", -1.0f, 1.0f);
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);

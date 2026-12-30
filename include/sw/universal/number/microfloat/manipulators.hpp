@@ -73,7 +73,7 @@ namespace sw { namespace universal {
 		s << scale << ",0b";
 
 		unsigned fraction = number.fraction();
-		unsigned mask = (1u << (fbits - 1));
+		unsigned mask = (fbits > 0) ? (1u << (fbits - 1)) : 0u;   // no shift by -1 when fbits == 0 (#2358)
 		for (int j = static_cast<int>(fbits) - 1; j >= 0; --j) {
 			s << ((fraction & mask) ? '1' : '0');
 			mask >>= 1;

@@ -91,9 +91,12 @@ public:
 			return;
 		}
 
-		// raw_scale = amax / elem_max, rounded to nearest ScaleType
+		// raw_scale = amax / elem_max, rounded to nearest ScaleType. A scale past the scale type's
+		// maxpos clamps to it (#2358): a non-saturating scale type (e4m3fn, e5m2) turned a finite
+		// block into a NaN or infinite scale, and an infinite scale times a zero element is NaN.
 		float raw_scale = amax / elem_max;
 		_block_scale.from_float(raw_scale);
+		if (_block_scale.isnan() || _block_scale.isinf()) _block_scale.maxpos();
 
 		// Ensure block_scale is not zero (would cause division by zero)
 		float bs = _block_scale.to_float();
@@ -103,10 +106,16 @@ public:
 			bs = _block_scale.to_float();
 		}
 
-		// Step 3: quantize each element
+		// Step 3: quantize each element. The element clamps to the element type's maxpos (#2358):
+		// the scale is amax / elem_max rounded to nearest, so when it rounds down the largest
+		// element lands above elem_max, and a non-saturating element type (e4m3fn, e5m2) made it a
+		// NaN or inf. The largest element clips, as #1302 decided for the block scale.
 		float inv_bs = 1.0f / bs;
 		for (size_t i = 0; i < n; ++i) {
-			set_element_from_float(i, pre_scaled[i] * inv_bs);
+			float v = pre_scaled[i] * inv_bs;
+			if (v > elem_max) v = elem_max;
+			else if (v < -elem_max) v = -elem_max;
+			set_element_from_float(i, v);
 		}
 		// zero-fill remaining elements
 		for (size_t i = n; i < BlockSize; ++i) {
