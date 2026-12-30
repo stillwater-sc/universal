@@ -81,6 +81,46 @@ int VerifyFixedPrecision(unsigned samples, bool reportTestCases) {
 	return fails;
 }
 
+// fixed-precision parameters outside [0, precision_bits] (#2359): the double was cast to unsigned,
+// which is undefined for -1, NaN and 1e10 (UBSan's float-cast-overflow reports it). They clamp: -1,
+// NaN and 0 code the header only, like precision 0, and precision_bits + 1, 1e10 and inf code every
+// plane, like precision_bits. Each is compared with the in-range precision it clamps to, bit for bit.
+template<typename Real, unsigned Dim>
+int VerifyPrecisionParameters(bool reportTestCases) {
+	using namespace sw::universal;
+	using UInt = typename zfp_type_traits<Real>::UInt;
+	constexpr size_t N = zfp_block_size<Dim>::value;
+	constexpr unsigned full = zfp_type_traits<Real>::precision_bits;
+	int fails = 0;
+	Real x[N];
+	for (size_t i = 0; i < N; ++i) x[i] = Real(std::sin(0.3 * static_cast<double>(i)) + 1.5);
+	auto same = [&](double param, unsigned clampedTo, const char* what) {
+		zfpblock<Real, Dim> got, want;
+		const size_t gbits = got.compress(x, zfp_mode::fixed_precision, param);
+		const size_t wbits = want.compress_fixed_precision(x, clampedTo);
+		Real g[N], w[N];
+		got.decompress(g);
+		want.decompress(w);
+		bool ok = (gbits == wbits);
+		for (size_t i = 0; i < N; ++i) ok = ok && std::bit_cast<UInt>(g[i]) == std::bit_cast<UInt>(w[i]);
+		if (clampedTo == 0) for (size_t i = 0; i < N; ++i) ok = ok && g[i] == Real(0);   // header only: zero
+		if (!ok) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: fixed precision " << what << " (Dim " << Dim << "): " << gbits << " bits, expected " << wbits << " as precision " << clampedTo << '\n';
+		}
+	};
+	same(-1.0, 0, "-1");
+	same(std::numeric_limits<double>::quiet_NaN(), 0, "NaN");
+	same(0.0, 0, "0");
+	same(0.5, 0, "0.5");
+	same(static_cast<double>(full + 1u), full, "precision_bits + 1");
+	same(1e10, full, "1e10");
+	same(std::numeric_limits<double>::infinity(), full, "inf");
+	same(-std::numeric_limits<double>::infinity(), 0, "-inf");
+	same(12.75, 12, "12.75");
+	return fails;
+}
+
 // fixed accuracy: every error within the tolerance, and a looser tolerance costs strictly fewer bits
 // (the values sit above every tolerance, so each one codes a different number of planes; ignoring the
 // tolerance coded every plane, with the same size for all three)
@@ -231,6 +271,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyReversible<float, 3>(100, reportTestCases)),      "float 3D",  "reversible");
 	nrOfFailedTestCases += ReportTestResult((VerifyReversible<double, 2>(200, reportTestCases)),     "double 2D", "reversible");
 	nrOfFailedTestCases += ReportTestResult(VerifyNoPadding(reportTestCases),                        "float 1D",  "non-rate size");
+	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<float, 1>(reportTestCases)),  "float 1D",  "precision parameter clamp");
+	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<double, 2>(reportTestCases)), "double 2D", "precision parameter clamp");
+	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<float, 3>(reportTestCases)),  "float 3D",  "precision parameter clamp");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccuracyWideSpread<float>(reportTestCases),         "float 1D",  "accuracy, wide spread");
 	nrOfFailedTestCases += ReportTestResult(VerifyAccuracyWideSpread<double>(reportTestCases),        "double 1D", "accuracy, wide spread");
 #endif

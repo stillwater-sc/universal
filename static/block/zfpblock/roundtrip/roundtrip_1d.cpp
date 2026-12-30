@@ -11,6 +11,7 @@
 #include <universal/verification/test_suite.hpp>
 
 #include <cmath>
+#include <limits>
 
 // Verify reversible round-trip for 1D float
 // Note: The ZFP lifting transform has inherent +/-1 LSB rounding in the integer domain.
@@ -105,9 +106,14 @@ int VerifyFixedRate1DFloat(const std::string& tag) {
 
 	float input[4] = { 1.5f, -2.5f, 3.5f, -4.5f };
 
-	// test various rates
-	double rates[] = { 4.0, 8.0, 16.0, 24.0 };
-	for (double rate : rates) {
+	// test various rates, each against an absolute error bound: about twice the measured error, a
+	// power of two; at rate 4 the block can decode to zero, so the bound is the largest |input| (#2359).
+	// The error does not grow with the rate either.
+	double rates[]  = { 4.0, 8.0, 16.0, 24.0 };
+	double bounds[] = { 4.5, 1.0, 0x1p-8, 0x1p-16 };
+	double previous = std::numeric_limits<double>::infinity();
+	for (size_t r = 0; r < 4; ++r) {
+		const double rate = rates[r];
 		zfp1f blk;
 		size_t nbits = blk.compress_fixed_rate(input, rate);
 
@@ -118,7 +124,8 @@ int VerifyFixedRate1DFloat(const std::string& tag) {
 		double max_err = 0.0;
 		for (int i = 0; i < 4; ++i) {
 			double err = std::abs(static_cast<double>(output[i]) - static_cast<double>(input[i]));
-			if (err > max_err) max_err = err;
+			if (!std::isfinite(err)) max_err = std::numeric_limits<double>::infinity();   // a NaN decode is an infinite error
+			else if (err > max_err) max_err = err;
 		}
 
 		std::cout << tag << " rate=" << rate
@@ -127,31 +134,75 @@ int VerifyFixedRate1DFloat(const std::string& tag) {
 
 		// higher rate should give better accuracy (or at least not worse)
 		// basic sanity: error should be finite
-		if (std::isnan(max_err) || std::isinf(max_err)) {
-			std::cerr << tag << " FAIL: non-finite error at rate=" << rate << '\n';
+		if (!(max_err <= bounds[r])) {   // a NaN or inf fails too
+			std::cerr << tag << " FAIL: rate=" << rate << " max_err=" << max_err << " > " << bounds[r] << '\n';
 			++nrOfFailedTests;
 		}
+		if (!(max_err <= previous)) {
+			std::cerr << tag << " FAIL: rate=" << rate << " max_err=" << max_err << " grew from " << previous << '\n';
+			++nrOfFailedTests;
+		}
+		previous = max_err;
 	}
 	return nrOfFailedTests;
 }
+
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 0
+#define REGRESSION_LEVEL_3 0
+#define REGRESSION_LEVEL_4 0
+#endif
 
 int main()
 try {
 	using namespace sw::universal;
 
 	std::string test_suite = "zfpblock 1D round-trip tests";
+	bool reportTestCases    = false;
 	int nrOfFailedTestCases = 0;
 
-	std::cout << test_suite << '\n';
+	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+#if MANUAL_TESTING
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return EXIT_SUCCESS;   // ignore failures in manual mode
+
+#else
+
+#if REGRESSION_LEVEL_1
+
 
 	nrOfFailedTestCases += VerifyReversible1DFloat("1D float reversible");
 	nrOfFailedTestCases += VerifyReversible1DDouble("1D double reversible");
 	nrOfFailedTestCases += VerifyFixedRate1DFloat("1D float fixed-rate");
 
-	std::cout << (nrOfFailedTestCases == 0 ? "PASS" : "FAIL")
-	          << " : " << nrOfFailedTestCases << " failures\n";
 
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+
+#endif  // MANUAL_TESTING
 }
 catch (char const* msg) {
 	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;

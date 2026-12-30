@@ -141,14 +141,41 @@ int VerifyXformRoundTrip(const std::string& tag) {
 	return nrOfFailedTests;
 }
 
+// Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
+#define MANUAL_TESTING 0
+// REGRESSION_LEVEL_OVERRIDE is set by the cmake file to drive a specific regression intensity
+// It is the responsibility of the regression test to organize the tests in a quartile progression.
+//#undef REGRESSION_LEVEL_OVERRIDE
+#ifndef REGRESSION_LEVEL_OVERRIDE
+#undef REGRESSION_LEVEL_1
+#undef REGRESSION_LEVEL_2
+#undef REGRESSION_LEVEL_3
+#undef REGRESSION_LEVEL_4
+#define REGRESSION_LEVEL_1 1
+#define REGRESSION_LEVEL_2 0
+#define REGRESSION_LEVEL_3 0
+#define REGRESSION_LEVEL_4 0
+#endif
+
 int main()
 try {
 	using namespace sw::universal;
 
 	std::string test_suite = "zfpblock lifting transform tests";
+	bool reportTestCases    = false;
 	int nrOfFailedTestCases = 0;
 
-	std::cout << test_suite << '\n';
+	ReportTestSuiteHeader(test_suite, reportTestCases);
+
+#if MANUAL_TESTING
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
+	return EXIT_SUCCESS;   // ignore failures in manual mode
+
+#else
+
+#if REGRESSION_LEVEL_1
+
 
 	nrOfFailedTestCases += VerifyLiftingRoundTrip1D<int32_t>("int32 1D lift");
 	nrOfFailedTestCases += VerifyLiftingRoundTrip1D<int64_t>("int64 1D lift");
@@ -163,10 +190,22 @@ try {
 	nrOfFailedTestCases += VerifyXformRoundTrip<int64_t, 2>("int64 2D xform");
 	nrOfFailedTestCases += VerifyXformRoundTrip<int64_t, 3>("int64 3D xform");
 
-	std::cout << (nrOfFailedTestCases == 0 ? "PASS" : "FAIL")
-	          << " : " << nrOfFailedTestCases << " failures\n";
 
+#endif
+
+#if REGRESSION_LEVEL_2
+#endif
+
+#if REGRESSION_LEVEL_3
+#endif
+
+#if REGRESSION_LEVEL_4
+#endif
+
+	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return (nrOfFailedTestCases > 0 ? EXIT_FAILURE : EXIT_SUCCESS);
+
+#endif  // MANUAL_TESTING
 }
 catch (char const* msg) {
 	std::cerr << "Caught ad-hoc exception: " << msg << std::endl;

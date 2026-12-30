@@ -148,7 +148,12 @@ private:
 			break;
 		}
 		case zfp_mode::fixed_precision: {
-			unsigned prec = static_cast<unsigned>(param);
+			// clamped to [0, precision_bits] before the cast, which was UB for -1, NaN and 1e10 (#2359);
+			// NaN fails the comparison, as zfp_fixed_rate_bits treats a NaN rate, and gets the floor.
+			// 0 planes codes the header only: the block decodes to zero
+			unsigned prec = 0;
+			if (param >= static_cast<double>(full_prec)) prec = full_prec;
+			else if (param >= 1.0) prec = static_cast<unsigned>(param);
 			maxprec = prec;
 			maxbits = max_data_bits;
 			break;

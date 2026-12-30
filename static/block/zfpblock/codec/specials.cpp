@@ -155,10 +155,18 @@ int VerifyArrayBounds(bool reportTestCases) {
 	return fails;
 }
 
-// zfparray beyond <float, 1> (#2133): double and the 2D / 3D block shapes, with a partial last block.
-// At the full rate (8 sizeof(Real) bits per value) the round trip is within a few units of the type's
-// epsilon of the data; at a quarter of it the error is larger but bounded. The store holds
-// ceil(n / BLOCK_SIZE) blocks of bytes_per_block() each, and set / get go through the block cache.
+// zfparray beyond <float, 1> (#2133): double and the 2D / 3D block shapes, with extents that end in
+// partial blocks along every axis (#2359). At the full rate (8 sizeof(Real) bits per value) the round
+// trip is within a few units of the type's epsilon of the data; at a quarter of it the error is larger
+// but bounded. The store holds ceil(nx/4) ceil(ny/4) ceil(nz/4) blocks of bytes_per_block() each, and
+// set / get go through the block cache.
+template<typename Real, unsigned Dim>
+sw::universal::zfparray<Real, Dim> make_shaped(const size_t (&ext)[3], double rate, const Real* src) {
+	if constexpr (Dim == 1) return sw::universal::zfparray<Real, 1>(ext[0], rate, src);
+	else if constexpr (Dim == 2) return sw::universal::zfparray<Real, 2>(ext[0], ext[1], rate, src);
+	else return sw::universal::zfparray<Real, 3>(ext[0], ext[1], ext[2], rate, src);
+}
+
 template<typename Real, unsigned Dim>
 int VerifyArrayShape(bool reportTestCases) {
 	using namespace sw::universal;
@@ -167,11 +175,13 @@ int VerifyArrayShape(bool reportTestCases) {
 	auto expect = [&](bool ok, const char* what) {
 		if (!ok) { ++fails; if (reportTestCases) std::cerr << "FAIL: zfparray<" << (sizeof(Real) == 4 ? "float" : "double") << ", " << Dim << ">: " << what << '\n'; }
 	};
-	const size_t n = 3 * A::BLOCK_SIZE + 5;   // a partial last block
+	// partial blocks at every far edge: 17; 7 x 5; 5 x 6 x 3
+	const size_t ext[3] = { Dim == 1 ? 17u : (Dim == 2 ? 7u : 5u), Dim == 1 ? 1u : (Dim == 2 ? 5u : 6u), Dim == 3 ? 3u : 1u };
+	const size_t n = ext[0] * ext[1] * ext[2];
 	std::vector<Real> src(n), out(n);
-	for (size_t i = 0; i < n; ++i) src[i] = Real(std::sin(0.1 * static_cast<double>(i)) + 2.0);   // smooth, in [1, 3]
+	for (size_t i = 0; i < n; ++i) src[i] = Real(std::sin(0.1 * static_cast<double>(i)) + 2.0);   // in [1, 3]
 	auto maxError = [&](double rate) {
-		A a(n, rate, src.data());
+		A a = make_shaped<Real, Dim>(ext, rate, src.data());
 		a.decompress(out.data());
 		double e = 0.0;
 		for (size_t i = 0; i < n; ++i) {
@@ -187,9 +197,10 @@ int VerifyArrayShape(bool reportTestCases) {
 	expect(full <= 4.0 * eps * 3.0, "full-rate round trip within a few epsilon");
 	const double quarter = maxError(fullRate / 4.0);
 	expect(quarter >= full && quarter > 0.0 && quarter < 1.0, "quarter-rate error larger than full rate, nonzero, and bounded");
-	A a(n, fullRate, src.data());
-	const size_t blocks = (n + A::BLOCK_SIZE - 1) / A::BLOCK_SIZE;
-	expect(a.size() == n && a.compressed_bytes() == blocks * a.bytes_per_block(), "storage is ceil(n / BLOCK_SIZE) blocks");
+	A a = make_shaped<Real, Dim>(ext, fullRate, src.data());
+	const size_t blocks = ((ext[0] + 3) / 4) * ((ext[1] + 3) / 4) * ((ext[2] + 3) / 4);
+	expect(a.size() == n && a.num_blocks() == blocks && a.compressed_bytes() == blocks * a.bytes_per_block(), "storage is one block per 4^Dim tile");
+	expect(a.size_x() == ext[0] && a.size_y() == ext[1] && a.size_z() == ext[2], "extents");
 	// element access through the cache, across block boundaries and into the partial block
 	double getError = 0.0;
 	for (size_t i = 0; i < n; ++i) {
