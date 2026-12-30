@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdint>
+#include <limits>
 #include <cmath>
 #include <random>
 #include <stdexcept>
@@ -32,6 +34,9 @@ double compute_rmse(const Real* a, const Real* b, size_t n) {
 // between standard libraries, the engine does not
 inline double unit(std::mt19937& g) { return (static_cast<double>(g() % 2000001u) - 1000000.0) / 1000000.0; }
 
+// the larger of m and d, where a NaN or inf d is an infinite error: std::max(m, NaN) kept m
+inline void track(double& m, double d) { m = std::isfinite(d) ? std::max(m, d) : std::numeric_limits<double>::infinity(); }
+
 // A block that crosses the array's edge is padded as LLNL ZFP pads it (#2359). Zeros made a step that
 // the transform spends its bits on: {100, 101, 102} at rate 8 decoded as 102 106 94, and over 2000
 // blocks of base + i * slope the three valid values of a partial block erred 13x (rate 6) and 20x
@@ -46,7 +51,7 @@ int VerifyPartialBlockPadding(bool reportTestCases) {
 		zfparray1f a(3, 8.0, src);
 		a.decompress(dst);
 		double e = 0.0;
-		for (int i = 0; i < 3; ++i) e = std::max(e, std::fabs(double(dst[i]) - double(src[i])));
+		for (int i = 0; i < 3; ++i) track(e, std::fabs(double(dst[i]) - double(src[i])));
 		if (!(e <= 2.0)) {
 			++fails;
 			if (reportTestCases) std::cerr << "FAIL: {100, 101, 102} at rate 8: " << dst[0] << ' ' << dst[1] << ' ' << dst[2] << '\n';
@@ -66,7 +71,7 @@ int VerifyPartialBlockPadding(bool reportTestCases) {
 				full    += std::fabs(double(f(i)) - double(v[i]));
 			}
 		}
-		if (!(partial <= 4.0 * full)) {
+		if (!(partial <= 4.0 * full) || !std::isfinite(full)) {   // a NaN sum fails too
 			++fails;
 			if (reportTestCases) std::cerr << "FAIL: rate " << rate << " partial block error " << partial / (3 * T) << " vs full block " << full / (3 * T) << '\n';
 		}
@@ -82,9 +87,9 @@ int VerifyPartialBlockPadding(bool reportTestCases) {
 		double edge = 0.0, inner = 0.0;
 		for (size_t k = 0; k < nz; ++k) for (size_t j = 0; j < ny; ++j) for (size_t i = 0; i < nx; ++i) {
 			const double d = std::fabs(double(dst[i + nx * (j + ny * k)]) - double(src[i + nx * (j + ny * k)]));
-			if (i >= 12 || j >= 8 || k >= 4) edge = std::max(edge, d); else inner = std::max(inner, d);
+			if (i >= 12 || j >= 8 || k >= 4) track(edge, d); else track(inner, d);
 		}
-		if (!(edge <= 4.0 * inner)) {
+		if (!(edge <= 4.0 * inner) || !std::isfinite(inner)) {
 			++fails;
 			if (reportTestCases) std::cerr << "FAIL: 3D 13x10x6 at rate 8: edge blocks err " << edge << ", full blocks " << inner << '\n';
 		}
@@ -172,6 +177,15 @@ int VerifyIndexing(bool reportTestCases) {
 		bool threw = false;
 		try { (void)a(0, 0, 6); } catch (const std::out_of_range&) { threw = true; }
 		expect(threw, "3D k past nz throws");
+	}
+	{
+		bool threw = false;   // 2^(w/2) x 2^(w/2) floats, w the bits of a size_t: the element count overflows
+		try { const size_t half = size_t(1) << (4 * sizeof(size_t)); zfparray2f huge(half, half, 8.0); (void)huge; } catch (const std::length_error&) { threw = true; }
+		expect(threw, "extents whose storage overflows a size_t throw length_error");
+		zfparray2f small(4, 4, 8.0);
+		threw = false;
+		try { small.resize(SIZE_MAX, 2); } catch (const std::length_error&) { threw = true; }
+		expect(threw && small.size_x() == 4 && small.size_y() == 4, "an overflowing resize throws and keeps the extents");
 	}
 	{
 		zfparray2f f(1024, 1024, 8.0);   // the documented field

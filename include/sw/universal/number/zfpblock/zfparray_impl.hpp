@@ -288,7 +288,20 @@ private:
 	mutable size_t       _cached_block      = SIZE_MAX;// cached block index
 	mutable bool         _dirty             = false;   // cache modified flag
 
-	constexpr void allocate() { _store.assign(num_blocks() * bytes_per_block(), 0); }
+	constexpr void allocate() { _store.assign(storage_bytes(_nx, _ny, _nz, _rate), 0); }
+
+	// a * b, or a length_error when the product does not fit a size_t
+	static constexpr size_t checked_product(size_t a, size_t b) {
+		if (a != 0 && b > SIZE_MAX / a) throw_or_abort(std::length_error("zfparray extents too large"));
+		return a * b;
+	}
+	// the store's size for these extents; the element, block and byte counts each checked for
+	// overflow: 2^32 x 2^32 floats wrapped to an empty store that the accessors then read (#2359)
+	static constexpr size_t storage_bytes(size_t nx, size_t ny, size_t nz, double rate) {
+		(void)checked_product(checked_product(nx, ny), nz);
+		const size_t blocks = checked_product(checked_product(blocks_of(nx), Dim >= 2 ? blocks_of(ny) : 1), Dim >= 3 ? blocks_of(nz) : 1);
+		return checked_product(blocks, (zfp_fixed_rate_bits<Real, Dim>(rate) + 7) / 8);
+	}
 
 	// a moved-from array is empty, with its extents' shape
 	constexpr void release() noexcept {
@@ -300,6 +313,7 @@ private:
 	}
 
 	constexpr void reshape(size_t nx, size_t ny, size_t nz) {
+		(void)storage_bytes(nx, ny, nz, _rate);   // validate before the extents change
 		_nx = nx;
 		_ny = ny;
 		_nz = nz;
@@ -309,7 +323,7 @@ private:
 		for (size_t i = 0; i < BLOCK_SIZE; ++i) _cache[i] = Real(0);
 	}
 
-	static constexpr size_t blocks_of(size_t n) { return (n + 3) / 4; }
+	static constexpr size_t blocks_of(size_t n) { return n / 4 + (n % 4 != 0 ? 1 : 0); }   // no overflow near SIZE_MAX
 	constexpr size_t blocks_x() const { return blocks_of(_nx); }
 	constexpr size_t blocks_y() const { return Dim >= 2 ? blocks_of(_ny) : 1; }
 	constexpr size_t blocks_z() const { return Dim >= 3 ? blocks_of(_nz) : 1; }
