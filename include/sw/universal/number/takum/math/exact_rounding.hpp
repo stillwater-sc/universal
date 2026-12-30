@@ -154,9 +154,38 @@ namespace sw { namespace universal { namespace takum_exact {
 		return { ldexp(log(abs(y)), 1), y.sign() < 0, kappa };
 	}
 
+	// The cases that need no evaluation (#2360: the engine took 2 us for trunc(0.3) and 5.5 us for
+	// trunc(1e50)). |x| < 1 rounds to 0 or +-1. Past characteristic 2 (nbits - 2), x lies more than 2
+	// from either neighbour: |x| >= e^(c/2) and the neighbours are a factor e^(2^-p / 2) away, with
+	// p <= nbits - 5 mantissa bits, so a change of less than 1 rounds back to x.
+	template<typename TakumLog>
+	bool integral_shortcut(const TakumLog& x, integral_mode mode, TakumLog& r) {
+		const bool negative = x.isneg();
+		const TakumLog ax = abs(x), one(1);
+		if (takum_wide_range::characteristic(ax) > 2 * (static_cast<std::int64_t>(TakumLog::nbits) - 2)) { r = x; return true; }
+		if (ax == one) { r = x; return true; }
+		if (!(ax < one)) return false;
+		const TakumLog zero(0), signed_one = negative ? -one : one;
+		switch (mode) {
+		case integral_mode::trunc: r = zero; return true;
+		case integral_mode::floor: r = negative ? signed_one : zero; return true;
+		case integral_mode::ceil:  r = negative ? zero : signed_one; return true;
+		default: {
+			// 1/2 is not a takum_log value, so h, the encoding next to it, is above or below it, and
+			// ax on either side of h is on that side of 1/2 too
+			const TakumLog h(0.5);
+			if (ax < h) { r = zero; return true; }
+			if (h < ax) { r = signed_one; return true; }
+			return false;                            // ax is h: the engine decides
+		}
+		}
+	}
+
 	template<typename TakumLog>
 	TakumLog integral_log(const TakumLog& x, integral_mode mode) {
 		if (x.isnar() || x.iszero()) return x;
+		TakumLog quick;
+		if (integral_shortcut(x, mode, quick)) return quick;
 		// past characteristic 510, |x| > e^255 > 2^367: a change of less than 1 cannot reach the next
 		// encoding, so x is its own rounding. The engine below would need more than 2048 bits for the
 		// phase at rbits 4 and 5 and return NaR (#2338 review)
@@ -176,6 +205,7 @@ namespace sw { namespace universal { namespace takum_exact {
 	template<typename TakumLog>
 	TakumLog frac_log(const TakumLog& x) {
 		if (x.isnar() || x.iszero()) return x;
+		if (abs(x) < TakumLog(1)) return x;          // the fraction of |x| < 1 is x (#2360)
 		auto slow = [](const E& v) {
 			const E n = trunc(v);
 			const E r = v - n;                       // exact: n holds v's integer bits

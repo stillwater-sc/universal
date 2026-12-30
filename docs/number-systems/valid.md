@@ -78,8 +78,8 @@ NaR is not produced by arithmetic on sets. It comes only from an input that is n
 
 ### Set operations
 
-- `intersect(a, b)` is the tightest valid around the common tiles. Two runs can share two pieces (`[1, -1]` and `[-1, 1]` share both ends), in which case it is the shorter run around both. Disjoint sets give the empty set.
-- `hull(a, b)` is the tightest valid around both; a NaR or empty operand is ignored. The lattice is denser near 0 than near infinity, so `hull(4, -4)` is `[4, -4]` through infinity, while `hull(1/4, -1/4)` is `[-1/4, 1/4]`.
+- `intersect(a, b)` is the tightest valid around the common tiles. Two runs can share two pieces (`[1, -1]` and `[-1, 1]` share both ends), in which case it is the shorter run around both. Disjoint sets give the empty set, and a NaR operand gives NaR, in either order (#2360).
+- `hull(a, b)` is the tightest valid around both. An empty operand is ignored, and a NaR operand gives NaR, as in the arithmetic operators (#2360). The lattice is denser near 0 than near infinity, so `hull(4, -4)` is `[4, -4]` through infinity, while `hull(1/4, -1/4)` is `[-1/4, 1/4]`.
 - `contains(v)` is exact for every arithmetic type: the tile that holds `v` must be in the run. An infinity is a member of a set that holds `inf`; a NaN never is. `contains_zero()` and `contains_infinity()` test those two tiles.
 - `tiles()` counts the tiles of the set: 0 for the empty set and NaR, 2^(nbits+1) for the whole circle.
 - `-v` mirrors the run; the reserved encodings stay what they are.

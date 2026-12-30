@@ -150,6 +150,25 @@ int VerifyReportedCases(bool report) {
 	return fails;
 }
 
+// round's halfway cases go away from zero (#2360: random samples are never exactly halfway, and
+// rounding the tie to the integer below passed level 1). 2^40 + 1/2 needs 42 significand bits, past
+// double's tie handling at the takum's precision.
+template<typename T>
+int VerifyRoundHalfway(bool report) {
+	int fails = 0;
+	auto check = [&](bool ok, const std::string& what) { if (!ok) { ++fails; if (report) std::cout << "FAIL " << type_tag(T()) << ' ' << what << '\n'; } };
+	check(round(T(0.5)) == T(1.0) && round(T(-0.5)) == T(-1.0), "round(+-0.5) == +-1");
+	check(round(T(1.5)) == T(2.0) && round(T(-1.5)) == T(-2.0), "round(+-1.5) == +-2");
+	check(round(T(2.5)) == T(3.0) && round(T(-2.5)) == T(-3.0), "round(+-2.5) == +-3");
+	for (int k : { 20, 30, 40 }) {
+		const T a = T(std::ldexp(1.0, k));
+		const T half = a + T(0.5);
+		check(round(half) == a + T(1.0) && round(-half) == -(a + T(1.0)), "round(2^" + std::to_string(k) + " + 1/2) == 2^k + 1");
+		check(round(a + T(0.25)) == a && round(a + T(0.75)) == a + T(1.0), "round(2^" + std::to_string(k) + " + 1/4, + 3/4)");
+	}
+	return fails;
+}
+
 // ---------------------------------------------------------------------------------------------
 // linear takum
 // ---------------------------------------------------------------------------------------------
@@ -316,6 +335,8 @@ try {
 
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyReportedCases<T64>(reportTestCases), "takum<64,3>", "reported cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundHalfway<T64>(reportTestCases), "takum<64,3>", "round halfway cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyRoundHalfway<T60>(reportTestCases), "takum<60,3>", "round halfway cases");
 	nrOfFailedTestCases += ReportTestResult(VerifyLinearIntegral<T64>(rng, 400, reportTestCases), "takum<64,3>", "trunc floor ceil round frac");
 	nrOfFailedTestCases += ReportTestResult(VerifyLinearIntegral<T60>(rng, 200, reportTestCases), "takum<60,3>", "trunc floor ceil round frac");
 	nrOfFailedTestCases += ReportTestResult(VerifyLinearFmod<T64>(rng, 200, reportTestCases), "takum<64,3>", "fmod remainder");

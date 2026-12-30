@@ -306,6 +306,60 @@ int VerifyPairs(unsigned count, bool report) {
 	return f;
 }
 
+// square, sqrt, < and <= of every run, wrapped runs and runs through inf included (#2360: sqrt.cpp
+// covers ordered runs only, and deleting square's `if (p.inf) c.inf();` passed every test)
+template<typename Valid>
+int VerifyUnaryAndOrder(bool report) {
+	using Ref = Reference<Valid>;
+	using Set = typename Ref::Set;
+	const std::vector<Valid> runs = all_runs<Valid>();
+	const Set inf = Ref::bit(Ref::kinf);
+	// sq[p]: the tiles of tile(p)^2
+	std::vector<Set> sq(Ref::ring, 0);
+	for (std::int64_t k = -Ref::kmax; k <= Ref::kmax; ++k) {
+		if (k == 0) { sq[Ref::place(k)] = Ref::bit(0); continue; }
+		int sign;
+		const R m = Ref::magnitude(Ref::tile(k), sign);
+		sq[Ref::place(k)] = Ref::tiles_of({mul(m.lo, m.lo), mul(m.hi, m.hi), m.loOpen, m.hiOpen});
+	}
+	sq[Ref::place(Ref::kinf)] = inf;
+	int f = 0, shown = 0;
+	auto fail = [&](const std::string& what) {
+		++f;
+		if (report && ++shown <= 12) std::cerr << "FAIL " << sw::universal::type_tag(Valid()) << ' ' << what << '\n';
+	};
+	std::vector<Set> sets;
+	for (const Valid& v : runs) sets.push_back(Ref::set_of(v));
+	for (std::size_t i = 0; i < runs.size(); ++i) {
+		const Set a = sets[i];
+		Set squared = 0, root = (a & inf);
+		for (unsigned p = 0; p < Ref::ring; ++p)
+			if ((a >> p) & 1) squared |= sq[p];
+		// sqrt: the nonnegative tiles whose square meets the set
+		for (std::int64_t k = 0; k <= Ref::kmax; ++k)
+			if ((sq[Ref::place(k)] & a & ~inf) != 0) root |= Ref::bit(k);
+		if (!tight(square(runs[i]), squared)) fail("square(" + text(runs[i]) + ") = " + text(square(runs[i])));
+		if (!tight(sqrt(runs[i]), root)) fail("sqrt(" + text(runs[i]) + ") = " + text(sqrt(runs[i])));
+	}
+	// certainly less, certainly less or equal: a nonempty set without inf is a run of keys in
+	// [-kmax, kmax], whose tiles are ordered by key
+	auto low = [](Set s) { unsigned p = 0; while (((s >> p) & 1) == 0) ++p; return Ref::key_at(p); };
+	auto high = [](Set s) { unsigned p = Ref::ring - 1; while (((s >> p) & 1) == 0) --p; return Ref::key_at(p); };
+	for (std::size_t i = 0; i < runs.size(); ++i)
+		for (std::size_t j = 0; j < runs.size(); ++j) {
+			const Set a = sets[i], b = sets[j];
+			bool lt = false, le = false;
+			if (a != 0 && b != 0 && (a & inf) == 0 && (b & inf) == 0) {
+				const std::int64_t ha = high(a), lb = low(b);
+				lt = ha < lb;
+				le = lt || (ha == lb && (ha & 1) == 0);
+			}
+			if ((runs[i] < runs[j]) != lt) fail(text(runs[i]) + " < " + text(runs[j]));
+			if ((runs[i] <= runs[j]) != le) fail(text(runs[i]) + " <= " + text(runs[j]));
+		}
+	return f;
+}
+
 // membership of every tile and of +-inf in every run, against the run's tile set
 template<typename Valid>
 int VerifyMembership(bool report) {
@@ -398,6 +452,21 @@ int VerifyWide(const char* tag, bool report) {
 	circle <<= (V::nbits + 1);   // 2^(nbits + 1): every tile of the circle
 	f += expect(V::full().tiles() == circle && V::entire().tiles() == circle - typename V::pos_type(1) && V::empty().tiles() == typename V::pos_type(0) && (V(2) + V(3)).isexact(), std::string(tag) + " tiles and exact addition", report);
 	f += expect(intersect(V(P(2), P(-2)), V(P(-3), P(3))) == V(P(2), P(-2)), std::string(tag) + " intersection through inf", report);
+	// wrapped products and quotients, two-piece hull and intersect, and the orders, to reach the
+	// position code on integer<> keys (#2360)
+	const V outside(P(2), P(-2));   // |x| >= 2, and inf
+	f += expect(outside * V(P(3), P(-3)) == V(P(6), P(-6)), std::string(tag) + " [2, -2] * [3, -3] is [6, -6]", report);
+	f += expect(outside / V(P(-1), P(1)) == outside, std::string(tag) + " [2, -2] / [-1, 1] is [2, -2]", report);
+	f += expect(V(1) / outside == V(P(-0.5), P(0.5)), std::string(tag) + " 1 / [2, -2] is [-1/2, 1/2]", report);
+	{
+		const V sq = square(outside);   // [4, inf]: never negative, and inf stays
+		f += expect(sq.contains_infinity() && sq.contains(4) && sq.contains(1.0e6) && !sq.contains(3.9) && !sq.contains(-5), std::string(tag) + " square([2, -2]) is [4, inf]", report);
+	}
+	f += expect(intersect(V(P(1), P(-1)), V(P(-1), P(1))) == V(P(-1), P(1)), std::string(tag) + " two-piece intersection", report);
+	f += expect(hull(V(P(1), P(2)), V(P(-2), P(-1))) == V(P(1), P(-1)), std::string(tag) + " hull of [1, 2] and [-2, -1] runs through inf", report);
+	f += expect(hull(V(P(0.25), P(0.5)), V(P(-0.5), P(-0.25))) == V(P(-0.5), P(0.5)), std::string(tag) + " hull of [1/4, 1/2] and [-1/2, -1/4] runs through 0", report);
+	f += expect(V(P(1), P(2)) < V(P(3), P(4)) && !(V(P(1), P(2)) < V(P(2), P(3))) && V(P(1), P(2)) <= V(P(2), P(3)), std::string(tag) + " < and <= at a shared end", report);
+	f += expect(!(outside < V(P(3), P(4))) && !(V(P(1), P(2)) <= outside), std::string(tag) + " a set through inf is unordered", report);
 	return f;
 }
 
@@ -432,6 +501,9 @@ try {
 #if REGRESSION_LEVEL_1
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodings(reportTestCases), "valid<7,1>", "encodings and cases");
 	nrOfFailedTestCases += ReportTestResult(VerifyMembership<valid<5, 0>>(reportTestCases), "valid<5,0>", "membership");
+	nrOfFailedTestCases += ReportTestResult(VerifyUnaryAndOrder<valid<4, 0>>(reportTestCases), "valid<4,0>", "square sqrt < <= of every run");
+	nrOfFailedTestCases += ReportTestResult(VerifyUnaryAndOrder<valid<4, 1>>(reportTestCases), "valid<4,1>", "square sqrt < <= of every run");
+	nrOfFailedTestCases += ReportTestResult(VerifyUnaryAndOrder<valid<5, 0>>(reportTestCases), "valid<5,0>", "square sqrt < <= of every run");
 	nrOfFailedTestCases += ReportTestResult(VerifyPairs<valid<4, 0>>(0, reportTestCases), "valid<4,0>", "every pair of runs");
 	nrOfFailedTestCases += ReportTestResult(VerifyPairs<valid<4, 1>>(200000, reportTestCases), "valid<4,1>", "sampled pairs of runs");
 	nrOfFailedTestCases += ReportTestResult(VerifyPairs<valid<5, 0>>(200000, reportTestCases), "valid<5,0>", "sampled pairs of runs");

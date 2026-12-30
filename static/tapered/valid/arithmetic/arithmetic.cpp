@@ -239,7 +239,8 @@ int VerifySpecialCases(bool report) {
 	}
 
 	f += expect(intersect(validNar, WideValid(1)).isnar(), "intersection with NaR left operand", report);
-	f += expect(intersect(WideValid(1), validNar) == WideValid(1), "intersection with NaR right operand", report);
+	f += expect(intersect(WideValid(1), validNar).isnar(), "intersection with NaR right operand is NaR (#2360)", report);
+	f += expect(intersect(WideValid::empty(), validNar).isnar() && intersect(validNar, WideValid::empty()).isnar(), "intersection of NaR and the empty set is NaR", report);
 	f += expect(intersect(WideValid(WidePosit(1), WidePosit(3)), WideValid(WidePosit(2), WidePosit(4))) == WideValid(WidePosit(2), WidePosit(3)), "intersection retains overlap", report);
 	f += expect(intersect(WideValid(1), WideValid(3)).isempty(), "disjoint intersection is the empty set", report);
 

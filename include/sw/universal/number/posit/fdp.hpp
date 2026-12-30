@@ -141,6 +141,7 @@ void fdp_qc(Qy& sum_of_products, size_t n,
             const Vector& y, size_t incy,
             std::enable_if_t<is_posit<typename Vector::value_type>, int> = 0) {
 	using Scalar = typename Vector::value_type;
+	static_assert(is_quire_of<Qy, Scalar>, "fdp_qc: the quire must be a quire of the vector's scalar type");
 	if (n == 0) return;
 	// a zero stride or an index past either vector is the caller's error: it makes the quire NaR, in
 	// every build (#2071). The asserts these replace vanished under NDEBUG, leaving an endless loop

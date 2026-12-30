@@ -176,6 +176,32 @@ int VerifyTinyResidue(bool report) {
 	return fails;
 }
 
+// The sticky bit: a sum on the midpoint between a takum and its even lower neighbour, moved by
+// +-minpos^2, far below the 63 bits quire_resolve reads (#2360: without the sticky bit the residue
+// was lost and every case rounded to the even neighbour, and the random dot products never sit on
+// a midpoint). The exact tie itself goes to the even neighbour.
+template<typename T>
+int VerifyStickyTie(bool report) {
+	using sw::universal::SpecificValue;
+	int fails = 0;
+	auto check = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL " << sw::universal::type_tag(T()) << ' ' << what << '\n'; } };
+	const T one(1), minpos(SpecificValue::minpos);
+	T next(one);
+	++next;
+	const T half_ulp = (next - one) / T(2);                    // a power of two: exact
+	check((one.raw_bits() & 1u) == 0u, "1 is an even encoding");
+	check(sw::universal::fdp(std::vector<T>{ one, half_ulp }, std::vector<T>{ one, one }) == one, "1 + ulp/2 ties to the even 1");
+	check(sw::universal::fdp(std::vector<T>{ one, half_ulp, minpos }, std::vector<T>{ one, one, minpos }) == next, "1 + ulp/2 + minpos^2 rounds up");
+	check(sw::universal::fdp(std::vector<T>{ one, half_ulp, -minpos }, std::vector<T>{ one, one, minpos }) == one, "1 + ulp/2 - minpos^2 rounds down");
+	check(sw::universal::fdp(std::vector<T>{ -one, -half_ulp, -minpos }, std::vector<T>{ one, one, minpos }) == -next, "-(1 + ulp/2 + minpos^2) rounds away from 0");
+	// the midpoint above the odd next: the tie goes up to the even encoding, and -minpos^2 brings it back
+	T next2(next);
+	++next2;
+	check(sw::universal::fdp(std::vector<T>{ next, half_ulp }, std::vector<T>{ one, one }) == next2, "next + ulp/2 ties to the even next2");
+	check(sw::universal::fdp(std::vector<T>{ next, half_ulp, -minpos }, std::vector<T>{ one, one, minpos }) == next, "next + ulp/2 - minpos^2 rounds down");
+	return fails;
+}
+
 // g guard bits hold 2^g worst-case products; past them the sum saturates
 template<typename T, unsigned g>
 int VerifyCapacity(bool report) {
@@ -268,6 +294,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<takum<8>>(reportTestCases),  "takum<8>",    "special cases");
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<takum<32>>(reportTestCases), "takum<32>",   "special cases");
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<takum<64>>(reportTestCases), "takum<64>",   "special cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyStickyTie<takum<16>>(reportTestCases),   "takum<16>",   "sticky bit at a tie");
+	nrOfFailedTestCases += ReportTestResult(VerifyStickyTie<takum<32>>(reportTestCases),   "takum<32>",   "sticky bit at a tie");
+	nrOfFailedTestCases += ReportTestResult(VerifyStickyTie<takum<64>>(reportTestCases),   "takum<64>",   "sticky bit at a tie");
 	nrOfFailedTestCases += ReportTestResult(VerifyRangeEnds<takum<8>>(reportTestCases),     "takum<8>",    "range ends");
 	nrOfFailedTestCases += ReportTestResult(VerifyRangeEnds<takum<12>>(reportTestCases),    "takum<12>",   "range ends");
 	nrOfFailedTestCases += ReportTestResult(VerifyRangeEnds<takum<13>>(reportTestCases),    "takum<13>",   "range ends");

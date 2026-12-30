@@ -131,6 +131,25 @@ int VerifyPowReported(bool report) {
 	return fails;
 }
 
+// The saturation branch: |n c| past 2^61 needs a characteristic past 2^31, which only the extremes
+// of rbits 5 at 64 bits reach (#2360: 1e300 at <32,5> has c = 1381, and inverting the branch's
+// overflow test passed every case). The sign of n l decides, and the parity of n the sign.
+int VerifyPowSaturation(bool report) {
+	using TL = takum_log<64, 5, std::uint64_t>;
+	const TL maxpos(SpecificValue::maxpos), minpos(SpecificValue::minpos), maxneg(SpecificValue::maxneg), minneg(SpecificValue::minneg);
+	const int n = 1 << 30;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cout << "FAIL takum_log<64,5> " << what << '\n'; } };
+	expect(pow(maxpos, n) == maxpos, "pow(maxpos, 2^30) is maxpos");
+	expect(pow(maxpos, -n) == minpos, "pow(maxpos, -2^30) is minpos");
+	expect(pow(minpos, n) == minpos, "pow(minpos, 2^30) is minpos");
+	expect(pow(minpos, -n) == maxpos, "pow(minpos, -2^30) is maxpos");
+	expect(pow(maxneg, n + 1) == maxneg, "pow(-maxpos, 2^30 + 1) is -maxpos");
+	expect(pow(maxneg, n) == maxpos, "pow(-maxpos, 2^30) is maxpos");
+	expect(pow(minneg, -(n + 1)) == maxneg, "pow(-minpos, -(2^30 + 1)) is -maxpos");
+	return fails;
+}
+
 // a dyadic y puts y l on a rounding boundary more often than not; the result must still be the
 // exact L rounded once (the fast path for it is #2335's performance fix)
 template<typename TL>
@@ -189,6 +208,7 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyFma<L32>(rng, 300, 16, reportTestCases), "takum_log<32,3>", "fma correctly rounded");
 	nrOfFailedTestCases += ReportTestResult(VerifyFma<L64>(rng, 100, 16, reportTestCases), "takum_log<64,3>", "fma correctly rounded");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowReported(reportTestCases), "takum_log", "pow reported cases");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowSaturation(reportTestCases), "takum_log<64,5>", "pow(x, n) saturation");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowInt<L32>(rng, 200, reportTestCases), "takum_log<32,3>", "pow(x, n)");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowInt<L64>(rng, 200, reportTestCases), "takum_log<64,3>", "pow(x, n)");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowDyadic<L16>(rng, 200, reportTestCases), "takum_log<16,3>", "pow(x, dyadic y)");

@@ -108,6 +108,10 @@ int VerifyConversion(bool report) {
 // 2^s at every scale where the posit holds it exactly, for wider lattices (#2342): encode floors the
 // scale by 2^es, which MSVC's optimizer got wrong at exact negative multiples in the / and % form.
 // The scale comes through a volatile, so the compiler sees a runtime argument, as at a call site.
+// What it guards is the floor semantics: every scale, negative multiples of 2^es included, must give
+// the regime and exponent of floor division. Whether it also reproduces the MSVC miscompile of the
+// old / and % form is unconfirmed (#2360): the miscompile depended on inlining into a loop, and the
+// test has not been run on MSVC against the pre-#2355 encode.
 volatile int encode_scale_sink = 0;
 template<unsigned nbits, unsigned es>
 int VerifyEncodeScales(bool report) {

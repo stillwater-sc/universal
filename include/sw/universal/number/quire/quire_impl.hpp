@@ -339,57 +339,21 @@ public:
 
 	/// Add two quires
 	quire& operator+=(const quire& rhs) {
-		// q += q: the addition below changes rhs as it changes *this, so its carry check would compare
-		// the sum with itself and miss the overflow; add a copy (CodeRabbit on #2095)
-		if (&rhs == this) { const quire copy(rhs); return *this += copy; }
-		if (_is_nan) return *this;                 // NaN is sticky
-		if (rhs._is_nan) { setnan(); return *this; }
-		if (rhs._is_pinf || rhs._is_ninf || _is_pinf || _is_ninf) {
-			// at least one side is infinite: the sum is that infinity, or NaN for +inf + -inf
-			bool pinf = _is_pinf || rhs._is_pinf;
-			bool ninf = _is_ninf || rhs._is_ninf;
-			if (pinf && ninf) setnan(); else setinf(ninf);
-			return *this;
-		}
-		// an overflowed side dominates the finite other; two opposite overflows cannot be ordered
-		if (_is_overflow || rhs._is_overflow) {
-			if (_is_overflow && rhs._is_overflow) { if (_sign != rhs._sign) setnan(); return *this; }
-			if (rhs._is_overflow) { _accu.clear(); _is_overflow = true; _sign = rhs._sign; }
-			return *this;
-		}
-		if (rhs.iszero()) return *this;
-		if (_sign == rhs._sign) {
-			_accu += rhs._accu;
-			if (_accu < rhs._accu) record_overflow();   // the carry out of the top bit (#2094)
-		}
-		else {
-			// compare magnitudes by treating accumulators as unsigned
-			if (_accu == rhs._accu) {
-				reset();
-			}
-			else {
-				// determine which is larger: blockbinary's Unsigned < compares limb by limb (#2202)
-				const bool rhs_larger = _accu < rhs._accu;
-				// in place, limb by limb: blockbinary's -= forms a two's complement copy (#2336)
-				if (rhs_larger) {
-					subtract_limbs(rhs._accu, true);   // |rhs| - |this|
-					_sign = rhs._sign;
-				}
-				else {
-					subtract_limbs(rhs._accu, false);  // |this| - |rhs|
-				}
-			}
-		}
-		return *this;
+		// q += q doubles q: shift in place. The addition below would change rhs as it changes *this,
+		// and copying a wide quire to the stack overflows a thread's stack (#2360)
+		if (&rhs == this) return double_in_place();
+		return accumulate(rhs, false);
 	}
 
-	/// Subtract two quires
+	/// Subtract two quires: rhs's sign and infinities are flipped on the fly, without a copy of rhs
+	/// (#2360: bposit<64,4,20>'s quire is 2 MB)
 	quire& operator-=(const quire& rhs) {
-		quire neg(rhs);
-		neg._sign = !rhs._sign;
-		neg._is_pinf = rhs._is_ninf;  // -(+inf) is -inf, and -(-inf) is +inf
-		neg._is_ninf = rhs._is_pinf;
-		return *this += neg;
+		if (&rhs == this) {                        // q - q: zero, or NaN for inf - inf and an overflow
+			if (_is_pinf || _is_ninf || _is_overflow) setnan();
+			else if (!_is_nan) reset();
+			return *this;
+		}
+		return accumulate(rhs, true);
 	}
 
 	// ////////////////////////////////////////////////////////////////=
@@ -942,6 +906,73 @@ private:
 
 	/// The accumulator becomes |*this| - |other| or, reversed, |other| - |*this|; the minuend is
 	/// the larger
+	// *this += rhs, or *this -= rhs when negate: rhs != this
+	quire& accumulate(const quire& rhs, bool negate) {
+		const bool rsign = rhs._sign != negate;
+		const bool rpinf = negate ? rhs._is_ninf : rhs._is_pinf;   // -(+inf) is -inf
+		const bool rninf = negate ? rhs._is_pinf : rhs._is_ninf;
+		if (_is_nan) return *this;                 // NaN is sticky
+		if (rhs._is_nan) { setnan(); return *this; }
+		if (rpinf || rninf || _is_pinf || _is_ninf) {
+			// at least one side is infinite: the sum is that infinity, or NaN for +inf + -inf
+			const bool pinf = _is_pinf || rpinf;
+			const bool ninf = _is_ninf || rninf;
+			if (pinf && ninf) setnan(); else setinf(ninf);
+			return *this;
+		}
+		// an overflowed side dominates the finite other; two opposite overflows cannot be ordered
+		if (_is_overflow || rhs._is_overflow) {
+			if (_is_overflow && rhs._is_overflow) { if (_sign != rsign) setnan(); return *this; }
+			if (rhs._is_overflow) { _accu.clear(); _is_overflow = true; _sign = rsign; }
+			return *this;
+		}
+		if (rhs.iszero()) return *this;
+		if (_sign == rsign) {
+			add_limbs(rhs._accu);                      // in place: blockbinary's += builds a sum on the stack
+		}
+		else {
+			// compare magnitudes by treating accumulators as unsigned
+			if (_accu == rhs._accu) {
+				reset();
+			}
+			else {
+				// determine which is larger: blockbinary's Unsigned < compares limb by limb (#2202)
+				const bool rhs_larger = _accu < rhs._accu;
+				// in place, limb by limb: blockbinary's -= forms a two's complement copy (#2336)
+				if (rhs_larger) {
+					subtract_limbs(rhs._accu, true);   // |rhs| - |this|
+					_sign = rsign;
+				}
+				else {
+					subtract_limbs(rhs._accu, false);  // |this| - |rhs|
+				}
+			}
+		}
+		return *this;
+	}
+
+	// q += q: NaN, an infinity, an overflow and zero stay as they are; a finite q shifts left by one,
+	// and the bit shifted out of the top is the overflow
+	quire& double_in_place() {
+		if (isnar() || _is_overflow || _accu.none()) return *this;
+		const bool carry = _accu.test(msb_index);
+		_accu <<= 1;
+		if (carry) record_overflow();
+		return *this;
+	}
+
+	// |*this| += |other| in place, limb by limb; the carry out of bit qbits - 1 is the overflow (#2094)
+	void add_limbs(const accumulator_type& other) {
+		std::uint64_t carry = 0;
+		bool past_top = false;
+		for (unsigned k = 0; k < nrLimbs; ++k) {
+			const std::uint64_t x = add_limb(limb(k), static_cast<std::uint64_t>(other.block(k)), carry);
+			if (k == nrLimbs - 1u && (x & ~topMask) != 0u) past_top = true;
+			setlimb(k, x);
+		}
+		if (carry != 0u || past_top) record_overflow();
+	}
+
 	void subtract_limbs(const accumulator_type& other, bool reversed) noexcept {
 		std::uint64_t borrow = 0;
 		for (unsigned k = 0; k < nrLimbs; ++k) {
@@ -1071,5 +1102,13 @@ bool operator>=(const quire<NumberType, capacity, LimbType>& lhs,
 	if (lhs._is_nan || rhs._is_nan) return false;  // NaN is unordered (can't reuse !(lhs<rhs))
 	return !(lhs < rhs);
 }
+
+// is_quire_of<Q, Scalar>: Q is a quire of Scalar, of any capacity and limb type. A fused dot
+// product into a quire of another configuration would scatter products at the wrong radix point
+// or drop their low bits (#2360).
+template<typename Q, typename Scalar>
+inline constexpr bool is_quire_of = false;
+template<typename NumberType, unsigned capacity, typename LimbType>
+inline constexpr bool is_quire_of<quire<NumberType, capacity, LimbType>, NumberType> = true;
 
 }} // namespace sw::universal
