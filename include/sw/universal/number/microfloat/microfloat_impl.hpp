@@ -33,18 +33,25 @@ namespace sw { namespace universal {
 //   _hasInf      - whether the type supports IEEE-like infinity
 //   _hasNaN      - whether the type supports NaN encoding
 //   _isSaturating - whether overflow saturates to maxpos/maxneg
+// the decoded value of every encoding, built at compile time (#2358); defined after the class
+template<typename Microfloat> struct microfloat_decode_table;
+
 template<unsigned _nbits, unsigned _es, bool _hasInf, bool _hasNaN, bool _isSaturating>
 class microfloat {
 	static_assert(_nbits <= 8, "microfloat is limited to 8 bits");
 	static_assert(_es < _nbits, "exponent bits must be less than total bits");
 	static_assert(_es >= 1, "need at least 1 exponent bit");
+	// IEEE-like inf and NaN both live in the all-ones exponent: inf takes the zero fraction and NaN
+	// needs a nonzero one, so the format needs at least one fraction bit
+	static_assert(!(_hasInf && _hasNaN) || (_nbits - 1u - _es) >= 1u,
+		"a microfloat with both inf and NaN needs at least one fraction bit");
 
 	// HELPER methods
 
 	// the IEEE-like infinity encoding: all-ones exponent, zero fraction.
 	// Only meaningful when hasInf; setinf() and setoverflow() both reach it.
 	constexpr void set_infinite_encoding(bool sign) noexcept {
-		_bits = exponent_mask;
+		_bits = hasNaN ? exponent_mask : top_magnitude;
 		if (sign) _bits |= sign_mask;
 		_bits &= bitmask;
 	}
@@ -118,8 +125,8 @@ class microfloat {
 	// the magnitude bits of maxpos: the last finite encoding
 	static constexpr uint8_t maxpos_magnitude() noexcept {
 		if constexpr (hasNaN && hasInf) return static_cast<uint8_t>(((max_exp_code - 1u) << fbits) | fraction_mask);
-		else if constexpr (hasNaN && !hasInf) return static_cast<uint8_t>(exponent_mask | (fraction_mask - 1u));
-		else return static_cast<uint8_t>(bitmask >> 1);
+		else if constexpr (top_special) return static_cast<uint8_t>(top_magnitude - 1u);
+		else return top_magnitude;
 	}
 
 public:
@@ -137,6 +144,15 @@ public:
 	static constexpr uint8_t  exponent_mask = static_cast<uint8_t>(((1u << es) - 1u) << fbits);
 	static constexpr uint8_t  fraction_mask = static_cast<uint8_t>((1u << fbits) - 1u);
 	static constexpr unsigned max_exp_code = (1u << es) - 1u;
+
+	// Where the special encodings live (#2358). With both inf and NaN the format is IEEE-like: the
+	// all-ones exponent holds inf (zero fraction) and NaN (nonzero fraction). With only one of them,
+	// the format follows OCP E4M3 "fn": that one special value is the all-ones magnitude, and every
+	// other encoding is a number, so maxpos sits just below it. With neither, every encoding is a
+	// number. Generic configurations used to mix the rules: microfloat<6,3,false,true,false> took
+	// maxpos from the fn rule and isnan from the IEEE rule, so its maxpos was a NaN.
+	static constexpr bool     top_special = (_hasInf != _hasNaN);
+	static constexpr uint8_t  top_magnitude = static_cast<uint8_t>(bitmask >> 1);
 
 	microfloat() = default;
 
@@ -321,10 +337,9 @@ public:
 
 	constexpr void setnan(int NaNType = NAN_TYPE_SIGNALLING) noexcept {
 		if constexpr (hasNaN) {
-			if constexpr (nbits == 8 && es == 4) {
-				// e4m3: NaN encodings are 0x7F (positive) and 0xFF (negative)
-				// S.1111.111 pattern
-				_bits = (NaNType == NAN_TYPE_SIGNALLING) ? 0xFFu : 0x7Fu;
+			if constexpr (!hasInf) {
+				// the fn rule: NaN is the all-ones magnitude, S.1111.111 in e4m3 (0x7F and 0xFF)
+				_bits = (NaNType == NAN_TYPE_SIGNALLING) ? static_cast<uint8_t>(sign_mask | top_magnitude) : top_magnitude;
 			}
 			else {
 				// e5m2 (IEEE-like): all-ones exponent with non-zero fraction
@@ -411,23 +426,9 @@ public:
 	constexpr microfloat& minpos() noexcept { _bits = 0x01u; return *this; }
 
 	constexpr microfloat& maxpos() noexcept {
-		if constexpr (hasNaN && hasInf) {
-			// e5m2: all-ones exponent is Inf/NaN, so max normal = exponent_mask - 1 step
-			// max = S.11110.11 = 0x7B
-			_bits = static_cast<uint8_t>(exponent_mask - (1u << fbits) + fraction_mask + (1u << fbits));
-			// Actually: max normal for e5m2: exp=11110, frac=11 -> 0b0.11110.11 = 0x7B
-			_bits = static_cast<uint8_t>((max_exp_code - 1u) << fbits | fraction_mask);
-		}
-		else if constexpr (hasNaN && !hasInf) {
-			// e4m3: NaN is all-ones exp + all-ones fraction, max = all-ones exp + (fraction_mask - 1)
-			// max = 0b0.1111.110 = 0x7E
-			_bits = static_cast<uint8_t>(exponent_mask | (fraction_mask - 1u));
-		}
-		else {
-			// No NaN, no Inf: all encodings are valid numbers
-			// max = 0.111...1 (all bits except sign set)
-			_bits = static_cast<uint8_t>(bitmask >> 1);
-		}
+		// e5m2: 0x7B (the exponent below inf/NaN, all-ones fraction); e4m3: 0x7E (just below the
+		// NaN at 0x7F); no NaN, no inf: 0.111...1
+		_bits = maxpos_magnitude();
 		return *this;
 	}
 
@@ -457,11 +458,12 @@ public:
 	constexpr bool isneg() const noexcept { return (_bits & sign_mask) != 0; }
 
 	constexpr bool isnan(int NaNType = NAN_TYPE_EITHER) const noexcept {
-		if constexpr (!hasNaN) return false;
-
-		if constexpr (nbits == 8 && es == 4 && !hasInf && hasNaN) {
-			// e4m3: NaN is S.1111.111 -> encodings 0x7F and 0xFF
-			bool isNaN = (_bits & 0x7Fu) == 0x7Fu;
+		if constexpr (!hasNaN) {
+			return false;
+		}
+		else if constexpr (!hasInf) {
+			// the fn rule: NaN is the all-ones magnitude, S.1111.111 in e4m3 (0x7F and 0xFF)
+			bool isNaN = (_bits & top_magnitude) == top_magnitude;
 			if (NaNType == NAN_TYPE_EITHER) return isNaN;
 			if (NaNType == NAN_TYPE_SIGNALLING) return isNaN && ((_bits & sign_mask) != 0);
 			if (NaNType == NAN_TYPE_QUIET) return isNaN && ((_bits & sign_mask) == 0);
@@ -484,10 +486,17 @@ public:
 	constexpr bool isinf(int InfType = INF_TYPE_EITHER) const noexcept {
 		if constexpr (!hasInf) return false;
 
-		// IEEE-like: all-ones exponent + zero fraction
-		uint8_t exp = (_bits & exponent_mask);
-		uint8_t frac = (_bits & fraction_mask);
-		bool inf = (exp == exponent_mask) && (frac == 0);
+		bool inf;
+		if constexpr (!hasNaN) {
+			// inf without NaN: inf is the all-ones magnitude, the mirror of the fn rule
+			inf = (_bits & top_magnitude) == top_magnitude;
+		}
+		else {
+			// IEEE-like: all-ones exponent + zero fraction
+			uint8_t exp = (_bits & exponent_mask);
+			uint8_t frac = (_bits & fraction_mask);
+			inf = (exp == exponent_mask) && (frac == 0);
+		}
 		if (!inf) return false;
 		bool negative = isneg();
 		if (InfType == INF_TYPE_EITHER) return true;
@@ -526,7 +535,7 @@ public:
 	// Constexpr-safe ldexp emulation: x * 2^exp via power-of-2 multiplication.
 	// For microfloat the |exp| range is small (at most |bias - 1|, which for
 	// e5m2 is 14, for e4m3 is 6), so the linear loop is well-bounded.
-	// Used only on the constexpr code path; runtime keeps std::ldexp.
+	// It builds the decode table and the subnormal divisor at compile time.
 	static constexpr float cx_ldexp(float x, int exp) noexcept {
 		if (exp >= 0) {
 			for (int i = 0; i < exp; ++i) x *= 2.0f;
@@ -537,13 +546,17 @@ public:
 		return x;
 	}
 
-	// Convert to float.
-	// Constexpr-safe via std::is_constant_evaluated() dispatch: at runtime
-	// we use std::ldexp (fast, exact); at constant evaluation we substitute
-	// cx_ldexp (a power-of-2 loop).  Both produce bit-identical results
-	// because the 2.0/0.5 multiplications are exactly representable in
-	// IEEE 754 float.
+	// Convert to float. At run time this is a lookup in a table of every encoding's value, built at
+	// compile time by decode_value() (#2358): the ldexp call per decode cost about 12x the lookup, and
+	// every arithmetic operator decodes both operands. At constant evaluation it decodes directly.
 	constexpr float to_float() const noexcept {
+		if (std::is_constant_evaluated()) return decode_value();
+		return microfloat_decode_table<microfloat>::values[_bits & bitmask];
+	}
+
+	// The value of this encoding, computed from its fields. cx_ldexp multiplies by 2 or 1/2, which is
+	// exact in float, so the result is the exact value.
+	constexpr float decode_value() const noexcept {
 		if (iszero()) return isneg() ? -0.0f : 0.0f;
 		if constexpr (hasNaN) {
 			if (isnan()) return std::numeric_limits<float>::quiet_NaN();
@@ -563,35 +576,22 @@ public:
 		if (e == 0) {
 			// subnormal: value = (-1)^s * 2^(1-bias) * (0.fraction)
 			float frac = static_cast<float>(f) / static_cast<float>(1u << fbits);
-			if (std::is_constant_evaluated()) {
-				value = cx_ldexp(frac, 1 - bias);
-			}
-			else {
-				value = std::ldexp(frac, 1 - bias);
-			}
+			value = cx_ldexp(frac, 1 - bias);
 		}
 		else {
 			// normal: value = (-1)^s * 2^(e-bias) * (1.fraction)
 			float frac = 1.0f + static_cast<float>(f) / static_cast<float>(1u << fbits);
-			if (std::is_constant_evaluated()) {
-				value = cx_ldexp(frac, static_cast<int>(e) - bias);
-			}
-			else {
-				value = std::ldexp(frac, static_cast<int>(e) - bias);
-			}
+			value = cx_ldexp(frac, static_cast<int>(e) - bias);
 		}
 		return s ? -value : value;
 	}
 
 	// Constexpr-safe extraction of an IEEE 754 float's sign / biased
-	// exponent / fraction fields via sw::bit_cast.  Used only on the
-	// constexpr code path; runtime uses std::signbit / std::frexp etc.
+	// exponent / fraction fields via sw::bit_cast, for from_float().
 	struct float_fields { bool sign; int rawExp; uint32_t rawFrac; };
 	static_assert(sizeof(float) == sizeof(uint32_t) && std::numeric_limits<float>::is_iec559,
-		"microfloat constexpr conversion requires IEEE 754 binary32 float layout "
-		"(1 sign / 8 exp / 23 fraction bits).  On platforms where float is not "
-		"32-bit IEC 559 the constexpr path's bit-field positions would be wrong; "
-		"the runtime path (std::frexp / std::signbit) remains portable.");
+		"microfloat conversion requires IEEE 754 binary32 float layout "
+		"(1 sign / 8 exp / 23 fraction bits): from_float() reads the float's fields.");
 	static constexpr float_fields extract_float_fields(float v) noexcept {
 		uint32_t bits_u = sw::bit_cast<uint32_t>(v);
 		return float_fields{
@@ -601,29 +601,17 @@ public:
 		};
 	}
 
-	// Convert from float with RNE rounding.
-	// Constexpr-safe via std::is_constant_evaluated() dispatch:
-	//   * at runtime  -- std::signbit / std::isinf / std::frexp / std::ldexp
-	//   * at constexpr -- IEEE 754 field extraction via sw::bit_cast,
-	//                     plus cx_ldexp for the subnormal divisor
-	// Both paths converge on the same RNE-rounded encoding.
+	// Convert from float with RNE rounding, from the float's IEEE 754 fields (sw::bit_cast), at run
+	// time and at constant evaluation alike; the subnormal divisor is a compile-time constant.
 	constexpr void from_float(float v) noexcept {
 		// The sign is extracted before the NaN test: a NaN source carries a
 		// sign too, and OCP OFP8 requires the converted NaN to keep it.
-		bool s;
-		bool is_nan;
-		bool is_inf;
-		if (std::is_constant_evaluated()) {
-			float_fields ff = extract_float_fields(v);
-			s = ff.sign;
-			is_nan = (ff.rawExp == 0xFF) && (ff.rawFrac != 0u);
-			is_inf = (ff.rawExp == 0xFF) && (ff.rawFrac == 0u);
-		}
-		else {
-			s = std::signbit(v);
-			is_nan = (v != v);
-			is_inf = std::isinf(v);
-		}
+		// The fields come from the float's bits, at run time as at constant evaluation (#2358):
+		// the frexp/ldexp path it replaced gave the same encodings and cost twice as much.
+		const float_fields source = extract_float_fields(v);
+		const bool s = source.sign;
+		const bool is_nan = (source.rawExp == 0xFF) && (source.rawFrac != 0u);
+		const bool is_inf = (source.rawExp == 0xFF) && (source.rawFrac == 0u);
 
 		if (is_nan) {
 			if constexpr (hasNaN) {
@@ -670,100 +658,28 @@ public:
 		// the other way: the even candidate is 2^16, which e5m2 cannot
 		// represent, so that one really is infinity (universal#1302).
 
-		// Extract exponent and fraction from the float value.
-		// frexp returns frac in [0.5, 1.0), exp such that v = frac * 2^exp.
-		// At constant evaluation we substitute IEEE 754 bit-extraction,
-		// which yields the same (frac, exp) for normal floats:
-		//   frac    = (1 + rawFrac/2^23) / 2     in [0.5, 1)
-		//   exp     = rawExp - 127 + 1            (frexp adds 1 to make
-		//                                          frac < 1)
-		// For subnormal floats the bit-extraction would need a leading-zero
-		// scan; subnormals here are within microfloat's subnormal range only
-		// when the source float is itself subnormal -- a rare path.  We
-		// route the constexpr subnormal-float case through the existing
-		// ldexp-based subnormal branch by computing exp via the raw
-		// exponent and frac via shifted mantissa, exactly as the runtime
-		// std::frexp does.
-		int exp;
-		float frac;
-		if (std::is_constant_evaluated()) {
-			float_fields ff = extract_float_fields(v);
-			if (ff.rawExp == 0) {
-				// Source is a subnormal float.  Reconstruct via cx_ldexp
-				// to match std::frexp semantics: find the leading 1 of
-				// rawFrac, shift to align as 0.5, set exp accordingly.
-				// rawFrac > 0 here (zero already handled).
-				int leading = 22;  // top fraction bit index
-				while (leading >= 0 && ((ff.rawFrac >> leading) & 1u) == 0u) --leading;
-				int shift = 22 - leading;
-				uint32_t aligned = ff.rawFrac << shift;
-				// aligned now has its top bit at position 22, representing
-				// the implicit leading 1 of a frexp-style mantissa.
-				// frac = aligned / 2^23 + 0.5; equivalently aligned has
-				// bit 22 set, lower 22 bits are the fractional part.
-				// Construct frac directly via float bit pattern: exp_field=126
-				// (which gives 2^-1 = 0.5), mantissa = aligned bits 21..0
-				// shifted into the 23-bit field.
-				uint32_t frac_bits = (uint32_t(126) << 23) | (aligned & 0x7FFFFFu);
-				frac = sw::bit_cast<float>(frac_bits);
-				exp = -126 - shift + 1;  // frexp's exp for subnormal source
-			}
-			else {
-				// Normal float: frexp(v) = ((1 + rawFrac/2^23) / 2, rawExp - 127 + 1)
-				// Construct frac with exp_field=126 (-> 2^-1 = 0.5 base),
-				// mantissa = rawFrac.  This equals (1 + rawFrac/2^23)/2
-				// bit-exactly.
-				uint32_t frac_bits = (uint32_t(126) << 23) | ff.rawFrac;
-				frac = sw::bit_cast<float>(frac_bits);
-				exp = ff.rawExp - 127 + 1;
-			}
-		}
-		else {
-			frac = std::frexp(v, &exp);
-		}
-		// We want: v = 1.mantissa * 2^(exp-1)
-		// so our biased_exp = exp - 1 + bias
-		exp -= 1; // now v = (2*frac) * 2^exp, and 2*frac in [1.0, 2.0)
-		float significand = 2.0f * frac; // in [1.0, 2.0)
-
-		int biased_exp = exp + bias;
+		// Round in integers, from the float's fields (#2358). v = m * 2^(E - 23), with m the
+		// 24-bit significand. For a normal float E is the binade; a subnormal float lies below
+		// 2^-126, far under every microfloat's smallest subnormal, so it rounds to zero either way.
+		const float_fields ff = extract_float_fields(v);
+		const uint32_t m = (ff.rawExp == 0) ? ff.rawFrac : (ff.rawFrac | 0x800000u);
+		const int E = (ff.rawExp == 0) ? -126 : ff.rawExp - 127;
+		int biased_exp = E + bias;
 
 		if (biased_exp <= 0) {
-			// Subnormal range
-			// subnormal: v = f * 2^(1-bias) where f = 0.mantissa in [0, 1)
-			float subnormal_divisor;
-			if (std::is_constant_evaluated()) {
-				subnormal_divisor = cx_ldexp(1.0f, 1 - bias);
-			}
-			else {
-				subnormal_divisor = std::ldexp(1.0f, 1 - bias);
-			}
-			float subnormal_frac = v / subnormal_divisor;
-			// subnormal_frac is in [0, 1)
-			// Quantize to fbits bits with RNE
-			float scaled = subnormal_frac * static_cast<float>(1u << fbits);
-			unsigned f_int = rne_round(scaled);
-			if (f_int >= (1u << fbits)) {
-				// Rounded up to smallest normal
-				biased_exp = 1;
-				f_int = 0;
-				_bits = static_cast<uint8_t>((static_cast<unsigned>(biased_exp) << fbits) | f_int);
-			}
-			else {
-				_bits = static_cast<uint8_t>(f_int);
-			}
+			// Subnormal range: the encoding is v / 2^(1 - bias - fbits) rounded to an integer; the
+			// carry out of the subnormals, 1 << fbits, is the smallest normal's encoding
+			const int shift = (23 - static_cast<int>(fbits)) + (1 - biased_exp);
+			_bits = static_cast<uint8_t>(rne_shift(m, shift));
 		}
 		else {
-			// Normal range
-			// significand is in [1.0, 2.0), we need the fractional part
-			float mantissa = significand - 1.0f; // in [0, 1)
-			float scaled = mantissa * static_cast<float>(1u << fbits);
-			unsigned f_int = rne_round(scaled);
-			if (f_int >= (1u << fbits)) {
-				// Carry into exponent
-				f_int = 0;
+			// Normal range: keep fbits of the fraction; a carry to 2^(fbits+1) moves up a binade
+			uint32_t q = rne_shift(m, 23 - static_cast<int>(fbits), fbits > 0u);
+			if (q >= (2u << fbits)) {
+				q >>= 1;
 				biased_exp += 1;
 			}
+			const unsigned f_int = q - (1u << fbits);
 			// Check for overflow after rounding.  What overflow *is* depends on
 			// which encodings the format reserves; what to do about it is the
 			// single policy in setoverflow().
@@ -773,9 +689,11 @@ public:
 				// biased exponent is max_exp_code - 1
 				overflow = (static_cast<unsigned>(biased_exp) >= max_exp_code);
 			}
-			else if constexpr (hasNaN && !hasInf) {
+			else if constexpr (top_special) {
 				// e4m3: the all-ones exponent is normal except for the
-				// all-ones fraction, which is NaN
+				// all-ones fraction, which is the one special value (NaN, or inf
+				// in a format with inf and no NaN). Without fraction bits the
+				// whole top exponent is that special value.
 				overflow = (static_cast<unsigned>(biased_exp) > max_exp_code)
 					|| (static_cast<unsigned>(biased_exp) == max_exp_code && f_int >= fraction_mask);
 			}
@@ -798,14 +716,16 @@ protected:
 	uint8_t _bits;
 
 private:
-	// Round-to-nearest-even helper
-	static constexpr unsigned rne_round(float v) noexcept {
-		unsigned truncated = static_cast<unsigned>(v);
-		float remainder = v - static_cast<float>(truncated);
-		if (remainder > 0.5f) return truncated + 1u;
-		if (remainder < 0.5f) return truncated;
-		// Exactly 0.5: round to even
-		return (truncated & 1u) ? truncated + 1u : truncated;
+	// m / 2^shift rounded to nearest, ties to even, for m < 2^24 and shift >= 1. The tie looks at
+	// the fraction's last bit: when q holds the hidden bit and no fraction bits (fbits == 0), the
+	// fraction is 0, even, so a tie stays (lastBitIsFraction = false).
+	static constexpr uint32_t rne_shift(uint32_t m, int shift, bool lastBitIsFraction = true) noexcept {
+		if (shift >= 25) return 0u;                       // m / 2^shift < 1/2
+		const uint32_t q = m >> shift;
+		const uint32_t remainder = m & ((1u << shift) - 1u);
+		const uint32_t half = 1u << (shift - 1);
+		const bool odd = lastBitIsFraction && (q & 1u) != 0u;
+		return (remainder > half || (remainder == half && odd)) ? q + 1u : q;
 	}
 
 	// microfloat - microfloat logic comparisons
@@ -819,6 +739,23 @@ private:
 	// literal - microfloat logic comparisons
 	template<unsigned n, unsigned e, bool i, bool na, bool s>
 	friend constexpr bool operator==(float lhs, microfloat<n,e,i,na,s> rhs);
+};
+
+template<unsigned nbits, unsigned es, bool hasInf, bool hasNaN, bool isSaturating>
+struct microfloat_decode_table<microfloat<nbits, es, hasInf, hasNaN, isSaturating>> {
+	using Microfloat = microfloat<nbits, es, hasInf, hasNaN, isSaturating>;
+	struct table { float v[1u << nbits]; };
+	static constexpr table build() noexcept {
+		table t{};
+		for (unsigned code = 0; code < (1u << nbits); ++code) {
+			Microfloat a{};
+			a.setbits(code);
+			t.v[code] = a.decode_value();
+		}
+		return t;
+	}
+	static constexpr table data = build();
+	static constexpr const float* values = data.v;
 };
 
 ////////////////////////    functions   /////////////////////////////////
@@ -871,89 +808,39 @@ inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, microfloat<n,e,i,na
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // microfloat - literal binary logic operators
 //
-// All overloads short-circuit a float NaN operand BEFORE narrowing to
-// microfloat.  For instantiations with hasNaN == false, from_float(NaN)
-// collapses to zero, which would erase the IEEE 754 NaN-comparison
-// contract (the "all relational ops false / != true" rule) -- mf == NaN
-// would silently become mf == 0.  CodeRabbit catch on PR #811.
+// Exact (#2358, the rule posit took in #2323): every microfloat value is exact in float, so the
+// comparison is float(lhs) <op> rhs, with IEEE semantics for NaN, inf and -0. The literal used to
+// be rounded into the microfloat first, so values that differ compared equal (e4m3(1) == 1.01f),
+// and a saturating or fn format made maxpos equal to, or unordered with, every larger number
+// (e2m1(6) == 100.0f, e4m3(448) < 1000.0f was false).
 
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return false;  // float NaN: == always false
-	return operator==(lhs, microfloat<n,e,i,na,s>(rhs));
-}
+inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() == rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator!=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() != rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() < rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() > rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() <= rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, float rhs) { return lhs.to_float() >= rhs; }
+
+// literal - microfloat binary logic operators
 
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator!=(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return true;   // float NaN: != always true
-	return !operator==(lhs, microfloat<n,e,i,na,s>(rhs));
-}
-
+inline constexpr bool operator==(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs == rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return false;  // float NaN: ordering always false
-	return operator<(lhs, microfloat<n,e,i,na,s>(rhs));
-}
-
+inline constexpr bool operator!=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs != rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return false;
-	return operator<(microfloat<n,e,i,na,s>(rhs), lhs);
-}
-
+inline constexpr bool operator<(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs < rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return false;
-	return operator<(lhs, microfloat<n,e,i,na,s>(rhs)) || operator==(lhs, microfloat<n,e,i,na,s>(rhs));
-}
-
+inline constexpr bool operator>(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs > rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, float rhs) {
-	if (rhs != rhs) return false;
-	// NaN-safe via operator> + operator== (see microfloat-microfloat
-	// operator>= for the !operator< trap rationale).
-	return operator>(lhs, microfloat<n,e,i,na,s>(rhs)) || operator==(lhs, microfloat<n,e,i,na,s>(rhs));
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal - microfloat binary logic operators (symmetric NaN-safety)
-
+inline constexpr bool operator<=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs <= rhs.to_float(); }
 template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator==(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return false;
-	return operator==(microfloat<n,e,i,na,s>(lhs), rhs);
-}
-
-template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator!=(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return true;
-	return !operator==(microfloat<n,e,i,na,s>(lhs), rhs);
-}
-
-template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return false;
-	return operator<(microfloat<n,e,i,na,s>(lhs), rhs);
-}
-
-template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return false;
-	return operator<(rhs, microfloat<n,e,i,na,s>(lhs));
-}
-
-template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator<=(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return false;
-	return operator<(microfloat<n,e,i,na,s>(lhs), rhs) || operator==(microfloat<n,e,i,na,s>(lhs), rhs);
-}
-
-template<unsigned n, unsigned e, bool i, bool na, bool s>
-inline constexpr bool operator>=(float lhs, microfloat<n,e,i,na,s> rhs) {
-	if (lhs != lhs) return false;
-	// NaN-safe (see microfloat-microfloat operator>= for the rationale).
-	return operator>(microfloat<n,e,i,na,s>(lhs), rhs) || operator==(microfloat<n,e,i,na,s>(lhs), rhs);
-}
+inline constexpr bool operator>=(float lhs, microfloat<n,e,i,na,s> rhs) { return lhs >= rhs.to_float(); }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // microfloat - microfloat binary arithmetic operators
@@ -988,48 +875,48 @@ inline constexpr microfloat<n,e,i,na,s> operator/(microfloat<n,e,i,na,s> lhs, mi
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 // microfloat - literal binary arithmetic operators
+//
+// The literal is not rounded into the microfloat first (#2358): e4m3(-448) + 500.0f was NaN, since
+// 500 overflows e4m3, where the sum is 52. The operation runs in double and rounds once. A sum or
+// product of a microfloat and a float is exact in double near every microfloat rounding boundary,
+// and a quotient that is not exact stays well clear of the boundaries, so the double result rounds
+// to the microfloat as the exact result would (the double goes through the same round-to-odd
+// narrowing as any double source).
 
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator+(microfloat<n,e,i,na,s> lhs, float rhs) {
-	return operator+(lhs, microfloat<n,e,i,na,s>(rhs));
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs.to_float()) + static_cast<double>(rhs));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator-(microfloat<n,e,i,na,s> lhs, float rhs) {
-	return operator-(lhs, microfloat<n,e,i,na,s>(rhs));
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs.to_float()) - static_cast<double>(rhs));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator*(microfloat<n,e,i,na,s> lhs, float rhs) {
-	return operator*(lhs, microfloat<n,e,i,na,s>(rhs));
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs.to_float()) * static_cast<double>(rhs));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator/(microfloat<n,e,i,na,s> lhs, float rhs) {
-	return operator/(lhs, microfloat<n,e,i,na,s>(rhs));
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs.to_float()) / static_cast<double>(rhs));
 }
 
-//////////////////////////////////////////////////////////////////////////////////////////////////////
 // literal - microfloat binary arithmetic operators
 
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator+(float lhs, microfloat<n,e,i,na,s> rhs) {
-	return operator+(microfloat<n,e,i,na,s>(lhs), rhs);
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs) + static_cast<double>(rhs.to_float()));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator-(float lhs, microfloat<n,e,i,na,s> rhs) {
-	return operator-(microfloat<n,e,i,na,s>(lhs), rhs);
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs) - static_cast<double>(rhs.to_float()));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator*(float lhs, microfloat<n,e,i,na,s> rhs) {
-	return operator*(microfloat<n,e,i,na,s>(lhs), rhs);
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs) * static_cast<double>(rhs.to_float()));
 }
-
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator/(float lhs, microfloat<n,e,i,na,s> rhs) {
-	return operator/(microfloat<n,e,i,na,s>(lhs), rhs);
+	return microfloat<n,e,i,na,s>(static_cast<double>(lhs) / static_cast<double>(rhs.to_float()));
 }
 
 }} // namespace sw::universal

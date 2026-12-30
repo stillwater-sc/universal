@@ -63,6 +63,8 @@ Tensor scale (float32, external)
 4. Round to nearest e4m3: `block_scale = round_to_e4m3(raw_scale)` (not floor!)
 5. Scale each element: `element[i] = round_to_e2m1(prescaled[i] / block_scale)`
 
+A non-saturating element or scale type clamps (#2358). When the scale rounds down, the largest element lands above `elem_max`; it clips to the element's maxpos, as #1302 decided for the block scale, where an `e4m3fn` element would have been NaN and an `e5m2` one inf. A raw scale past the scale type's maxpos clips to that maxpos too, so a finite block never gets a NaN or infinite scale.
+
 ### Dequantization (nvblock → float)
 
 ```

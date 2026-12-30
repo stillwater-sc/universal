@@ -93,6 +93,8 @@ Dot product of two mxblocks accumulates in FP32:
 result = scale_a × scale_b × Σ(element_a[i] × element_b[i])
 ```
 
+The two scales are applied together, as `2^(e_a + e_b)` in double, and the result is rounded to float once (#2358). Forming `scale_a × scale_b` in float first overflowed or underflowed for scales near `2^±127` whose result is a finite float.
+
 ## How to Use It
 
 ### Include

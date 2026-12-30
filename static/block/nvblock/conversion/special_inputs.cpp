@@ -15,6 +15,8 @@
 //   - a tensor scale of 0 gives the zero block.
 //   - an amax so small that amax / 6 rounds to 0 in e4m3 gets the smallest e4m3 scale, 2^-9: the
 //     scale is never 0, so nothing divides by it.
+//   - non-saturating element and scale types clamp to their maxpos (#2358), and nvblock_range()
+//     reports the smallest value as scale minpos times element minpos.
 #include <universal/utility/directives.hpp>
 #include <universal/number/nvblock/nvblock.hpp>
 #include <universal/verification/test_suite.hpp>
@@ -119,6 +121,61 @@ namespace {
 		return fails;
 	}
 
+	// Non-saturating element and scale types clamp (#2358). The scale is amax / elem_max rounded
+	// to nearest; when it rounds down the largest element lands above elem_max, and e4m3fn made it
+	// a NaN, e5m2 an inf. A scale past the scale type's maxpos made the scale NaN or inf, and an
+	// infinite scale times a zero element dequantized to NaN.
+	template<typename NV>
+	int VerifyClamped(const float* x, std::size_t n, float expected0, bool reportTestCases, const char* tag) {
+		NV block;
+		float out[NV::blockSize];
+		block.quantize(x, 1.0f, n);
+		block.dequantize(out, 1.0f, n);
+		bool ok = !block.block_scale().isnan() && !block.block_scale().isinf() && out[0] == expected0;
+		for (std::size_t i = 0; i < n; ++i) ok = ok && std::isfinite(out[i]) && !block.element(i).isnan() && !block.element(i).isinf();
+		if (!ok) {
+			if (reportTestCases) {
+				std::cerr << "FAIL: " << tag << " {" << x[0] << ", " << x[1] << "} gives scale " << float(block.block_scale())
+				          << " and {" << out[0] << ", " << out[1] << "}, expected " << expected0 << " and finite values\n";
+			}
+			return 1;
+		}
+		return 0;
+	}
+
+	int VerifyNonSaturatingTypes(bool reportTestCases) {
+		using namespace sw::universal;
+		int fails = 0;
+		{   // amax/448 = 1.06 rounds down to scale 1: 475 is above e4m3's 448 and clamps to it
+			const float x[2] = { 475.0f, 1.0f };
+			fails += VerifyClamped<nvblock<e4m3fn, 16, e4m3_saturating>>(x, 2, 448.0f, reportTestCases, "nvblock<e4m3fn,16,e4m3_saturating>");
+		}
+		{   // amax/57344 rounds down to scale 1: 64225 is above e5m2's 57344 and clamps to it
+			const float x[2] = { 64225.0f, 1.0f };
+			fails += VerifyClamped<nvblock<e5m2, 16, e5m2>>(x, 2, 57344.0f, reportTestCases, "nvblock<e5m2,16,e5m2>");
+		}
+		{   // amax/6 = 500 overflows e4m3fn: the scale clamps to 448, the element to 6
+			const float x[2] = { 3000.0f, 1.0f };
+			fails += VerifyClamped<nvblock<e2m1, 16, e4m3fn>>(x, 2, 448.0f * 6.0f, reportTestCases, "nvblock<e2m1,16,e4m3fn>");
+		}
+		{   // amax/6 = 1.7e5 overflows e5m2 to inf: the scale clamps to 57344, and the zero elements stay 0
+			const float x[3] = { 1e6f, 1.0f, 0.0f };
+			fails += VerifyClamped<nvblock<e2m1, 16, e5m2>>(x, 3, 57344.0f * 6.0f, reportTestCases, "nvblock<e2m1,16,e5m2>");
+		}
+		return fails;
+	}
+
+	// the smallest block value is the scale's minpos times the element's (#2358: it left out the element)
+	int VerifyRangeReport(bool reportTestCases) {
+		using namespace sw::universal;
+		const std::string report = nvblock_range<e2m1, 16, e4m3_saturating>();
+		if (report.find("min = 2^-10.0") == std::string::npos) {
+			if (reportTestCases) std::cerr << "FAIL: nvblock_range() reports " << report << ", expected min = 2^-10.0\n";
+			return 1;
+		}
+		return 0;
+	}
+
 }  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
@@ -160,6 +217,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyInfInput(reportTestCases), test_tag, "inf input");
 	nrOfFailedTestCases += ReportTestResult(VerifyZeroTensorScale(reportTestCases), test_tag, "tensor scale 0");
 	nrOfFailedTestCases += ReportTestResult(VerifyTinyAmax(reportTestCases), test_tag, "tiny amax");
+	nrOfFailedTestCases += ReportTestResult(VerifyNonSaturatingTypes(reportTestCases), "nvblock", "non-saturating types clamp");
+	nrOfFailedTestCases += ReportTestResult(VerifyRangeReport(reportTestCases), "nvblock", "range report");
 #endif
 
 #if REGRESSION_LEVEL_2

@@ -162,7 +162,13 @@ public:
 		for (size_t i = 0; i < BlockSize; ++i) {
 			sum += get_element_float(i) * rhs.get_element_float(i);
 		}
-		return _scale.to_float() * rhs._scale.to_float() * sum;
+		// Apply both scales at once, as 2^(ea + eb), in double, and round to float once (#2358).
+		// The product of the two scales was formed in float first, so scales of 2^119 and 2^12 gave
+		// inf and scales of 2^-127 and 2^-28 gave 0, for finite results. ea + eb lies in
+		// [-254, 254], a normal double, so the scaling is exact and only the final cast rounds.
+		const int scale_exp = _scale.exponent() + rhs._scale.exponent();
+		const double two_to_scale = sw::bit_cast<double>(static_cast<std::uint64_t>(scale_exp + 1023) << 52);
+		return static_cast<float>(static_cast<double>(sum) * two_to_scale);
 	}
 
 	// accessors
