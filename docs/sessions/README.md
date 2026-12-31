@@ -60,6 +60,10 @@ Either way the wording is the document's, not a paraphrase.
 
 #### December
 
+- **2026-12-31**: [zfpblock Reversible Mode through ZFP's Lossless Pipeline (issue #2363)](./2026-12-31_zfp_reversible_2363.md)
+  - Status: #2363 closed -- PR #2366 merged (c97808787)
+- **2026-12-30**: [QA Sweep #2357, Block Formats and Tapered Follow-ups](./2026-12-30_block_sweep_2357.md)
+  - Status: sweep complete -- three tracking issues closed by PRs #2361, #2362 and #2364; #2363 filed
 - **2026-12-29**: [The MSVC Floor-Division Miscompile behind bposit encode (issue #2342)](./2026-12-29_msvc_floor_division_2342.md)
   - Status: cause found (MSVC 19.52 optimizer bug) -- PR #2355 merged; the Microsoft report is pending
 - **2026-12-29**: [bpst_correct_rounding under the UBSan Timeout (issue #2345)](./2026-12-29_bpst_correct_rounding_ubsan.md)
