@@ -802,4 +802,194 @@ constexpr size_t decode_block(const uint8_t* buffer, size_t max_bytes,
 	return maxbits > 0 ? maxbits : stream.total_bits();
 }
 
+// ============================================================
+// Reversible (lossless) pipeline (#2363)
+//
+// LLNL ZFP's reversible algorithm, in Universal's own block format (the user's decision on #2363):
+//   float[4^d] -> block-float (when it reproduces the block) or the bit patterns as monotone
+//   integers -> Lorenzo lifting -> reorder -> negabinary -> the bit planes down to the lowest set bit
+// Every step is a bijection on the integers, the lifting in wrapping (unsigned) arithmetic, so the
+// round trip is exact for every block: -0, subnormals, inf and NaN payloads included. The lossy
+// pipeline's lifting shifts bits out, which is why reversible mode stored most blocks raw before.
+//
+// Block layout (reversible mode only; the mode is known to the decoder):
+//   2 bits        0: every bit pattern zero, nothing follows
+//                 1: block-float path, ebits of biased exponent follow
+//                 2: bit-pattern path
+//                 3: raw, the N bit patterns follow (when the coded block is not smaller)
+//   pbits bits    the coded plane count p - 1 (5 bits for float, 6 for double), paths 1 and 2
+//   bit planes    the top p planes of the negabinary coefficients, by encode_bitplanes
+// ============================================================
+
+// Lorenzo (finite difference) lifting, ZFP's rev_fwd_lift: exact and invertible modulo 2^W
+template<typename UInt>
+constexpr void rev_fwd_lift(UInt* p, unsigned s) {
+	UInt x = p[0*s], y = p[1*s], z = p[2*s], w = p[3*s];
+	w -= z; z -= y; y -= x;
+	w -= z; z -= y;
+	w -= z;
+	p[0*s] = x; p[1*s] = y; p[2*s] = z; p[3*s] = w;
+}
+
+template<typename UInt>
+constexpr void rev_inv_lift(UInt* p, unsigned s) {
+	UInt x = p[0*s], y = p[1*s], z = p[2*s], w = p[3*s];
+	w += z;
+	z += y; w += z;
+	y += x; z += y; w += z;
+	p[0*s] = x; p[1*s] = y; p[2*s] = z; p[3*s] = w;
+}
+
+// separable, x then y then z, as fwd_xform
+template<typename UInt, unsigned Dim>
+constexpr void rev_fwd_xform(UInt* b) {
+	if constexpr (Dim == 1) {
+		rev_fwd_lift(b, 1);
+	} else if constexpr (Dim == 2) {
+		for (unsigned y = 0; y < 4; ++y) rev_fwd_lift(b + 4 * y, 1);
+		for (unsigned x = 0; x < 4; ++x) rev_fwd_lift(b + x, 4);
+	} else {
+		for (unsigned z = 0; z < 4; ++z) for (unsigned y = 0; y < 4; ++y) rev_fwd_lift(b + 4 * y + 16 * z, 1);
+		for (unsigned z = 0; z < 4; ++z) for (unsigned x = 0; x < 4; ++x) rev_fwd_lift(b + x + 16 * z, 4);
+		for (unsigned y = 0; y < 4; ++y) for (unsigned x = 0; x < 4; ++x) rev_fwd_lift(b + x + 4 * y, 16);
+	}
+}
+
+// z, then y, then x: the forward steps undone in reverse order
+template<typename UInt, unsigned Dim>
+constexpr void rev_inv_xform(UInt* b) {
+	if constexpr (Dim == 1) {
+		rev_inv_lift(b, 1);
+	} else if constexpr (Dim == 2) {
+		for (unsigned x = 0; x < 4; ++x) rev_inv_lift(b + x, 4);
+		for (unsigned y = 0; y < 4; ++y) rev_inv_lift(b + 4 * y, 1);
+	} else {
+		for (unsigned y = 0; y < 4; ++y) for (unsigned x = 0; x < 4; ++x) rev_inv_lift(b + x + 4 * y, 16);
+		for (unsigned z = 0; z < 4; ++z) for (unsigned x = 0; x < 4; ++x) rev_inv_lift(b + x + 16 * z, 4);
+		for (unsigned z = 0; z < 4; ++z) for (unsigned y = 0; y < 4; ++y) rev_inv_lift(b + 4 * y + 16 * z, 1);
+	}
+}
+
+// a float's bit pattern as an integer that orders like the value, ZFP's rev_fwd_reinterpret: a
+// negative pattern's magnitude bits are flipped (sign-magnitude to two's complement). An involution.
+template<typename UInt>
+constexpr UInt rev_monotone(UInt u) {
+	constexpr unsigned W = CHAR_BIT * sizeof(UInt);
+	constexpr UInt magnitude = ~UInt(0) >> 1;
+	return (u >> (W - 1)) ? (u ^ magnitude) : u;
+}
+
+// the plane count p - 1 field: 5 bits for 32 planes, 6 for 64
+template<typename Real>
+constexpr unsigned zfp_rev_pbits() { return sizeof(Real) == 4 ? 5u : 6u; }
+
+// the raw size of a reversible block: the 2-bit code and the N bit patterns
+template<typename Real, unsigned Dim>
+constexpr size_t zfp_rev_raw_bits() {
+	return 2u + zfp_block_size<Dim>::value * (CHAR_BIT * sizeof(Real));
+}
+
+// Encode a block losslessly; returns the bits written
+template<typename Real, unsigned Dim>
+constexpr size_t encode_reversible_block(const Real* fblock, uint8_t* buffer, size_t max_bytes) {
+	using Traits = zfp_type_traits<Real>;
+	using Int = typename Traits::Int;
+	using UInt = typename Traits::UInt;
+	constexpr size_t N = zfp_block_size<Dim>::value;
+	constexpr unsigned W = CHAR_BIT * sizeof(UInt);
+	constexpr size_t raw_bits = zfp_rev_raw_bits<Real, Dim>();
+
+	UInt bits[N]{};
+	UInt any = 0;
+	for (size_t i = 0; i < N; ++i) { bits[i] = std::bit_cast<UInt>(fblock[i]); any |= bits[i]; }
+
+	zfp_bitstream stream(buffer, max_bytes);
+	if (any == 0) { stream.write_bits(0, 2); return stream.total_bits(); }
+
+	// the block-float path when the cast reproduces every bit pattern (ZFP's choice), else the patterns
+	UInt ublock[N]{};
+	unsigned path = 2;
+	int emax = 0;
+	if (!zfp_has_nonfinite<Real, N>(fblock)) {
+		Int iblock[N]{};
+		emax = fwd_cast<Real, N>(fblock, iblock);
+		Real back[N]{};
+		inv_cast<Real, N>(iblock, back, emax);
+		bool exact = true;
+		for (size_t i = 0; i < N; ++i) exact = exact && std::bit_cast<UInt>(back[i]) == bits[i];
+		if (exact) {
+			path = 1;
+			for (size_t i = 0; i < N; ++i) ublock[i] = static_cast<UInt>(iblock[i]);
+		}
+	}
+	if (path == 2) for (size_t i = 0; i < N; ++i) ublock[i] = rev_monotone(bits[i]);
+
+	rev_fwd_xform<UInt, Dim>(ublock);
+	const auto& perm = zfp_perm<Dim>();
+	UInt coded[N]{};
+	UInt planes = 0;
+	for (size_t i = 0; i < N; ++i) {
+		coded[i] = int2uint<Int, UInt>(static_cast<Int>(ublock[perm[i]]));
+		planes |= coded[i];
+	}
+	// the planes from the top down to the lowest set bit; the trailing zero planes are not coded
+	const unsigned prec = (planes == 0) ? 1u : W - zfp_ctzll(static_cast<uint64_t>(planes));
+
+	stream.write_bits(path, 2);
+	if (path == 1) stream.write_bits(static_cast<unsigned>(emax + Traits::ebias), Traits::ebits);
+	stream.write_bits(prec - 1u, zfp_rev_pbits<Real>());
+	const size_t header = stream.total_bits();
+	encode_bitplanes<UInt, N>(stream, coded, prec, raw_bits - header);
+	if (stream.total_bits() < raw_bits) return stream.total_bits();
+
+	// not smaller than the bit patterns: store them
+	zfp_bitstream raw(buffer, max_bytes);
+	raw.write_bits(3, 2);
+	for (size_t i = 0; i < N; ++i) raw.write_bits(static_cast<uint64_t>(bits[i]), W);
+	return raw.total_bits();
+}
+
+// Decode a block that encode_reversible_block wrote; returns the bits read
+template<typename Real, unsigned Dim>
+constexpr size_t decode_reversible_block(const uint8_t* buffer, size_t max_bytes, Real* fblock) {
+	using Traits = zfp_type_traits<Real>;
+	using Int = typename Traits::Int;
+	using UInt = typename Traits::UInt;
+	constexpr size_t N = zfp_block_size<Dim>::value;
+	constexpr unsigned W = CHAR_BIT * sizeof(UInt);
+	constexpr size_t raw_bits = zfp_rev_raw_bits<Real, Dim>();
+
+	zfp_bitstream stream(buffer, max_bytes);
+	const unsigned path = static_cast<unsigned>(stream.read_bits(2));
+	if (path == 0) {
+		for (size_t i = 0; i < N; ++i) fblock[i] = Real(0);
+		return stream.total_bits();
+	}
+	if (path == 3) {
+		for (size_t i = 0; i < N; ++i) fblock[i] = std::bit_cast<Real>(static_cast<UInt>(stream.read_bits(W)));
+		return stream.total_bits();
+	}
+	int emax = 0;
+	if (path == 1) emax = static_cast<int>(stream.read_bits(Traits::ebits)) - Traits::ebias;
+	const unsigned prec = static_cast<unsigned>(stream.read_bits(zfp_rev_pbits<Real>())) + 1u;
+	const size_t header = stream.total_bits();
+	UInt coded[N]{};
+	decode_bitplanes<UInt, N>(stream, coded, prec, raw_bits - header);
+
+	UInt ublock[N]{};
+	const auto& perm = zfp_perm<Dim>();
+	for (size_t i = 0; i < N; ++i) ublock[perm[i]] = static_cast<UInt>(uint2int<Int, UInt>(coded[i]));
+	rev_inv_xform<UInt, Dim>(ublock);
+
+	if (path == 1) {
+		Int iblock[N]{};
+		for (size_t i = 0; i < N; ++i) iblock[i] = static_cast<Int>(ublock[i]);
+		inv_cast<Real, N>(iblock, fblock, emax);
+	}
+	else {
+		for (size_t i = 0; i < N; ++i) fblock[i] = std::bit_cast<Real>(rev_monotone(ublock[i]));
+	}
+	return stream.total_bits();
+}
+
 }} // namespace sw::universal

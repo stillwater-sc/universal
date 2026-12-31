@@ -43,21 +43,43 @@ using zfp3d = zfpblock<double, 3>;   // 3D double blocks
 | `fixed_rate` | Bits per value | Constant bitstream size; predictable memory. A rate below the header + 4 bits (13 bits per block for float, 16 for double), a negative rate and a NaN are clamped up to it; a rate past the raw block size is capped there. At very low rates a block can still decode to zero, as in the ZFP reference |
 | `fixed_precision` | Max bit planes | The top bit planes of each block's coefficients. The parameter is clamped to [0, precision_bits]: a negative value and a NaN give 0, which codes the header only and decodes to zero, and a value past precision_bits codes every plane (#2359) |
 | `fixed_accuracy` | Error tolerance | Absolute error bound per value: each block codes `emax - floor(log2(tol)) + 2 (Dim + 1)` planes, ZFP's rule |
-| `reversible` | Lossless | Exact round-trip, bit for bit: a block the transform does not reproduce exactly is stored raw |
+| `reversible` | Lossless | Exact round-trip, bit for bit, through ZFP's reversible pipeline: every block, inf and NaN payloads included (#2363) |
 
-Reversible mode is lossless, not a compressor for arbitrary data. The full-precision transform
-reproduces only some blocks bit for bit, so most blocks of unrelated values are stored raw, with a
-9-bit header: 137 bits for a `zfpblock<float, 1>` of 4 floats, against 128 bits uncompressed. In a
-sample of 10,000 blocks of uniform random floats, 9,996 took 128 bits or more. Low-precision data
-compresses: `{0.1f, 0.2f, 0.3f, 0.4f}` takes 111 bits (#2113). Smooth data rarely does: none of 200
-float 3D blocks of `sin(0.1 i + t)` came out below the 2057 raw bits. The lossy pipeline's
-block-float step and its lifting, which shifts bits out, do not reproduce such blocks, which are
-then stored raw. LLNL ZFP's reversible mode uses a separate integer pipeline, with a lossless
-lifting and no block-float step. Adding that pipeline is tracked in #2363.
+Reversible mode follows LLNL ZFP's reversible algorithm (#2363). Each step is a bijection on the
+integers, so every block round-trips bit for bit:
+
+1. **To integers:** the block-float step is used when it reproduces every bit pattern, as for
+   low-precision or narrow-range data. Otherwise the float bit patterns are taken as integers, with a
+   negative pattern's magnitude bits flipped so that they order like the values.
+2. **Lifting:** a Lorenzo (finite-difference) transform in wrapping integer arithmetic, instead of
+   the lossy lifting, which shifts bits out.
+3. **Planes:** the negabinary coefficients are coded from the top plane down to the lowest set bit,
+   and the plane count is stored in 5 bits (float) or 6 (double).
+4. **Raw fallback:** a block whose coded form is not smaller than its bit patterns is stored raw.
+
+The block format is Universal's own, with a 2-bit block code (zero, block-float, bit patterns, raw),
+so LLNL zfp cannot read it. The user decided this on #2363: the lossy stream is not ZFP's either.
+
+Smooth fields compress losslessly. For a 16^3 sample, as the ratio of uncompressed to compressed bits:
+
+| field | float | double |
+|---|---|---|
+| `sin(0.1x) cos(0.1y) cos(0.1z)` | 1.73 | 1.43 |
+| `1 + 0.1 sin cos cos` | 2.45 | 1.69 |
+| `300 + 5 sin(0.05x + 0.03y) + 0.01z` | 2.77 | 5.09 |
+| `exp(-0.01 r^2)` | 1.70 | 1.35 |
+
+Before #2363, every one of these blocks was stored raw. Data that is not smooth across the block
+still does not compress:
+- Uniform random floats come out within a few bits of their raw size.
+- `sin(0.1 i + t)` over a 3D block's linear index is a 1D signal folded into 3D. It steps 1.6 rad
+  along z and changes sign inside nearly every block, and stays at the raw size.
+
+Low-precision data codes small: `{0.1f, 0.2f, 0.3f, 0.4f}` takes 102 bits, against 128 uncompressed.
 
 ### Special values
 
-ZFP's transform cannot represent inf or NaN. A block containing either is stored raw, as its IEEE bit patterns, in every mode, and round-trips exactly, and it is encoded once (#2113). When a fixed rate is too small to hold the raw block, the block decodes as all NaN. A block of subnormal magnitudes uses the smallest block exponent, as in the ZFP reference.
+ZFP's lossy transform cannot represent inf or NaN. In the lossy modes a block containing either is stored raw, as its IEEE bit patterns, and round-trips exactly, and it is encoded once (#2113). In reversible mode such a block goes through the reversible pipeline like any other, since its bit patterns are integers: a smooth block with one NaN still compresses, and the NaN's payload comes back (#2363). When a fixed rate is too small to hold the raw block, the block decodes as all NaN. A block of subnormal magnitudes uses the smallest block exponent, as in the ZFP reference.
 
 ### Key Properties
 

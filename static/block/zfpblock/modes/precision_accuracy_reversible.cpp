@@ -12,6 +12,9 @@
 //     planes, ZFP's rule, which keeps every error within the tolerance.
 //   - reversible was the lossy pipeline at full precision: 0.1f came back as 0.099999994. A block the
 //     pipeline does not reproduce bit for bit is stored raw.
+// #2363: reversible mode has its own pipeline, ZFP's reversible algorithm: block-float or the bit
+//   patterns as monotone integers, Lorenzo lifting, the planes down to the lowest set bit. It is exact
+//   by construction, and smooth fields compress: before, no 3D float block of one came out below raw.
 //   - the non-rate modes were padded to their worst case (137 bits for 4 floats); only a fixed rate pads.
 // The references are the input itself: a bound on the error for precision and accuracy, equality of the
 // bit patterns for reversible.
@@ -21,6 +24,7 @@
 #include <universal/verification/test_suite.hpp>
 
 #include <bit>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -187,6 +191,113 @@ int VerifyReversible(unsigned samples, bool reportTestCases) {
 	return fails;
 }
 
+// the reversible pipeline's integer steps (#2363): Lorenzo lifting inverts exactly, exhaustively on
+// [-8, 7]^4 and at random over the full range, with wraparound; rev_monotone is an involution that
+// orders the bit patterns of finite values as the values (-0 just below +0)
+template<typename Real>
+int VerifyReversibleSteps(bool reportTestCases) {
+	using namespace sw::universal;
+	using UInt = typename zfp_type_traits<Real>::UInt;
+	using Int = typename zfp_type_traits<Real>::Int;
+	int fails = 0;
+	auto lift_ok = [](UInt a, UInt b, UInt c, UInt d) {
+		UInt p[4] = { a, b, c, d };
+		rev_fwd_lift(p, 1);
+		rev_inv_lift(p, 1);
+		return p[0] == a && p[1] == b && p[2] == c && p[3] == d;
+	};
+	for (int a = -8; a < 8; ++a) for (int b = -8; b < 8; ++b) for (int c = -8; c < 8; ++c) for (int d = -8; d < 8; ++d)
+		if (!lift_ok(UInt(Int(a)), UInt(Int(b)), UInt(Int(c)), UInt(Int(d)))) ++fails;
+	{   // a transform that is not just the identity: the third difference of 0, 1, 8, 27 is 6
+		UInt p[4] = { 0, 1, 8, 27 };
+		rev_fwd_lift(p, 1);
+		if (!(p[0] == 0 && p[1] == 1 && p[2] == 6 && p[3] == 6)) ++fails;
+	}
+	std::mt19937_64 rng(2363);
+	for (int t = 0; t < 100000; ++t) if (!lift_ok(UInt(rng()), UInt(rng()), UInt(rng()), UInt(rng()))) ++fails;
+	for (int t = 0; t < 100000; ++t) {
+		const UInt u = UInt(rng());
+		if (rev_monotone(rev_monotone(u)) != u) ++fails;
+		Real x = std::bit_cast<Real>(u), y = std::bit_cast<Real>(UInt(rng()));
+		if (!(x == x) || !(y == y) || x == y) continue;   // NaN, or equal values (+-0)
+		const bool less = static_cast<Int>(rev_monotone(std::bit_cast<UInt>(x))) < static_cast<Int>(rev_monotone(std::bit_cast<UInt>(y)));
+		if (less != (x < y)) {
+			if (reportTestCases && fails < 5) std::cerr << "FAIL: rev_monotone orders " << x << " and " << y << " wrongly\n";
+			++fails;
+		}
+	}
+	if (!(static_cast<Int>(rev_monotone(std::bit_cast<UInt>(-Real(0)))) < static_cast<Int>(rev_monotone(std::bit_cast<UInt>(Real(0)))))) ++fails;
+	if (fails && reportTestCases) std::cerr << "FAIL: reversible integer steps: " << fails << '\n';
+	return fails;
+}
+
+// reversible mode compresses smooth 3D fields losslessly (#2363): every 4x4x4 block of a 16^3 sample
+// comes out below the raw size and bit for bit, and the field's ratio is at least about 85% of the
+// one measured when this was written. Before, the lossy pipeline did not reproduce such blocks and
+// stored every one of them raw (ratio 0.996 or below).
+template<typename Real>
+int VerifyReversibleCompresses(bool reportTestCases) {
+	using namespace sw::universal;
+	using UInt = typename zfp_type_traits<Real>::UInt;
+	constexpr bool isFloat = sizeof(Real) == 4;
+	struct Field { const char* name; double (*f)(double, double, double); double minRatio; };
+	const Field fields[] = {
+		{ "sin(0.1x) cos(0.1y) cos(0.1z)", [](double x, double y, double z) { return std::sin(0.1 * x) * std::cos(0.1 * y) * std::cos(0.1 * z); }, isFloat ? 1.5 : 1.25 },
+		{ "1 + 0.1 sin cos cos",           [](double x, double y, double z) { return 1.0 + 0.1 * std::sin(0.1 * x) * std::cos(0.1 * y) * std::cos(0.1 * z); }, isFloat ? 2.1 : 1.45 },
+		{ "300 + 5 sin(0.05x + 0.03y) + 0.01z", [](double x, double y, double z) { return 300.0 + 5.0 * std::sin(0.05 * x + 0.03 * y) + 0.01 * z; }, isFloat ? 2.4 : 4.3 },
+		{ "exp(-0.01 r^2)",                [](double x, double y, double z) { return std::exp(-0.01 * ((x - 8) * (x - 8) + (y - 8) * (y - 8) + (z - 8) * (z - 8))); }, isFloat ? 1.45 : 1.15 },
+	};
+	constexpr size_t raw = 64u * CHAR_BIT * sizeof(Real);   // the uncompressed bits of a block
+	int fails = 0;
+	for (const Field& fd : fields) {
+		size_t total = 0, n = 0;
+		bool allBelow = true, exact = true;
+		for (int bz = 0; bz < 4; ++bz) for (int by = 0; by < 4; ++by) for (int bx = 0; bx < 4; ++bx) {
+			Real x[64], y[64];
+			for (int k = 0; k < 4; ++k) for (int j = 0; j < 4; ++j) for (int i = 0; i < 4; ++i)
+				x[i + 4 * j + 16 * k] = Real(fd.f(4 * bx + i, 4 * by + j, 4 * bz + k));
+			zfpblock<Real, 3> b;
+			const size_t bits = b.compress_reversible(x);
+			b.decompress(y);
+			total += bits;
+			++n;
+			allBelow = allBelow && bits < raw;
+			for (int i = 0; i < 64; ++i) exact = exact && std::bit_cast<UInt>(y[i]) == std::bit_cast<UInt>(x[i]);
+		}
+		const double ratio = double(n * raw) / double(total);
+		if (!allBelow || !exact || !(ratio >= fd.minRatio)) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: reversible " << (isFloat ? "float" : "double") << " 3D " << fd.name << ": ratio " << ratio << " (want >= " << fd.minRatio << ")" << (allBelow ? "" : ", a block not below raw") << (exact ? "" : ", not bit-exact") << '\n';
+		}
+	}
+	return fails;
+}
+
+// a block with inf or NaN goes through the reversible pipeline, as the user decided on #2363: its bit
+// patterns are integers like any other, so a smooth block with one NaN compresses, and the NaN's
+// payload comes back. Before, such a block was stored raw.
+template<typename Real, unsigned Dim>
+int VerifyReversibleSpecials(bool reportTestCases) {
+	using namespace sw::universal;
+	using UInt = typename zfp_type_traits<Real>::UInt;
+	constexpr size_t N = zfp_block_size<Dim>::value;
+	int fails = 0;
+	Real x[N], y[N];
+	for (size_t i = 0; i < N; ++i) x[i] = Real(1.5) + Real(i) / Real(64);
+	x[1] = std::bit_cast<Real>(std::bit_cast<UInt>(std::numeric_limits<Real>::quiet_NaN()) | UInt(5));   // a payload
+	x[N - 1] = -std::numeric_limits<Real>::infinity();
+	zfpblock<Real, Dim> b;
+	const size_t bits = b.compress_reversible(x);
+	b.decompress(y);
+	bool exact = true;
+	for (size_t i = 0; i < N; ++i) exact = exact && std::bit_cast<UInt>(y[i]) == std::bit_cast<UInt>(x[i]);
+	if (!exact || !(bits < N * CHAR_BIT * sizeof(Real))) {
+		++fails;
+		if (reportTestCases) std::cerr << "FAIL: reversible specials (Dim " << Dim << "): " << bits << " bits" << (exact ? "" : ", not bit-exact") << '\n';
+	}
+	return fails;
+}
+
 // fixed accuracy with a wide exponent spread: a value below the block's quantum rounds to zero in the
 // transform, so the block is stored raw to keep the tolerance (CodeRabbit on #2099)
 template<typename Real>
@@ -270,6 +381,12 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyReversible<float, 1>(400, reportTestCases)),      "float 1D",  "reversible");
 	nrOfFailedTestCases += ReportTestResult((VerifyReversible<float, 3>(100, reportTestCases)),      "float 3D",  "reversible");
 	nrOfFailedTestCases += ReportTestResult((VerifyReversible<double, 2>(200, reportTestCases)),     "double 2D", "reversible");
+	nrOfFailedTestCases += ReportTestResult(VerifyReversibleSteps<float>(reportTestCases),            "float",     "reversible lifting and bit order");
+	nrOfFailedTestCases += ReportTestResult(VerifyReversibleSteps<double>(reportTestCases),           "double",    "reversible lifting and bit order");
+	nrOfFailedTestCases += ReportTestResult(VerifyReversibleCompresses<float>(reportTestCases),       "float 3D",  "reversible compresses smooth fields");
+	nrOfFailedTestCases += ReportTestResult(VerifyReversibleCompresses<double>(reportTestCases),      "double 3D", "reversible compresses smooth fields");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversibleSpecials<float, 2>(reportTestCases)),   "float 2D",  "reversible inf and NaN");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversibleSpecials<double, 3>(reportTestCases)),  "double 3D", "reversible inf and NaN");
 	nrOfFailedTestCases += ReportTestResult(VerifyNoPadding(reportTestCases),                        "float 1D",  "non-rate size");
 	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<float, 1>(reportTestCases)),  "float 1D",  "precision parameter clamp");
 	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<double, 2>(reportTestCases)), "double 2D", "precision parameter clamp");

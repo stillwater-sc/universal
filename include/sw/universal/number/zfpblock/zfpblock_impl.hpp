@@ -50,6 +50,11 @@ public:
 	constexpr size_t compress(const Real* src, zfp_mode mode, double param) {
 		_mode = mode;
 		_param = param;
+		if (mode == zfp_mode::reversible) {
+			// the lossless pipeline: exact for every block, inf and NaN included (#2363)
+			_nbits = encode_reversible_block<Real, Dim>(src, _buffer, MAX_BYTES);
+			return _nbits;
+		}
 		unsigned maxprec = 0;
 		size_t maxbits = 0;
 		compute_limits(mode, param, maxprec, maxbits);
@@ -66,16 +71,15 @@ public:
 			// tolerance. Such a block is stored raw, which is exact (CodeRabbit on #2099).
 			_nbits = encode_raw_block<Real, Dim>(src, _buffer, MAX_BYTES, maxbits, false);
 		}
-		if (mode == zfp_mode::reversible && !reproduces(src, maxprec, maxbits)) {
-			// reversible is lossless: the full-precision pipeline does not reproduce every block bit for
-			// bit (0.1f came back as 0.099999994, #2097), and then the block is stored raw
-			_nbits = encode_raw_block<Real, Dim>(src, _buffer, MAX_BYTES, maxbits, false);
-		}
 		return _nbits;
 	}
 
 	// Decompress to a block of 4^Dim values.  See compress() note above.
 	constexpr void decompress(Real* dst) const {
+		if (_mode == zfp_mode::reversible) {
+			decode_reversible_block<Real, Dim>(_buffer, MAX_BYTES, dst);
+			return;
+		}
 		unsigned maxprec = 0;
 		size_t maxbits = 0;
 		compute_limits(_mode, _param, maxprec, maxbits);
@@ -199,17 +203,6 @@ private:
 		for (size_t i = 0; i < BLOCK_SIZE; ++i) {
 			const double d = static_cast<double>(back[i]) - static_cast<double>(src[i]);
 			if (!(d <= tolerance && -d <= tolerance)) return false;   // a NaN fails too
-		}
-		return true;
-	}
-
-	// the coded block decodes to src bit for bit
-	constexpr bool reproduces(const Real* src, unsigned maxprec, size_t maxbits) const {
-		Real back[BLOCK_SIZE]{};
-		decode_block<Real, Dim>(_buffer, MAX_BYTES, back, maxprec, maxbits);
-		using UInt = typename traits_type::UInt;
-		for (size_t i = 0; i < BLOCK_SIZE; ++i) {
-			if (std::bit_cast<UInt>(back[i]) != std::bit_cast<UInt>(src[i])) return false;
 		}
 		return true;
 	}
