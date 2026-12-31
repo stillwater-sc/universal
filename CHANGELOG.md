@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **bposit**: configurations past the quad-double engine (such as `bposit<32,6,8>`) evaluate their math in efloat, not double (`sqrt(2^1400)` was NaR); `remainder` past 2^1024 is decided exactly; `operator>>` of a value past long double's range saturates instead of failing ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
 - **valid**: `<=` and `>=` mean certainly at or below (`[1,2] <= [1,2]` is false, `NaR <= NaR` false); `contains()` is exact for every type (`[0.5, 0.75].contains(0)` was true); `lower<Real>()` and `upper<Real>()` round outward; `1 / [0, 1]` is `[1, inf)`, not the entire line; `round_style` is `round_indeterminate`; valid is trivially constructible, so a default-constructed valid holds no value ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
 - **valid**: `valid<n, es>` has `posit<n, es>` ends, two `poxel<n + 1, es>` (was two `poxel<n, es>`), so it is one bit finer: `valid<n - 1, es>` keeps the old lattice. A valid is a run on the projective circle: reversed bounds wrap through +-inf (`[2, -2]` is |x| >= 2 and inf), where they were NaR. Exceptional cases are sets: `1/0` is the point at inf, `0/0`, `inf - inf` and `0 * inf` the whole circle, `sqrt` of a negative and a disjoint intersection the empty set (all were NaR); `1 / [-1, 1]` is `[1, -1]`, `1 / [0, 1]` is `[1, inf]`. NaR comes only from a NaN or NaR input. `numeric_limits::has_infinity` is true ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
+- **microfloat, mxblock, nvblock**: microfloat comparisons with float and double are exact, and arithmetic with a native operand computes in double; one special-value rule across the configurations; the mxblock dot product survives a scale overflow, and an nvblock value past the scale's range clamps to maxpos ([#2361](https://github.com/stillwater-sc/universal/pull/2361))
+- **bposit**: `operator>>` reads a decimal literal through efloat, rounded once (a bposit32 literal 2^-80 above a tie read as 1), and past long double's range at its value (`bposit<64,4,20>` read `"1e5000"` as maxpos); `operator<<` prints values past long double's range instead of inf or 0 ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
+- **valid**: `intersect` and `hull` return NaR when either operand is NaR, in either order ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
+- **quire**: `fdp_qc` with a quire of another configuration no longer compiles (takum, posit, bposit) ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
+- **zfpblock**: `zfparray<Real,2>` and `<Real,3>` take extents `(nx, ny[, nz], rate)` and store 4^Dim tiles, as ZFP does, with `(i, j[, k])` accessors; the `(n, rate)` constructors are gone for Dim > 1. Partial blocks are padded as ZFP pads them, not with zeros, which changes the compressed bits of any array whose extents are not multiples of 4; fixed-precision parameters outside [0, precision_bits] are clamped ([#2364](https://github.com/stillwater-sc/universal/pull/2364))
 
 ### Added
 
@@ -69,6 +74,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **math**: multi-double `sin_pi` takes the nearest integer off limb by limb, exactly, for the reflection of tgamma and lgamma ([#2332](https://github.com/stillwater-sc/universal/pull/2332))
 - **takum**: Exact 64-bit rounding functions and long double conversion; correctly rounded takum_log `fma`, `pow` and constants ([#2338](https://github.com/stillwater-sc/universal/pull/2338))
 - **bposit, valid**: Wide bposit math in efloat, exact `fma` and `remainder` without a stack quire; certain valid `<=` and exact `contains` ([#2339](https://github.com/stillwater-sc/universal/pull/2339))
+- **microfloat, mxblock, nvblock**: table decode, integer round-to-nearest-even encode, NaN-guarded literal comparisons for MSVC's constant evaluator ([#2361](https://github.com/stillwater-sc/universal/pull/2361))
+- **bposit, quire, valid**: exact `operator>>` and printing past long double; quire-to-quire `+=`, `-=` and `q += q` in place, without a 2 MB stack temporary ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
+- **zfpblock**: zfparray tiling and ZFP edge padding (`{100, 101, 102}` at rate 8 decoded as `102 106 94`); storage-size overflow rejected; the fixed-precision cast to unsigned is no longer undefined ([#2364](https://github.com/stillwater-sc/universal/pull/2364))
 
 ### Performance
 
@@ -79,11 +87,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ereal, lns**: ereal to a native type returns from a compensated sum with an error bound, 52 ns instead of 444 ns at 19 limbs; `lns<48,40>` `pow` 5 to 8 times faster from a tighter log-domain margin; same results ([#2329](https://github.com/stillwater-sc/universal/pull/2329))
 - **bposit**: `bposit<64,6,5>` `hypot` (two and three arguments), `tgamma` and `lgamma` run a double-double stage before quad-double, with identical results: `lgamma` 8.4, `tgamma` 8.5 and `hypot` 3.7 times faster. Every bposit math function now has a dd stage ([#2332](https://github.com/stillwater-sc/universal/pull/2332))
 - **takum, bposit**: takum wide-path division and rsqrt use 128/64 divisions (`takum<32,3>` division 199 ns to 28 ns); bposit `fmod` and `remainder` reduce by modular exponentiation (`fmod(maxpos, 3 minpos)` at `<64,4,24>` 25 ms to 1 us); `quire::operator+=` adds in place over the limbs the operand touches ([#2338](https://github.com/stillwater-sc/universal/pull/2338), [#2339](https://github.com/stillwater-sc/universal/pull/2339))
+- **microfloat**: decode 3.4 to 0.4 ns, encode 9.4 to 6.2 ns, multiply 17 to 7.4 ns ([#2361](https://github.com/stillwater-sc/universal/pull/2361))
+- **takum**: long double to `takum<32,3>` 80 to 59 ns; takum_log `trunc`, `floor`, `ceil`, `round` and `frac` skip the efloat engine where the result is decided, 23 to 14 us for the six, results identical ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
 
 ### Testing
 
 - **bposit, poxel**: `encode` at every regime boundary (the multiples of 2^es and their neighbours) for es = 0 to 20, and poxel 2^s at every scale, with runtime scales. MSVC 19.52's optimizer miscompiles the truncating `/` and `%` with a floor fixup when inlined into a loop, a quotient one low at exact negative multiples (#2342); poxel's `encode` now floors by a shift and a mask, as bposit's has since #2339 ([#2355](https://github.com/stillwater-sc/universal/pull/2355))
 - **lns, dd, posit**: tests for behaviour no test guarded: lns `pow` next to a half-integer, multi-double `pow` parity past 2^53, wide-integer NaN, posit long double comparisons, multi-double `sin_pi` limbs, each checked against a mutation ([#2341](https://github.com/stillwater-sc/universal/pull/2341))
+- **microfloat**: an independent reference (`verification/microfloat_reference.hpp`) for arithmetic, comparisons and conversions of every configuration ([#2361](https://github.com/stillwater-sc/universal/pull/2361))
+- **takum, takum_log, valid, bposit, lns**: the sticky bit at an exact tie, round's halfway cases, wide takum_log long double, pow saturation, exhaustive valid square/sqrt/order; the bposit 128-bit reference runs on MSVC; lns half-integer pow cases recorded as encodings ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
+- **zfpblock**: per-rate error bounds and monotonicity in the round trips, tile and padding checks for zfparray, the precision clamp under UBSan; every zfpblock test has the MANUAL_TESTING structure ([#2364](https://github.com/stillwater-sc/universal/pull/2364))
 
 ### CI/CD
 
