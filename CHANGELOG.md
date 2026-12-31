@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **valid**: `intersect` and `hull` return NaR when either operand is NaR, in either order ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
 - **quire**: `fdp_qc` with a quire of another configuration no longer compiles (takum, posit, bposit) ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
 - **zfpblock**: `zfparray<Real,2>` and `<Real,3>` take extents `(nx, ny[, nz], rate)` and store 4^Dim tiles, as ZFP does, with `(i, j[, k])` accessors; the `(n, rate)` constructors are gone for Dim > 1. Partial blocks are padded as ZFP pads them, not with zeros, which changes the compressed bits of any array whose extents are not multiples of 4; fixed-precision parameters outside [0, precision_bits] are clamped ([#2364](https://github.com/stillwater-sc/universal/pull/2364))
+- **zfpblock**: reversible mode writes a new block format, so blocks compressed in reversible mode before this change cannot be decoded. It compresses smooth data losslessly (a 16^3 float field of `sin cos cos` at 1.73x, was raw), and a block with inf or NaN is coded instead of stored raw ([#2366](https://github.com/stillwater-sc/universal/pull/2366))
 
 ### Added
 
@@ -50,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **native**: the bposit, areal and ereal native-rounding tests check conversions to long double at its midpoints, x87 extended and binary128, including the subnormals and the overflow threshold; they skip, with the reason printed, where long double is double or IBM double-double ([#2278](https://github.com/stillwater-sc/universal/pull/2278))
 - **valid**: `to_interval<Real>()` (`valid/conversion.hpp`), with a wrapped set as the whole line and NaR or the empty set as the NaN interval; `tiles()`; reserved encodings for the whole circle, the empty set and NaR (`full()`, `empty()`, `nar()`, `infinity()`, `entire()`); `projective.cpp` checks the arithmetic, intersection and hull of every pair of small valids against an exact set-image reference ([#2344](https://github.com/stillwater-sc/universal/pull/2344))
 - **valid**: `valid_showcase` (`static/tapered/valid/api/showcase.cpp`) runs nine classic computations in double and in valid (Rump's polynomial as a precision ladder, Muller-Kahan, the quadratic formula, absorption, a near-singular determinant, Griewank, division through zero on the projective circle, the dependency problem, the BBP tail) and prints what each enclosure proves; every printed claim is asserted ([#2349](https://github.com/stillwater-sc/universal/pull/2349))
+- **zfpblock**: reversible mode follows ZFP's reversible algorithm, in Universal's own block format: the block-float cast when it is exact, otherwise the bit patterns as ordered integers, Lorenzo lifting in wrapping integer arithmetic, and the bit planes down to the lowest set bit. Lossless ratios of 1.35x to 5.09x on smooth 3D fields; not readable by LLNL zfp ([#2366](https://github.com/stillwater-sc/universal/pull/2366))
 
 ### Fixed
 
@@ -97,6 +99,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **microfloat**: an independent reference (`verification/microfloat_reference.hpp`) for arithmetic, comparisons and conversions of every configuration ([#2361](https://github.com/stillwater-sc/universal/pull/2361))
 - **takum, takum_log, valid, bposit, lns**: the sticky bit at an exact tie, round's halfway cases, wide takum_log long double, pow saturation, exhaustive valid square/sqrt/order; the bposit 128-bit reference runs on MSVC; lns half-integer pow cases recorded as encodings ([#2362](https://github.com/stillwater-sc/universal/pull/2362))
 - **zfpblock**: per-rate error bounds and monotonicity in the round trips, tile and padding checks for zfparray, the precision clamp under UBSan; every zfpblock test has the MANUAL_TESTING structure ([#2364](https://github.com/stillwater-sc/universal/pull/2364))
+- **zfpblock**: reversible lifting and bit ordering, exhaustive on small ranges; lossless compression of four smooth 3D fields with a ratio floor; NaN payloads and inf through the reversible pipeline; a compile-time reversible round trip ([#2366](https://github.com/stillwater-sc/universal/pull/2366))
 
 ### CI/CD
 
