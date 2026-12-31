@@ -21,6 +21,7 @@
 #include <iomanip>
 #include <universal/number/zfpblock/zfpblock.hpp>
 #include <universal/verification/test_suite.hpp>
+#include <bit>
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
@@ -204,6 +205,25 @@ try {
 		}();
 		static_assert(cx_nonzero_roundtrip,
 			"constexpr zfpblock<float,1> power-of-two compress/decompress roundtrip recovers within tolerance");
+
+		// The reversible pipeline at constant evaluation (#2363): bit for bit for a block-float block
+		// ({1, 2, 3, 4}), a non-dyadic one ({0.1f .. 0.4f}) and one the raw fallback stores (-0, which
+		// lies 2^30 from 0.1f as a bit pattern); the first two below the 128 bits of the patterns.
+		constexpr bool cx_reversible_roundtrip = []() {
+			const float blocks[3][4] = { { 1.0f, 2.0f, 3.0f, 4.0f }, { 0.1f, 0.2f, 0.3f, 0.4f }, { -0.0f, 0.1f, 0.2f, 0.3f } };
+			for (unsigned k = 0; k < 3; ++k) {
+				const auto& src = blocks[k];
+				zfp_f1 b{};
+				const size_t bits = b.compress_reversible(src);
+				if (bits == 0 || (k < 2 && bits >= 128)) return false;
+				float dst[4] = { 9.0f, 9.0f, 9.0f, 9.0f };
+				b.decompress(dst);
+				for (unsigned i = 0; i < 4; ++i) if (std::bit_cast<uint32_t>(dst[i]) != std::bit_cast<uint32_t>(src[i])) return false;
+			}
+			return true;
+		}();
+		static_assert(cx_reversible_roundtrip,
+			"constexpr zfpblock<float,1> reversible round trip is bit-exact and below raw");
 
 		// Negabinary identity at constant evaluation: int2uint and uint2int are
 		// mutual inverses for any 32- or 64-bit value.
