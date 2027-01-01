@@ -131,6 +131,15 @@ int VerifyExtremeReading(bool report) {
 		f += expect(parse("1.000000000000227373675443232059478759765625", y) && !sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact),
 		            "efloat: an exact literal raises no Inexact", report);
 		f += expect(parse("0.1", y) && sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact), "efloat: 0.1 raises Inexact", report);
+		// 2^-60 has 43 significant digits, more than parse() keeps at first: the dropped digits
+		// complete it, so it is exact
+		E z(0);
+		z.set_precision(32);
+		sw::universal::clear_efloat_exceptions();
+		f += expect(parse("8.67361737988403547205962240695953369140625e-19", z) && !sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact)
+		            && z == ldexp(E(1), -60), "efloat: 2^-60 in 43 digits is exact at 32 bits", report);
+		f += expect(parse("8.67361737988403547205962240695953369140626e-19", z) && sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact),
+		            "efloat: one unit more in the last digit raises Inexact", report);
 		sw::universal::clear_efloat_exceptions();
 	}
 	return f;
@@ -163,6 +172,23 @@ int VerifyWidePrinting(bool report) {
 	f += expect(print(W::pow2(16384), 4) == "1.19e+4932" && print(W::pow2(16384), 4, std::ios_base::showpoint) == "1.190e+4932",
 	            "showpoint keeps the trailing zeros", report);
 	f += expect(print(W::pow2(16384), 1, std::ios_base::showpoint) == "1.e+4932", "showpoint keeps the point at precision 1 (%#g)", report);
+	f += expect(print(W::pow2(16384), -1) == "1.18973e+4932", "a negative precision is the default 6", report);
+	// width and fill: right, left, and internal between the sign and the digits, as a number pads
+	auto padded = [](const W& v, std::ios_base::fmtflags adjust) {
+		std::ostringstream o;
+		o << std::scientific << std::setprecision(3) << std::setfill('_');
+		o.setf(adjust, std::ios_base::adjustfield);
+		o << std::setw(20) << v << '|' << std::setw(20) << v;   // the width applies to one insertion
+		return o.str();
+	};
+	f += expect(padded(-W::pow2(16384), std::ios_base::internal) == "-________1.190e+4932|-________1.190e+4932", "internal padding after the sign", report);
+	f += expect(padded(-W::pow2(16384), std::ios_base::left) == "-1.190e+4932________|-1.190e+4932________", "left padding", report);
+	f += expect(padded(W::pow2(16384), std::ios_base::right) == "_________1.190e+4932|_________1.190e+4932", "right padding", report);
+	{
+		std::ostringstream o;
+		o << std::setw(14) << W::pow2(16384) << '|' << W::pow2(16384);
+		f += expect(o.str() == " 1.18973e+4932|1.18973e+4932", "the width is reset after one insertion", report);
+	}
 	// a precision past the exponent prints the fixed form: 2^16384 has 4933 digits, and no fraction.
 	// Only the leading digits are compared: efloat's digits past its working precision are zeros (#1150).
 	const std::string digits = print(W::pow2(16384), 4940);

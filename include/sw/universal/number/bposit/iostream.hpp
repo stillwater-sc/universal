@@ -49,8 +49,9 @@ std::string format_wide(const Efloat& y, const std::ostream& ostr) {
 	const bool showpos    = (fmt & std::ios_base::showpos) != 0;
 	const bool uppercase  = (fmt & std::ios_base::uppercase) != 0;
 	std::streamsize precision = ostr.precision();
+	if (precision < 0) precision = 6;         // the default, as the long double path takes it
 	if (fixed || scientific) return to_string(y, precision, 0, fixed, scientific, false, false, showpos, uppercase, ' ');
-	if (precision <= 0) precision = 1;
+	if (precision == 0) precision = 1;        // %g's zero means one digit
 	std::string txt = to_string(y, precision - 1, 0, false, true, false, false, showpos, uppercase, ' ');
 	const std::size_t epos = txt.find_first_of("eE");
 	if (epos == std::string::npos) return txt;
@@ -72,6 +73,22 @@ std::string format_wide(const Efloat& y, const std::ostream& ostr) {
 	return mantissa + exponent;
 }
 
+// the stream's width and fill, applied to the formatted text: left, right, or internal, between the
+// sign and the digits, as a number's insertion pads. The width is reset, as an insertion does.
+inline std::ostream& insert_padded(std::ostream& ostr, std::string txt) {
+	const std::streamsize width = ostr.width();
+	ostr.width(0);
+	if (width > 0 && static_cast<std::streamsize>(txt.size()) < width) {
+		const std::size_t pad = static_cast<std::size_t>(width) - txt.size();
+		const std::ios_base::fmtflags adjust = ostr.flags() & std::ios_base::adjustfield;
+		const std::string fill(pad, ostr.fill());
+		if (adjust == std::ios_base::left) txt += fill;
+		else if (adjust == std::ios_base::internal && !txt.empty() && (txt[0] == '-' || txt[0] == '+')) txt.insert(1, fill);
+		else txt.insert(0, fill);
+	}
+	return ostr << txt;
+}
+
 }  // namespace bposit_io
 
 // prints the value, through long double; NaR prints as "nar". A value past long double's range
@@ -83,7 +100,7 @@ std::ostream& operator<<(std::ostream& ostr, const bposit<nbits, rs, es, bt>& v)
 	if (v.isnar()) return ostr << "nar";
 	if (!v.iszero() && bposit_io::past_long_double(v)) {
 		using BP = bposit<nbits, rs, es, bt>;
-		return ostr << bposit_io::format_wide(bposit_math::wide::argument(v, BP::fbits + 1u), ostr);
+		return bposit_io::insert_padded(ostr, bposit_io::format_wide(bposit_math::wide::argument(v, BP::fbits + 1u), ostr));
 	}
 	return ostr << static_cast<long double>(v);
 }

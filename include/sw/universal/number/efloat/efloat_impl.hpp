@@ -2429,7 +2429,10 @@ inline constexpr parse_outcome round_into(const sw::universal::string_parse::dec
 		below_half_all_ones = below_half_all_ones && bit;
 	}
 	if (inexact) {
-		if (!half && below_half_all_ones) return parse_outcome::undecided;
+		// guard bits 0111...1: one more unit makes them the midpoint, and the rounding is undecided.
+		// 1111...1: the rounding is up either way, but one more unit lands on the rounded value, so
+		// the literal may be exact (2^-60 with its 43 digits): more digits decide Inexact (#2371).
+		if (below_half_all_ones) return parse_outcome::undecided;
 		below = true;
 	}
 	// the literal is not the rounded value: Inexact, as an IEEE conversion raises it. A reader that

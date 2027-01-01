@@ -297,6 +297,15 @@ namespace {
 		return fails;
 	}
 
+	// integer operands are exact up to 64 bits; a wider one (GNU's __int128) is not admitted: it kept
+	// only its low 64 bits (#2371 review)
+	static_assert(microfloat_detail::integer_operand<long long> && microfloat_detail::integer_operand<unsigned long long> && microfloat_detail::integer_operand<bool>, "64-bit integers and bool");
+#if defined(__SIZEOF_INT128__)
+	__extension__ typedef __int128 int128_operand;
+	__extension__ typedef unsigned __int128 uint128_operand;
+	static_assert(!microfloat_detail::integer_operand<int128_operand> && !microfloat_detail::integer_operand<uint128_operand>, "no 128-bit integers");
+#endif
+
 	// constant expressions: an infinity's x - x was NaN, which ends a constant evaluation (#2371 review)
 	constexpr e5m2 pinf(std::numeric_limits<float>::infinity());
 	static_assert((pinf + 1.0).isinf() && (pinf + 1).isinf() && (1.0 - pinf).isinf() && (pinf * 2LL).isinf(), "inf with a double or an integer, constexpr");

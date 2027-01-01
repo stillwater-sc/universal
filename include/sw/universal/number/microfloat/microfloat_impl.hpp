@@ -952,7 +952,8 @@ inline constexpr microfloat<n,e,i,na,s> operator/(float lhs, microfloat<n,e,i,na
 
 namespace microfloat_detail {
 template<typename T>
-concept integer_operand = std::is_integral_v<T>;
+concept integer_operand = std::is_integral_v<T> && sizeof(T) <= 8;   // exact up to 64 bits: a wider
+                                                                     // integer (__int128) does not compile
 
 // is x finite: no x - x, whose NaN for an infinity ends a constant evaluation
 inline constexpr bool finite(double x) noexcept {
