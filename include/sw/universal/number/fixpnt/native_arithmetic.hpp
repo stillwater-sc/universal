@@ -89,9 +89,33 @@ namespace fixpnt_native {
 		}
 	}
 
-	// the exact decomposition of v; false for a NaN or an infinity
+	// a long double wider than double: not constexpr, as long_double_significand is not a literal type
+	template<typename bt, unsigned MB>
+	inline bool decompose_long_double(long double v, operand<MB, bt>& d) {
+#if LONG_DOUBLE_SUPPORT
+		if (v != v) return false;
+		if (v == std::numeric_limits<long double>::infinity() || v == -std::numeric_limits<long double>::infinity()) return false;
+		if (v == 0.0l) return true;
+		long_double_significand sig(v);
+		d.negative = sig.negative();
+		const std::uint64_t hi = sig.next();
+		const std::uint64_t lo = sig.next();
+		set_word(d.mag, lo, 0);
+		set_word(d.mag, hi, 64);
+		// a double-double whose parts lie more than 128 bits apart: the bits below are sticky
+		if (!sig.empty()) d.mag.setbit(0);
+		d.exp = sig.scale() - 127;
+		return true;
+#else
+		(void)v; (void)d;
+		return false;
+#endif
+	}
+
+	// the exact decomposition of v; false for a NaN or an infinity. constexpr for integers, float and
+	// double, so that constexpr T r = T(1) + 2 stays a constant expression
 	template<typename bt, typename Native>
-	inline bool decompose(Native v, operand<mag_bits<Native>(), bt>& d) {   // not constexpr: long_double_significand is not a literal type
+	BIT_CAST_CONSTEXPR bool decompose(Native v, operand<mag_bits<Native>(), bt>& d) {
 		d.negative = false;
 		d.mag.clear();
 		d.exp = 0;
@@ -127,23 +151,7 @@ namespace fixpnt_native {
 			return true;
 		}
 		else {
-#if LONG_DOUBLE_SUPPORT
-			if (v != v) return false;
-			if (v == std::numeric_limits<long double>::infinity() || v == -std::numeric_limits<long double>::infinity()) return false;
-			if (v == 0.0l) return true;
-			long_double_significand sig(v);
-			d.negative = sig.negative();
-			const std::uint64_t hi = sig.next();
-			const std::uint64_t lo = sig.next();
-			set_word(d.mag, lo, 0);
-			set_word(d.mag, hi, 64);
-			// a double-double whose parts lie more than 128 bits apart: the bits below are sticky
-			if (!sig.empty()) d.mag.setbit(0);
-			d.exp = sig.scale() - 127;
-			return true;
-#else
-			return false;
-#endif
+			return decompose_long_double<bt>(v, d);
 		}
 	}
 

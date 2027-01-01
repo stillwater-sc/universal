@@ -1200,8 +1200,28 @@ constexpr blockbinary<2*N, B, T> urmul(const blockbinary<N, B, T>& a, const bloc
 // against 39 ns for the limb multiply (#2369).
 template<unsigned N, typename B, BinaryNumberType T>
 constexpr blockbinary<2 * N, B, T> urmul2(const blockbinary<N, B, T>& a, const blockbinary<N, B, T>& b) {
-	blockbinary<2 * N, B, T> result(a);
 	if (a.iszero() || b.iszero()) return blockbinary<2 * N, B, T>(0);
+#if !defined(__SIZEOF_INT128__)
+	// the uint64_t limb multiply cannot run in a constant expression without __int128 (MSVC), so
+	// constant evaluation there keeps the bit-serial shift and add (CodeRabbit on #2369)
+	if constexpr (sizeof(B) == 8) {
+		if (std::is_constant_evaluated()) {
+			blockbinary<2 * N, B, T> acc(0);
+			const bool result_sign = a.sign() ^ b.sign();
+			blockbinary<N + 1, B, T> a_new(a), b_new(b);
+			if (a.sign()) a_new.twosComplement();
+			if (b.sign()) b_new.twosComplement();
+			blockbinary<2 * N, B, T> multiplicant(b_new);
+			for (unsigned i = 0; i < (N + 1); ++i) {
+				if (a_new.at(i)) acc += multiplicant;
+				multiplicant <<= 1;
+			}
+			if (result_sign) acc.twosComplement();
+			return acc;
+		}
+	}
+#endif
+	blockbinary<2 * N, B, T> result(a);
 	result *= blockbinary<2 * N, B, T>(b);
 	return result;
 }

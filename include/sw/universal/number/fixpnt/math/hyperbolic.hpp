@@ -60,24 +60,37 @@ fixpnt<nbits, rbits, arithmetic, bt> tanh(fixpnt<nbits, rbits, arithmetic, bt> x
 }
 
 // inverse hyperbolic tangent: atanh(+-1) is a pole, errno = ERANGE and maxpos or maxneg in both modes
-// (as cordic::atanh); beyond +-1 a domain error, errno = EDOM and 0
+// (as cordic::atanh); beyond +-1 a domain error, errno = EDOM and 0. For |x| > 1/2 the distance
+// r = 1 - |x| is formed exactly in fixed point first, atanh(|x|) = (log(2 - r) - log(r)) / 2: double(x)
+// rounds 1 - 2^-60 to 1, a pole, where atanh is 21.1 (CodeRabbit on #2369).
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> atanh(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
 	if (detail::fixpnt_below_double(x)) return x;
-	const double d = std::atanh(double(x));
-	if (d != d) {
-		errno = EDOM;
-		return Fixpnt(0);
+	const double xd = double(x);
+	if (xd > 0.5 || xd < -0.5) {
+		using W = fixpnt<nbits + 2u, rbits, arithmetic, bt>;   // holds 1 and 1 - |x| exactly
+		const bool negative = x.isneg();
+		W ax;
+		ax = x;
+		if (negative) ax = -ax;
+		const W r = W(1) - ax;
+		if (r.isneg()) { errno = EDOM; return Fixpnt(0); }
+		if (r.iszero()) { errno = ERANGE; return Fixpnt(negative ? SpecificValue::maxneg : SpecificValue::maxpos); }
+		// log(r) in double, one rounding at the end; below 2^-1022 from the exact split of r
+		const double lr = detail::fixpnt_below_double(r) ? double(log(r)) : std::log(double(r));
+		const double a = 0.5 * (std::log(2.0 - double(r)) - lr);
+		return Fixpnt(negative ? -a : a);
 	}
-	return detail::fixpnt_pole_or<nbits, rbits, arithmetic, bt>(d);
+	return Fixpnt(std::atanh(xd));
 }
 
 // inverse hyperbolic cosine
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> acosh(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
-	if (!x.isneg() && detail::fixpnt_beyond_double(x)) {
+	// past 2^1024 acosh(x) = log(2x); a fixpnt below 2^-1022 is below 1, a domain error (CodeRabbit on #2369)
+	if (!x.isneg() && detail::fixpnt_beyond_double(x) && detail::fixpnt_scale(x) >= 0) {
 		int s = 0;
 		const double m = detail::fixpnt_split(x, s);
 		return Fixpnt((static_cast<double>(s) + 1.0) * 0.69314718055994531 + std::log(m));   // log(2x)

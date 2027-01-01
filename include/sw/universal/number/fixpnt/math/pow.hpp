@@ -22,6 +22,12 @@ namespace detail {
 	template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 	fixpnt<nbits, rbits, arithmetic, bt> fixpnt_pow(const fixpnt<nbits, rbits, arithmetic, bt>& x, double y) {
 		using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
+		// a negative x with a y that is not an integer, decided on x: double(x) can be 0 or -inf past
+		// double's range, where std::pow gives no NaN (CodeRabbit on #2369)
+		if (x.isneg() && !(std::trunc(y) == y)) {
+			errno = EDOM;
+			return Fixpnt(0);
+		}
 		const double xd = double(x);
 		const double d = std::pow(xd, y);
 		if (d != d) {

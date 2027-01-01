@@ -59,12 +59,25 @@ fixpnt<nbits, rbits, arithmetic, bt> log10(fixpnt<nbits, rbits, arithmetic, bt> 
 
 // Natural logarithm of 1+x: x itself below 2^-1022, where log1p(x) = x - x^2/2 + ... rounds to x,
 // and log(x) at or past 2^1024, where log1p(x) = log(x) + log1p(1/x) and 1/x is below double's
-// precision. log1p(-1) is a pole (ERANGE, maxneg), below -1 a domain error (EDOM, 0).
+// precision. log1p(-1) is a pole (ERANGE, maxneg), below -1 a domain error (EDOM, 0). Below -1/2,
+// 1 + x is formed exactly in fixed point first and log1p(x) = log(1 + x): double(x) rounds
+// -1 + 2^-60 to -1, a pole, where log1p is -41.6 (CodeRabbit on #2369).
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> log1p(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
 	if (detail::fixpnt_below_double(x)) return x;
 	if (!x.isneg() && detail::fixpnt_beyond_double(x)) return log(x);
+	if (double(x) < -0.5) {
+		using W = fixpnt<nbits + 2u, rbits, arithmetic, bt>;   // holds 1 + x exactly
+		W w;
+		w = x;
+		const W r = w + W(1);
+		if (r.isneg()) { errno = EDOM; return Fixpnt(0); }
+		if (r.iszero()) { errno = ERANGE; return Fixpnt(SpecificValue::maxneg); }
+		Fixpnt result;
+		result = log(r);
+		return result;
+	}
 	const double d = std::log1p(double(x));
 	if (d != d) {
 		errno = EDOM;

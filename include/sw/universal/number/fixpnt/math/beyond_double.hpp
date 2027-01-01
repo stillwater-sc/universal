@@ -68,6 +68,9 @@ namespace detail {
 		for (int i = 0; i < 64 && p - i >= 0; ++i) {
 			if (A.test(static_cast<unsigned>(p - i))) top |= (std::uint64_t(1) << (63 - i));
 		}
+		// the bits below the top 64 are sticky: without them a discarded bit can leave an exact tie
+		// for the rounding to 53 bits, 2^1000 + 2^947 + 2^936 to 2^1000 (CodeRabbit on #2369)
+		if (p >= 64 && A.any(static_cast<unsigned>(p - 64))) top |= 1u;
 		s = p - static_cast<int>(rbits);
 		const double m = std::ldexp(static_cast<double>(top), -63);   // the conversion rounds to 53 bits
 		return negative ? -m : m;

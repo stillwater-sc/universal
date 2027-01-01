@@ -120,6 +120,27 @@ namespace sw { namespace universal {
 		}
 		// erf(x) = 2x / sqrt(pi) below 2^-1022: 7 lsb times 1.1284 is 7.899, 8 lsb
 		check(erf(pow2<Tn>(-1150) * 7) == pow2<Tn>(-1147), "erf(7 lsb) == 8 lsb");
+
+		// CodeRabbit on #2369: each case failed before its fix
+		errno = 0;
+		check(acosh(t).iszero() && errno == EDOM, "acosh(2^-1150): below 1, EDOM and 0");
+		errno = 0;
+		check(pow(-t, 0.5).iszero() && errno == EDOM, "pow(-2^-1150, 0.5): EDOM and 0");
+		// the discarded bit 936 is sticky: 2^1000 (1 + 2^-53 + 2^-64) rounds up to 53 bits
+		using H = fixpnt<1100, 0, Saturate, uint32_t>;
+		const H h = pow2<H>(1000) + pow2<H>(947) + pow2<H>(936);
+		check(hypot(h, H(0)) == pow2<H>(1000) + pow2<H>(948), "hypot(2^1000 + 2^947 + 2^936, 0) == 2^1000 + 2^948");
+		// 1 -+ 2^-60 is 1 in double: the distance to the pole is kept in fixed point
+		using Q = fixpnt<128, 64, Modulo, uint32_t>;
+		const Q e60 = pow2<Q>(-60);
+		errno = 0;
+		check(agree(atanh(Q(1) - e60), Q(21.140989007078332), 40) && errno == 0, "atanh(1 - 2^-60) ~= 21.14");
+		check(agree(atanh(e60 - Q(1)), Q(-21.140989007078332), 40) && errno == 0, "atanh(-1 + 2^-60) ~= -21.14");
+		check(agree(log1p(e60 - Q(1)), Q(-41.58883083359672), 40) && errno == 0, "log1p(-1 + 2^-60) == -60 ln 2");
+		check(atanh(Q(1) + e60).iszero() && errno == EDOM, "atanh(1 + 2^-60): EDOM and 0");
+		errno = 0;
+		check(log1p(-Q(1) - e60).iszero() && errno == EDOM, "log1p(-1 - 2^-60): EDOM and 0");
+		errno = 0;
 		return fails;
 	}
 
