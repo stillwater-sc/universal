@@ -312,6 +312,11 @@ namespace sw { namespace universal {
 		check(hypotl(S(5), S(12)) == S(13), "hypotl(5, 12) == 13");
 #endif
 		check(pow(S(2), 0.5) == S(1.4142135623730951), "pow(2, 0.5)");
+		// a negative x to an odd y past INT_MAX, whose double power underflows to a zero: the sign is x's
+		using P = fixpnt<1700, 1600, Saturate, uint32_t>;
+		const P xm = P(-1) + pow2<P>(-21);
+		const P pm = pow(xm, 2147483649.0);
+		check(pm.isneg() && !pm.iszero() && pm == -pow(-xm, 2147483649.0), "pow(-1 + 2^-21, 2147483649) ~= -2^-1477");
 		check(!isdenorm(S(0.00390625)), "isdenorm(minpos) is false: fixpnt has no subnormals");
 		return fails;
 	}

@@ -38,12 +38,14 @@ namespace detail {
 		const double ad = (d < 0.0 ? -d : d);
 		const bool inside = ad <= std::numeric_limits<double>::max() && ad >= std::numeric_limits<double>::min();
 		if (inside && !fixpnt_beyond_double(x)) return Fixpnt(d);
-		// |x|^y, with the sign of x for an odd integer y (d's sign says which)
+		// |x|^y, with the sign of x for an odd integer y, decided on x and y: d can underflow to a zero
+		// of either sign, (-1 + 2^-21)^2147483649 is 0 in double and -2^-1477 in fixpnt<1700,1600>
+		// (CodeRabbit on #2372). A negative x has an integer y here, see above.
 		int s = 0;
 		const double m = fixpnt_split(x, s);
 		const double L = y * (static_cast<double>(s) + std::log2(m < 0.0 ? -m : m));
 		const Fixpnt p = fixpnt_pow2_beyond<nbits, rbits, arithmetic, bt>(L);
-		if (!(d < 0.0)) return p;
+		if (!(x.isneg() && std::fmod(y, 2.0) != 0.0)) return p;
 		if constexpr (arithmetic == Saturate) {
 			if (p == Fixpnt(SpecificValue::maxpos)) return Fixpnt(SpecificValue::maxneg);
 		}
