@@ -13,8 +13,8 @@
 // counterpart of the comparisons made exact in #2262.
 //
 // A native value is sign, integer magnitude V and exponent q: v = +-V 2^q, exact for every integer
-// and every finite float, double and long double (a double-double long double whose two parts lie
-// more than 128 bits apart keeps the bits below as a sticky bit). A fixpnt is +-A 2^-rbits. Each
+// and every finite float, double and long double (an IBM double-double long double takes 34 words,
+// enough for its parts at any distance, so no bit is lost). A fixpnt is +-A 2^-rbits. Each
 // operation is then integer arithmetic on A and V and one power of two, and its exact result X 2^L,
 // in units of the fixpnt's lsb, is rounded to nearest even once, then clamped (Saturate) or reduced
 // to its low nbits (Modulo), as fixpnt's own operators do. A NaN operand, and an infinity in Modulo,
