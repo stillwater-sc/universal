@@ -273,6 +273,39 @@ int VerifyReversibleCompresses(bool reportTestCases) {
 	return fails;
 }
 
+// the reversible path in 1D and 2D (#2371): a block whose block-float cast reproduces every value
+// takes path 1, the block-float one, and a block it does not (values 2^40 apart for float, 2^80 for
+// double, lose their low bits in the cast to 30- and 62-bit integers) takes path 2, the bit patterns; both come back bit for bit. The path is the stream's
+// first two bits. Only the 3D ratio test above noticed path 1 switched off.
+template<typename Real, unsigned Dim>
+int VerifyReversiblePaths(bool reportTestCases) {
+	using namespace sw::universal;
+	using UInt = typename zfp_type_traits<Real>::UInt;
+	constexpr size_t N = (Dim == 1) ? 4u : 16u;
+	int fails = 0;
+	auto run = [&](const Real (&x)[N], unsigned expectedPath, const char* what) {
+		zfpblock<Real, Dim> b;
+		b.compress_reversible(x);
+		Real y[N];
+		b.decompress(y);
+		const unsigned path = b.data()[0] & 3u;
+		bool exact = true;
+		for (size_t i = 0; i < N; ++i) exact = exact && std::bit_cast<UInt>(y[i]) == std::bit_cast<UInt>(x[i]);
+		if (path != expectedPath || !exact) {
+			++fails;
+			if (reportTestCases) std::cerr << "FAIL: reversible Dim " << Dim << ' ' << what << ": path " << path << " (want " << expectedPath << ")" << (exact ? "" : ", not bit-exact") << '\n';
+		}
+	};
+	Real smooth[N], wide[N];
+	for (size_t i = 0; i < N; ++i) {
+		smooth[i] = Real(300.0 + 5.0 * std::sin(0.05 * static_cast<double>(i)));
+		wide[i] = (i % 2 == 0) ? Real(1.0) + Real(std::ldexp(1.0, -20)) : Real(std::ldexp(1.0, sizeof(Real) == 4 ? 40 : 80));
+	}
+	run(smooth, 1u, "a smooth block");
+	run(wide, 2u, "values far apart");
+	return fails;
+}
+
 // a block with inf or NaN goes through the reversible pipeline, as the user decided on #2363: its bit
 // patterns are integers like any other, so a smooth block with one NaN compresses, and the NaN's
 // payload comes back. Before, such a block was stored raw.
@@ -386,6 +419,10 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyReversibleCompresses<float>(reportTestCases),       "float 3D",  "reversible compresses smooth fields");
 	nrOfFailedTestCases += ReportTestResult(VerifyReversibleCompresses<double>(reportTestCases),      "double 3D", "reversible compresses smooth fields");
 	nrOfFailedTestCases += ReportTestResult((VerifyReversibleSpecials<float, 2>(reportTestCases)),   "float 2D",  "reversible inf and NaN");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversiblePaths<float, 1>(reportTestCases)),      "float 1D",  "reversible block-float and pattern paths");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversiblePaths<double, 1>(reportTestCases)),     "double 1D", "reversible block-float and pattern paths");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversiblePaths<float, 2>(reportTestCases)),      "float 2D",  "reversible block-float and pattern paths");
+	nrOfFailedTestCases += ReportTestResult((VerifyReversiblePaths<double, 2>(reportTestCases)),     "double 2D", "reversible block-float and pattern paths");
 	nrOfFailedTestCases += ReportTestResult((VerifyReversibleSpecials<double, 3>(reportTestCases)),  "double 3D", "reversible inf and NaN");
 	nrOfFailedTestCases += ReportTestResult(VerifyNoPadding(reportTestCases),                        "float 1D",  "non-rate size");
 	nrOfFailedTestCases += ReportTestResult((VerifyPrecisionParameters<float, 1>(reportTestCases)),  "float 1D",  "precision parameter clamp");

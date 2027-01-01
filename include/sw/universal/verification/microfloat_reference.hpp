@@ -81,18 +81,35 @@ inline unsigned maxpos_code() {
 }
 
 // The expected result of rounding x (any double, including inf and NaN): an encoding, or, when the
-// result is NaN, isNaN = true (NaN encodings and their signs vary, so only the class is compared).
+// result is NaN, isNaN = true. An overflow to NaN has the value's sign (the OCP OFP8 rule microfloat
+// follows; the sign was not compared, #2371), and nanSignKnown says to compare it. A NaN source's
+// sign is not known here: IEEE leaves the sign of a NaN from an operation unspecified, and RISC-V's
+// float to double conversion returns the positive canonical NaN, so a caller that knows the source
+// (a NaN float converted directly) sets nanNegative and nanSignKnown itself. NaN encodings vary in
+// their other bits, so only the class, and the sign where it is known, are compared.
 struct Expected {
 	unsigned code;
 	bool     isNaN;
+	bool     nanNegative = false;
+	bool     nanSignKnown = false;
 };
+
+// the ulp of a value's binade: the subnormal ulp below the smallest normal. maxpos is subnormal in a
+// format whose only normal exponent is reserved (microfloat<8,1,true,true,false>), and the normal
+// ulp there put the step past maxpos at 1.984375 instead of 2.0 (#2371)
+template<unsigned nbits, unsigned es>
+double ulp_of(double value) {
+	const int fbits = static_cast<int>(nbits) - 1 - static_cast<int>(es);
+	const int bias = (1 << (es - 1u)) - 1;
+	if (value < std::ldexp(1.0, 1 - bias)) return std::ldexp(1.0, 1 - bias - fbits);
+	return std::ldexp(1.0, std::ilogb(value) - fbits);
+}
 
 template<unsigned nbits, unsigned es, bool hasInf, bool hasNaN, bool isSaturating>
 Expected encode(double x) {
 	const unsigned signBit = 1u << (nbits - 1u);
 	// a constant of the format: found once, not on every call
 	static const unsigned maxCode = maxpos_code<nbits, es, hasInf, hasNaN>();
-	const unsigned fbits = nbits - 1u - es;
 	auto infinityCode = [&](bool neg) -> unsigned {
 		for (unsigned m = 0u; m < signBit; ++m) {
 			if (decode<nbits, es, hasInf, hasNaN>(m).kind == Kind::inf) return m | (neg ? signBit : 0u);
@@ -102,7 +119,7 @@ Expected encode(double x) {
 	auto overflow = [&](bool neg) -> Expected {
 		if (isSaturating) return { maxCode | (neg ? signBit : 0u), false };
 		if (hasInf)       return { infinityCode(neg), false };
-		if (hasNaN)       return { 0u, true };
+		if (hasNaN)       return { 0u, true, neg, true };
 		return { maxCode | (neg ? signBit : 0u), false };
 	};
 
@@ -119,7 +136,7 @@ Expected encode(double x) {
 	// the step past maxpos, as if the exponent range went on: a value nearer to it overflows,
 	// and the tie between maxpos and it goes to the even encoding of the two
 	const double maxValue = decode<nbits, es, hasInf, hasNaN>(maxCode).value;
-	const double stepAbove = maxValue + std::ldexp(1.0, std::ilogb(maxValue) - static_cast<int>(fbits));
+	const double stepAbove = maxValue + ulp_of<nbits, es>(maxValue);
 	// far above, the two distances round to the same double: decide by the value instead
 	if (a >= stepAbove) return overflow(neg);
 	unsigned best = 0u;
@@ -159,7 +176,10 @@ Expected encode_of(double x) {
 
 template<typename Microfloat>
 bool matches(const Microfloat& result, const Expected& expected) {
-	if (expected.isNaN) return result.isnan();
+	if (expected.isNaN) {
+		const bool negative = ((result.bits() >> (Microfloat::nbits - 1u)) & 1u) != 0u;
+		return result.isnan() && (!expected.nanSignKnown || negative == expected.nanNegative);
+	}
 	return result.bits() == expected.code;
 }
 
@@ -256,7 +276,7 @@ std::vector<float> float_probes() {
 		const float v = static_cast<float>(d.value);
 		const float next = (code + 1u < encodings / 2u && decode_of<Microfloat>(code + 1u).kind == Kind::number)
 			? static_cast<float>(decode_of<Microfloat>(code + 1u).value)
-			: v + std::ldexp(1.0f, std::ilogb(v) - static_cast<int>(Microfloat::fbits));   // the step past maxpos
+			: v + static_cast<float>(ulp_of<Microfloat::nbits, Microfloat::es>(v));   // the step past maxpos
 		const float mid = 0.5f * (v + next);
 		for (float x : { v, mid, std::nextafter(mid, 0.0f), std::nextafter(mid, 1e30f) }) {
 			probes.push_back(x);

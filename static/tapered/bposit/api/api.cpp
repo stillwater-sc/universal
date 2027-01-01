@@ -89,6 +89,114 @@ int VerifyCorrectReading(bool report) {
 	return f;
 }
 
+// midpoints where the fraction is short, at bposit32's maxpos and minpos (20 fraction bits), and at 1
+// in bposit<64,4,20> (41): each exact midpoint ties to the even encoding, and 2^-60 ulp above or below
+// it rounds by the side. An exact midpoint ran all four of operator>>'s widening passes; it now stops
+// at the first, where the parse is exact (#2371).
+int VerifyExtremeReading(bool report) {
+	using sw::universal::SpecificValue;
+	using B = sw::universal::bposit32;
+	using W = sw::universal::bposit<64, 4, 20, std::uint64_t>;
+	int f = 0;
+	auto read32 = [](const char* text) { std::istringstream in(text); B v(7); in >> v; return v; };
+	auto read64 = [](const char* text) { std::istringstream in(text); W v(7); in >> v; return v; };
+	const B maxpos(SpecificValue::maxpos), minpos(SpecificValue::minpos);
+	B below = maxpos, above = minpos;
+	--below;   // 0x1.ffffep+191, even
+	++above;   // 0x1.00002p-192, even
+	f += expect(double(below) == std::ldexp(0x1.ffffep0, 191) && double(above) == std::ldexp(0x1.00002p0, -192), "bposit32: the neighbours of maxpos and minpos", report);
+	f += expect(read32("6277097245653650883302024701487860311680919061439262490624") == below, "bposit32: the midpoint below maxpos ties to the even neighbour", report);
+	f += expect(read32("6277097245653650883302027297636289579094733326687427100672") == maxpos, "bposit32: above the midpoint below maxpos rounds to maxpos", report);
+	f += expect(read32("6277097245653650883302022105339431044267104796191097880576") == below, "bposit32: below the midpoint below maxpos rounds down", report);
+	f += expect(read32("0.000000000000000000000000000000000000000000000000000000000159309419006871125938057979134585650046082156822441885486067776053336070047503351569776804266872631108024746925274327258303941334816045127809047698974609375") == above,
+	            "bposit32: the midpoint above minpos ties to the even neighbour", report);
+	f += expect(read32("0.00000000000000000000000000000000000000000000000000000000015930941900687112593805811091205994042762246117961752636130537242785334965384772754181461811867626823001965005496645787793630462441708800728999858085783305102457723469549220364493979928965927683748304843902587890625") == above,
+	            "bposit32: above the midpoint above minpos rounds up", report);
+	f += expect(read32("0.00000000000000000000000000000000000000000000000000000000015930941900687112593805784735711135966454185246526624461083017967881879044115897559773899041506899398602984379558219663867157804521500224832809681709138569897542276530450779635506020071034072316251695156097412109375") == minpos,
+	            "bposit32: below the midpoint above minpos rounds to minpos", report);
+	W one(1), next(1);
+	++next;
+	f += expect(double(next) == 1.0 + std::ldexp(1.0, -41), "bposit<64,4,20>: 41 fraction bits at 1", report);
+	f += expect(read64("1.000000000000227373675443232059478759765625") == one, "bposit<64,4,20>: the midpoint 1 + 2^-42 ties to the even 1", report);
+	f += expect(read64("1.00000000000022737367544323205987319021823550590270586428264139311483660321755451150238513946533203125") == next,
+	            "bposit<64,4,20>: above 1 + 2^-42 rounds up", report);
+	f += expect(read64("1.00000000000022737367544323205908432931301449409729413571735860688516339678244548849761486053466796875") == one,
+	            "bposit<64,4,20>: below 1 + 2^-42 rounds down", report);
+	// the efloat parse reports an exact conversion: the reader's stop (#2371)
+	{
+		using E = sw::universal::bposit_math::wide::efloat_t;
+		E y(0);
+		y.set_precision(71);
+		sw::universal::clear_efloat_exceptions();
+		f += expect(parse("1.000000000000227373675443232059478759765625", y) && !sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact),
+		            "efloat: an exact literal raises no Inexact", report);
+		f += expect(parse("0.1", y) && sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact), "efloat: 0.1 raises Inexact", report);
+		// 2^-60 has 43 significant digits, more than parse() keeps at first: the dropped digits
+		// complete it, so it is exact
+		E z(0);
+		z.set_precision(32);
+		sw::universal::clear_efloat_exceptions();
+		f += expect(parse("8.67361737988403547205962240695953369140625e-19", z) && !sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact)
+		            && z == ldexp(E(1), -60), "efloat: 2^-60 in 43 digits is exact at 32 bits", report);
+		f += expect(parse("8.67361737988403547205962240695953369140626e-19", z) && sw::universal::has_efloat_exception(sw::universal::ExceptionFlag::Inexact),
+		            "efloat: one unit more in the last digit raises Inexact", report);
+		sw::universal::clear_efloat_exceptions();
+	}
+	return f;
+}
+
+// past long double's range a b-posit prints through efloat, in the stream's format: defaultfloat is
+// %g, as the long double path prints (#2231). It printed %e there: 1.190e+4932 at precision 3 (#2371).
+// pow2(16000) is in long double's range where long double is 80 bits or wider, and past it where long
+// double is double: either path must print the same text.
+int VerifyWidePrinting(bool report) {
+	using W = sw::universal::bposit<64, 4, 20, std::uint64_t>;
+	int f = 0;
+	auto print = [](const W& v, int precision, std::ios_base::fmtflags flags = std::ios_base::fmtflags{}) {
+		std::ostringstream o;
+		o.flags(o.flags() | flags);
+		o << std::setprecision(precision) << v;
+		return o.str();
+	};
+	struct Case { int k; int precision; const char* text; };
+	for (const Case c : { Case{ 16000, 3, "3.02e+4816" }, Case{ 16000, 6, "3.01947e+4816" }, Case{ 16384, 3, "1.19e+4932" }, Case{ 16384, 6, "1.18973e+4932" },
+	                      Case{ -17000, 3, "3.09e-5118" }, Case{ 20000, 1, "4e+6020" }, Case{ 20000, 0, "4e+6020" } }) {
+		const std::string got = print(W::pow2(c.k), c.precision);
+		if (got != c.text) {
+			++f;
+			if (report) std::cerr << "  FAIL pow2(" << c.k << ") at precision " << c.precision << " printed " << got << ", expected " << c.text << '\n';
+		}
+	}
+	f += expect(print(W::pow2(16384), 3, std::ios_base::scientific) == "1.190e+4932", "scientific keeps its digits", report);
+	f += expect(print(-W::pow2(16384), 3, std::ios_base::uppercase | std::ios_base::showpos) == "-1.19E+4932", "uppercase, and the sign", report);
+	f += expect(print(W::pow2(16384), 4) == "1.19e+4932" && print(W::pow2(16384), 4, std::ios_base::showpoint) == "1.190e+4932",
+	            "showpoint keeps the trailing zeros", report);
+	f += expect(print(W::pow2(16384), 1, std::ios_base::showpoint) == "1.e+4932", "showpoint keeps the point at precision 1 (%#g)", report);
+	f += expect(print(W::pow2(16384), -1) == "1.18973e+4932", "a negative precision is the default 6", report);
+	// width and fill: right, left, and internal between the sign and the digits, as a number pads
+	auto padded = [](const W& v, std::ios_base::fmtflags adjust) {
+		std::ostringstream o;
+		o << std::scientific << std::setprecision(3) << std::setfill('_');
+		o.setf(adjust, std::ios_base::adjustfield);
+		o << std::setw(20) << v << '|' << std::setw(20) << v;   // the width applies to one insertion
+		return o.str();
+	};
+	f += expect(padded(-W::pow2(16384), std::ios_base::internal) == "-________1.190e+4932|-________1.190e+4932", "internal padding after the sign", report);
+	f += expect(padded(-W::pow2(16384), std::ios_base::left) == "-1.190e+4932________|-1.190e+4932________", "left padding", report);
+	f += expect(padded(W::pow2(16384), std::ios_base::right) == "_________1.190e+4932|_________1.190e+4932", "right padding", report);
+	{
+		std::ostringstream o;
+		o << std::setw(14) << W::pow2(16384) << '|' << W::pow2(16384);
+		f += expect(o.str() == " 1.18973e+4932|1.18973e+4932", "the width is reset after one insertion", report);
+	}
+	// a precision past the exponent prints the fixed form: 2^16384 has 4933 digits, and no fraction.
+	// Only the leading digits are compared: efloat's digits past its working precision are zeros (#1150).
+	const std::string digits = print(W::pow2(16384), 4940);
+	f += expect(digits.size() == 4933u && digits.find_first_of("e.") == std::string::npos && digits.compare(0, 20, "11897314953572317650") == 0,
+	            "a precision past the exponent: the integer, trailing zeros dropped", report);
+	return f;
+}
+
 // bposit<64,4,20> holds 2^+-4194303, past long double's 2^+-16383: its literals are read, and its
 // values printed, exactly (#2360). Through strtold "1e5000" read as maxpos, and pow2(20000) printed
 // inf, which read back as NaR.
@@ -207,6 +315,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExtractionRange<bposit<32, 6, 8, std::uint32_t>>(reportTestCases), "bposit<32,6,8>", "operator>> past long double");
 	nrOfFailedTestCases += ReportTestResult(VerifyCorrectReading(reportTestCases), "bposit32", "operator>> rounds once");
 	nrOfFailedTestCases += ReportTestResult(VerifyWideExtraction(reportTestCases), "bposit<64,4,20>", "operator>> and << past long double");
+	nrOfFailedTestCases += ReportTestResult(VerifyExtremeReading(reportTestCases), "bposit", "operator>> midpoints at the extremes");
+	nrOfFailedTestCases += ReportTestResult(VerifyWidePrinting(reportTestCases), "bposit<64,4,20>", "operator<< %g past long double");
 
 	{
 		int f = 0;

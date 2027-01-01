@@ -64,6 +64,10 @@ nearest when the result lies above `min() / 2`. Both raise their exception flags
 its product exactly even when the product alone would leave the range, so
 `fma(max(), 2, -max())` is `max()`.
 
+`parse()` raises Inexact when the literal is not the rounded value, as an IEEE-754 conversion
+does (#2371), and leaves it clear for a literal it converts exactly. A reader that widens its
+precision until a rounding is decided, as bposit's `operator>>` does, stops there.
+
 ### Precision
 
 Every efloat value rounds at a precision, which can differ from the type's `nlimbs * 32`
