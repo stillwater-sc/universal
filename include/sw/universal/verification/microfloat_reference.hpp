@@ -81,13 +81,17 @@ inline unsigned maxpos_code() {
 }
 
 // The expected result of rounding x (any double, including inf and NaN): an encoding, or, when the
-// result is NaN, isNaN = true and its sign: a NaN source keeps its sign, and an overflow to NaN has the
-// value's sign (the OCP OFP8 rule microfloat follows; the sign was not compared, #2371). NaN encodings
-// vary in their other bits, so only the class and the sign are compared.
+// result is NaN, isNaN = true. An overflow to NaN has the value's sign (the OCP OFP8 rule microfloat
+// follows; the sign was not compared, #2371), and nanSignKnown says to compare it. A NaN source's
+// sign is not known here: IEEE leaves the sign of a NaN from an operation unspecified, and RISC-V's
+// float to double conversion returns the positive canonical NaN, so a caller that knows the source
+// (a NaN float converted directly) sets nanNegative and nanSignKnown itself. NaN encodings vary in
+// their other bits, so only the class, and the sign where it is known, are compared.
 struct Expected {
 	unsigned code;
 	bool     isNaN;
 	bool     nanNegative = false;
+	bool     nanSignKnown = false;
 };
 
 // the ulp of a value's binade: the subnormal ulp below the smallest normal. maxpos is subnormal in a
@@ -115,12 +119,12 @@ Expected encode(double x) {
 	auto overflow = [&](bool neg) -> Expected {
 		if (isSaturating) return { maxCode | (neg ? signBit : 0u), false };
 		if (hasInf)       return { infinityCode(neg), false };
-		if (hasNaN)       return { 0u, true, neg };
+		if (hasNaN)       return { 0u, true, neg, true };
 		return { maxCode | (neg ? signBit : 0u), false };
 	};
 
 	if (x != x) {
-		if (hasNaN) return { 0u, true, static_cast<bool>(std::signbit(x)) };
+		if (hasNaN) return { 0u, true };
 		return { 0u, false };                                // no NaN: zero, as microfloat defines it
 	}
 	const bool neg = std::signbit(x);
@@ -172,7 +176,10 @@ Expected encode_of(double x) {
 
 template<typename Microfloat>
 bool matches(const Microfloat& result, const Expected& expected) {
-	if (expected.isNaN) return result.isnan() && (((result.bits() >> (Microfloat::nbits - 1u)) & 1u) != 0u) == expected.nanNegative;
+	if (expected.isNaN) {
+		const bool negative = ((result.bits() >> (Microfloat::nbits - 1u)) & 1u) != 0u;
+		return result.isnan() && (!expected.nanSignKnown || negative == expected.nanNegative);
+	}
 	return result.bits() == expected.code;
 }
 

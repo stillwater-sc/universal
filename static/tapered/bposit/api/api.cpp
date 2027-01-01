@@ -162,6 +162,7 @@ int VerifyWidePrinting(bool report) {
 	f += expect(print(-W::pow2(16384), 3, std::ios_base::uppercase | std::ios_base::showpos) == "-1.19E+4932", "uppercase, and the sign", report);
 	f += expect(print(W::pow2(16384), 4) == "1.19e+4932" && print(W::pow2(16384), 4, std::ios_base::showpoint) == "1.190e+4932",
 	            "showpoint keeps the trailing zeros", report);
+	f += expect(print(W::pow2(16384), 1, std::ios_base::showpoint) == "1.e+4932", "showpoint keeps the point at precision 1 (%#g)", report);
 	// a precision past the exponent prints the fixed form: 2^16384 has 4933 digits, and no fraction.
 	// Only the leading digits are compared: efloat's digits past its working precision are zeros (#1150).
 	const std::string digits = print(W::pow2(16384), 4940);

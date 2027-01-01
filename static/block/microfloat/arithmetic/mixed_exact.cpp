@@ -46,6 +46,19 @@ namespace {
 		if (x == LLONG_MIN) return { -(I(1) << 63), 0 };
 		return { I(x), 0 };
 	}
+	exact exact_of(bool x) { return { I(x ? 1 : 0), 0 }; }
+
+	// a finite long double, exactly: two 60-bit pieces hold binary128's 113 bits
+	exact exact_of(long double x) {
+		int e = 0;
+		const long double f = std::frexp(x, &e);                     // |f| in [1/2, 1)
+		const long double hi = std::trunc(std::ldexp(f, 60));
+		const long double lo = std::ldexp(std::ldexp(f, 60) - hi, 60);
+		I n(static_cast<long long>(hi));
+		n <<= 60;
+		n += I(static_cast<long long>(lo));
+		return { n, e - 120 };
+	}
 	exact exact_of(unsigned long long x) {
 		I n(static_cast<long long>(x >> 1));
 		n <<= 1;
@@ -137,7 +150,8 @@ namespace {
 		const exact ea = finiteA && va != 0.0 ? exact_of(va) : exact{ I(0), 0 };
 		double vx;
 		exact ex;
-		if constexpr (std::is_floating_point_v<Operand>) { vx = static_cast<double>(x); ex = exact_of(static_cast<double>(x)); }
+		if constexpr (std::is_same_v<Operand, long double>) { vx = static_cast<double>(x); ex = exact_of(x); }   // probes in double's range
+		else if constexpr (std::is_floating_point_v<Operand>) { vx = static_cast<double>(x); ex = exact_of(static_cast<double>(x)); }
 		else { vx = static_cast<double>(x); ex = exact_of(x); }
 		for (char op : { '+', '-', '*', '/' }) {
 			Mf r1{}, r2{};
@@ -225,6 +239,24 @@ namespace {
 				const int order = (d.kind == Kind::nan) ? 2 : (d.kind == Kind::inf ? (va > 0 ? 1 : -1) : order_of(va, exact_of(x)));
 				check_compare(fails, report, a, va, x, order, std::to_string(x) + "LL");
 			}
+			// long doubles, with bits past double's where the type has them: comparisons and arithmetic
+			// took the float overloads, which rounded them twice; with double overloads added they
+			// were ambiguous (#2371 review)
+			if (d.kind == Kind::number && va != 0.0) {
+				const long double lv = static_cast<long double>(va);
+				const long double tiny = std::ldexp(std::fabs(lv), -std::numeric_limits<long double>::digits + 2);
+				for (long double x : { lv, lv + tiny, lv - tiny, -lv + tiny, 0.0625L + std::ldexp(1.0L, -70), 1.0L + std::ldexp(1.0L, -60), 3.0L }) {
+					char buf[64];
+					std::snprintf(buf, sizeof(buf), "%La", x);
+					check_pair(fails, report, a, va, x, buf);
+					check_compare(fails, report, a, va, x, order_of(va, exact_of(x)), buf);
+				}
+			}
+			for (bool x : { false, true }) {
+				check_pair(fails, report, a, va, x, x ? "true" : "false");
+				const int order = (d.kind == Kind::nan) ? 2 : (d.kind == Kind::inf ? (va > 0 ? 1 : -1) : order_of(va, exact_of(static_cast<long long>(x))));
+				check_compare(fails, report, a, va, x, order, x ? "true" : "false");
+			}
 			const unsigned long long big = 18446744073709551615ull;
 			check_pair(fails, report, a, va, big, "ULLONG_MAX");
 			const int order = (d.kind == Kind::nan) ? 2 : (d.kind == Kind::inf ? (va > 0 ? 1 : -1) : order_of(va, exact_of(big)));
@@ -250,7 +282,11 @@ namespace {
 		probes.push_back(-std::numeric_limits<float>::quiet_NaN());
 		for (float f : probes) {
 			const Mf got(f);
-			const Expected want = encode_of<Mf>(static_cast<double>(f));
+			Expected want = encode_of<Mf>(static_cast<double>(f));
+			if (want.isNaN && std::isnan(f)) {      // a NaN float converts with its sign (OCP)
+				want.nanNegative = std::signbit(f);
+				want.nanSignKnown = true;
+			}
 			if (!matches(got, want)) {
 				if (report && fails < 10) std::cerr << "FAIL: " << tag_of<Mf>() << '(' << f << ") = 0x" << std::hex << unsigned(got.bits())
 				                                    << ", expected " << (want.isNaN ? (want.nanNegative ? "-NaN" : "+NaN") : "0x") << std::dec;
@@ -261,12 +297,52 @@ namespace {
 		return fails;
 	}
 
+	// constant expressions: an infinity's x - x was NaN, which ends a constant evaluation (#2371 review)
+	constexpr e5m2 pinf(std::numeric_limits<float>::infinity());
+	static_assert((pinf + 1.0).isinf() && (pinf + 1).isinf() && (1.0 - pinf).isinf() && (pinf * 2LL).isinf(), "inf with a double or an integer, constexpr");
+	static_assert((pinf + 1.0L).isinf() && (e5m2(1.0f) + 0.5L) == 1.5 && e5m2(1.0f) < 2.0L && (e5m2(1.0f) + true) == 2, "long double and bool operands, constexpr");
+
 	// the issue's examples
 	int VerifyIssueCases(bool report) {
 		int fails = 0;
 		auto check = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL: " << what << '\n'; } };
 		check(microfloat<4, 3, false, true, false>(0.375f).bits() == 2u, "microfloat<4,3,nan>(0.375) ties to even: encoding 2 (0.5)");
 		check(!(e4m3fn(1.0f) == 1.0000000001), "e4m3fn(1) == 1.0000000001 is false");
+		// the double-double path on every host: hi + lo with lo inside 113 bits is exact, and far below
+		// them an infinitesimal that moves an exact result toward its sign
+		{
+			using namespace microfloat_detail;
+			const wide x = wide_of(dyadic_of(0.0625)), one = wide_of(dyadic_of(1.0));
+			const wide near = wide_of_double_pair(1.0, std::ldexp(1.0, -60)), far = wide_of_double_pair(1.0, std::ldexp(1.0, -600));
+			const wide farDown = wide_of_double_pair(1.0, -std::ldexp(1.0, -600)), cancel = wide_of_double_pair(-1.0, std::ldexp(1.0, -600));
+			check(near.tail == 0 && far.tail == 1 && farDown.tail == -1, "double pair: lo inside the window is exact, far below it a tail");
+			check(exact_op_wide('*', 0.0625, x, 1.0, near) == 0x1.0000000000001p-4 && exact_op_wide('*', 0.0625, x, 1.0, far) == 0x1.0000000000001p-4,
+			      "0.0625 (1 + 2^-60) and 0.0625 (1 + 2^-600) round to odd above 0.0625");
+			check(exact_op_wide('*', 0.0625, x, 1.0, farDown) == 0x1.fffffffffffffp-5, "0.0625 (1 - 2^-600) rounds to odd below 0.0625");
+			check(exact_op_wide('/', 0.0625, x, 1.0, far) == 0x1.fffffffffffffp-5 && exact_op_wide('/', 1.0, far, 0.0625, x) == 0x1.0000000000001p+4,
+			      "division moves against and with the tail");
+			const double c = exact_op_wide('+', 1.0, one, -1.0, cancel);
+			check(c > 0.0 && c < 1e-300 && exact_op_wide('-', 1.0, one, 1.0, far) < 0.0, "1 + (-1 + 2^-600) is tiny and positive, 1 - (1 + 2^-600) negative");
+			check(compare_wide(one, far) == -1 && compare_wide(one, farDown) == 1 && compare_wide(far, far) == 0, "the tail orders equal heads");
+		}
+		// a long double whose low bits lie far below its high ones: IBM double-double holds
+		// 0.0625 + 2^-600, the others round it to 0.0625. The tie at 1.0625 is then broken upward.
+		{
+			const long double far = 0.0625L + std::ldexp(1.0L, -600);
+			if (far != 0.0625L) {
+				check(float(e4m3fn(1.0f) + far) == 1.125f && float(far + e4m3fn(1.0f)) == 1.125f, "e4m3fn(1) + (0.0625 + 2^-600) breaks the tie upward");
+				check(float(e4m3fn(1.0f) - (-far)) == 1.125f && e4m3fn(0.0625f) < far && !(e4m3fn(0.0625f) == far), "a low part 2^-600 down: subtraction and comparison");
+				const long double near_one = -1.0L + std::ldexp(1.0L, -600);
+				check((e4m3fn(1.0f) + near_one).iszero() && !(e4m3fn(1.0f) + near_one).sign(), "1 + (-1 + 2^-600) is +0");
+			}
+		}
+		// a long double past double's range, where the type has one
+		if constexpr (std::numeric_limits<long double>::max_exponent > std::numeric_limits<double>::max_exponent) {
+			const long double huge = std::ldexp(1.0L, 5000), small = std::ldexp(1.0L, -5000);
+			check(e4m3fn(1.0f) < huge && !(e4m3fn(1.0f) > huge) && e4m3fn(1.0f) > small && small < e4m3fn(1.0f), "e4m3fn(1) against 2^+-5000");
+			check((e4m3fn(1.0f) + huge).isnan() && float(e4m3fn(1.0f) + small) == 1.0f && (e4m3fn(1.0f) * small).iszero(), "e4m3fn(1) + 2^5000 overflows, + 2^-5000 is 1, * 2^-5000 is 0");
+			check(float(e5m2(1.0f) / huge) == 0.0f && (e5m2(1.0f) * huge).isinf() && (huge - e5m2(2.0f)).isinf(), "e5m2 with 2^5000");
+		}
 		check(float(e4m3fn(1.0f) + (0.0625 + std::ldexp(1.0, -40))) == 1.125f, "e4m3fn(1) + (0.0625 + 2^-40) = 1.125");
 		check(float(e4m3fn(1.0f) + 0.0625) == 1.0f, "e4m3fn(1) + 0.0625 ties to even: 1");
 		check(1.96875 + ulp_of<8, 1>(1.96875) == 2.0, "reference: the step past maxpos of microfloat<8,1,inf,nan> is 2.0");

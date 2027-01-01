@@ -947,11 +947,20 @@ inline constexpr microfloat<n,e,i,na,s> operator/(float lhs, microfloat<n,e,i,na
 // There were only float overloads, so a double or an integer operand was converted to float first:
 // e4m3fn(1) == 1.0000000001 was true, and e4m3fn(1) + (0.0625 + 2^-40) was 1.0, not 1.125. A
 // comparison is exact, with IEEE semantics for NaN and inf; an arithmetic result is exact, rounded
-// once (microfloat_detail::exact_op, in exact_mixed.hpp).
+// once (microfloat_detail::exact_op, in exact_mixed.hpp). bool is an integer here, and long double
+// has overloads of its own: with only float and double, both would be ambiguous.
 
 namespace microfloat_detail {
 template<typename T>
-concept integer_operand = std::is_integral_v<T> && !std::is_same_v<T, bool>;
+concept integer_operand = std::is_integral_v<T>;
+
+// is x finite: no x - x, whose NaN for an infinity ends a constant evaluation
+inline constexpr bool finite(double x) noexcept {
+	return x == x && x != std::numeric_limits<double>::infinity() && x != -std::numeric_limits<double>::infinity();
+}
+inline constexpr bool finite(long double x) noexcept {
+	return x == x && x != std::numeric_limits<long double>::infinity() && x != -std::numeric_limits<long double>::infinity();
+}
 
 // the ordering of x and an integer: -1, 0, 1, or 2 when x is NaN
 template<typename Integer>
@@ -966,13 +975,35 @@ template<typename Microfloat, typename Integer>
 inline constexpr Microfloat integer_op(char op, double x, Integer v, bool integerFirst) noexcept {
 	const dyadic dv = dyadic_of_integer(v);
 	const double y = static_cast<double>(v);              // for NaN, inf and zero only: exact there
-	const dyadic dx = (x != x || x - x != x - x) ? dyadic{} : dyadic_of(x);
+	const dyadic dx = finite(x) ? dyadic_of(x) : dyadic{};
 	return Microfloat(integerFirst ? exact_op(op, y, dv, x, dx) : exact_op(op, x, dx, y, dv));
 }
 template<typename Microfloat>
 inline constexpr Microfloat double_op(char op, double x, double y) noexcept {
-	auto dy = [](double v) { return (v != v || v - v != v - v) ? dyadic{} : dyadic_of(v); };
+	auto dy = [](double v) { return finite(v) ? dyadic_of(v) : dyadic{}; };
 	return Microfloat(exact_op(op, x, dy(x), y, dy(y)));
+}
+// x op v for a long double v, in 128 bits (exact_mixed.hpp). A finite v can lie past double's range,
+// so exact_op_wide, which reads its double operands only for NaN, inf and zero, gets +-1 for it.
+inline constexpr double long_double_proxy(long double v) noexcept {
+	if (!finite(v) || v == 0.0L) return static_cast<double>(v);
+	return v < 0.0L ? -1.0 : 1.0;
+}
+template<typename Microfloat>
+inline constexpr Microfloat long_double_op(char op, double x, long double v, bool longDoubleFirst) noexcept {
+	const wide wx = finite(x) ? wide_of(dyadic_of(x)) : wide{};
+	const wide wv = finite(v) ? wide_of_long_double(v) : wide{};
+	const double y = long_double_proxy(v);
+	return Microfloat(longDoubleFirst ? exact_op_wide(op, y, wv, x, wx) : exact_op_wide(op, x, wx, y, wv));
+}
+// the ordering of x and v: -1, 0, 1, or 2 when either is NaN
+inline constexpr int compare_long_double(double x, long double v) noexcept {
+	if (x != x || v != v) return 2;
+	if (!finite(x) || !finite(v)) {
+		const long double lx = static_cast<long double>(x);
+		return lx < v ? -1 : (lx == v ? 0 : 1);
+	}
+	return compare_wide(wide_of(dyadic_of(x)), wide_of_long_double(v));
 }
 }
 
@@ -1014,6 +1045,22 @@ inline constexpr bool operator<=(double lhs, microfloat<n,e,i,na,s> rhs) { retur
 template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr bool operator>=(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs <= lhs; }
 
+// comparisons with a long double, exact: it can hold more bits, and a wider range, than a double
+#define MICROFLOAT_LONG_DOUBLE_COMPARE(OP, TEST) \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr bool operator OP(microfloat<n,e,i,na,s> lhs, long double rhs) { \
+	const int c = microfloat_detail::compare_long_double(lhs.to_float(), rhs); return TEST; } \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr bool operator OP(long double lhs, microfloat<n,e,i,na,s> rhs) { \
+	const int r = microfloat_detail::compare_long_double(rhs.to_float(), lhs); const int c = (r == 2) ? 2 : -r; return TEST; }
+MICROFLOAT_LONG_DOUBLE_COMPARE(==, c == 0)
+MICROFLOAT_LONG_DOUBLE_COMPARE(!=, c != 0)
+MICROFLOAT_LONG_DOUBLE_COMPARE(<,  c == -1)
+MICROFLOAT_LONG_DOUBLE_COMPARE(>,  c == 1)
+MICROFLOAT_LONG_DOUBLE_COMPARE(<=, c == -1 || c == 0)
+MICROFLOAT_LONG_DOUBLE_COMPARE(>=, c == 1 || c == 0)
+#undef MICROFLOAT_LONG_DOUBLE_COMPARE
+
 // comparisons with an integer, exact: a long long above 2^53 is not exact in double
 template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
 inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, Integer rhs) { return microfloat_detail::compare_integer(lhs.to_float(), rhs) == 0; }
@@ -1053,7 +1100,13 @@ inline constexpr microfloat<n,e,i,na,s> operator OP(microfloat<n,e,i,na,s> lhs, 
 	return microfloat_detail::integer_op<microfloat<n,e,i,na,s>>(CH, lhs.to_float(), rhs, false); } \
 template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer> \
 inline constexpr microfloat<n,e,i,na,s> operator OP(Integer lhs, microfloat<n,e,i,na,s> rhs) { \
-	return microfloat_detail::integer_op<microfloat<n,e,i,na,s>>(CH, rhs.to_float(), lhs, true); }
+	return microfloat_detail::integer_op<microfloat<n,e,i,na,s>>(CH, rhs.to_float(), lhs, true); } \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(microfloat<n,e,i,na,s> lhs, long double rhs) { \
+	return microfloat_detail::long_double_op<microfloat<n,e,i,na,s>>(CH, lhs.to_float(), rhs, false); } \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(long double lhs, microfloat<n,e,i,na,s> rhs) { \
+	return microfloat_detail::long_double_op<microfloat<n,e,i,na,s>>(CH, rhs.to_float(), lhs, true); }
 MICROFLOAT_EXACT_MIXED_OP(+, '+')
 MICROFLOAT_EXACT_MIXED_OP(-, '-')
 MICROFLOAT_EXACT_MIXED_OP(*, '*')

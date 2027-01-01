@@ -39,7 +39,7 @@ inline bool has_nonzero_digit(const std::string& txt) {
 
 // the efloat value printed as the stream's flags ask. defaultfloat is %g, as a long double prints
 // (#2231): precision significant digits (0 means 1), scientific when the exponent X is below -4 or
-// at least the precision, and trailing zeros dropped unless showpoint. efloat's own printer has no
+// at least the precision, and trailing zeros dropped unless showpoint, which also keeps the point. efloat's own printer has no
 // %g: it printed defaultfloat as %e, 1.190e+4932 where long double's %g gives 1.19e+4932 (#2371).
 template<typename Efloat>
 std::string format_wide(const Efloat& y, const std::ostream& ostr) {
@@ -60,9 +60,14 @@ std::string format_wide(const Efloat& y, const std::ostream& ostr) {
 		mantissa = to_string(y, static_cast<std::streamsize>(precision - 1 - X), 0, true, false, false, false, showpos, uppercase, ' ');
 		exponent.clear();
 	}
-	if ((fmt & std::ios_base::showpoint) == 0 && mantissa.find('.') != std::string::npos) {
-		const std::size_t last = mantissa.find_last_not_of('0');
-		mantissa.erase(mantissa[last] == '.' ? last : last + 1);
+	if ((fmt & std::ios_base::showpoint) == 0) {
+		if (mantissa.find('.') != std::string::npos) {
+			const std::size_t last = mantissa.find_last_not_of('0');
+			mantissa.erase(mantissa[last] == '.' ? last : last + 1);
+		}
+	}
+	else if (mantissa.find('.') == std::string::npos) {
+		mantissa += '.';                          // %#g keeps the point: 1.e+4932 at precision 1
 	}
 	return mantissa + exponent;
 }
