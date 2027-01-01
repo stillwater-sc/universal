@@ -11,6 +11,55 @@
 #include <universal/verification/test_suite.hpp>
 
 #include <cmath>
+#include <vector>
+
+namespace {
+
+// the extents, the rate and the decompressed contents of two arrays are the same
+template<typename Array>
+bool same(const Array& a, const Array& b) {
+	if (a.size_x() != b.size_x() || a.size_y() != b.size_y() || a.size_z() != b.size_z() || a.rate() != b.rate()) return false;
+	std::vector<float> da(a.size()), db(b.size());
+	a.decompress(da.data());
+	b.decompress(db.data());
+	return da == db;
+}
+
+// 2D and 3D copy and move, constructors and assignments: the extents ny and nz travel with the data
+// (zfparray_impl.hpp copy and move members; the tests above are 1D only, #2371). build() returns the
+// array with a dirty element, so the copies also see the flushed cache; other() has other extents.
+template<typename Array, typename Build, typename Other>
+int VerifyCopyMoveND(const char* tag, Build build, Other other) {
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; std::cerr << "FAIL: " << tag << ' ' << what << '\n'; } };
+	const Array reference = build();
+	{
+		Array original = build();
+		const Array copy(original);
+		expect(same(copy, reference), "copy construction");
+	}
+	{
+		Array original = build();
+		const Array moved(std::move(original));
+		expect(same(moved, reference), "move construction");
+		expect(original.size() == 0u, "the moved-from array is empty");
+	}
+	{
+		Array original = build();
+		Array target = other();
+		target = original;
+		expect(same(target, reference), "copy assignment");
+	}
+	{
+		Array original = build();
+		Array target = other();
+		target = std::move(original);
+		expect(same(target, reference), "move assignment");
+	}
+	return fails;
+}
+
+}  // namespace
 
 // Regression testing guards: typically set by the cmake configuration, but MANUAL_TESTING is an override
 #define MANUAL_TESTING 0
@@ -252,6 +301,28 @@ try {
 		} else {
 			std::cout << "copy assign with dirty target: PASS\n";
 		}
+	}
+
+	// 2D and 3D: extents that are not whole blocks, and a dirty element
+	{
+		std::vector<float> field(6 * 5 * 7);
+		for (size_t i = 0; i < field.size(); ++i) field[i] = std::sin(0.37f * static_cast<float>(i)) * 50.0f;
+		auto build2 = [&]() { zfparray2f a(6, 5, rate, field.data()); a.set(3, 2, 77.0f); return a; };
+		auto other2 = [&]() { zfparray2f a(9, 2, 8.0); a.set(1, 1, -5.0f); return a; };
+		nrOfFailedTestCases += ReportTestResult(VerifyCopyMoveND<zfparray2f>("zfparray2f", build2, other2), "zfparray2f", "copy and move");
+		auto build3 = [&]() { zfparray3f a(6, 5, 7, rate, field.data()); a.set(5, 4, 6, 77.0f); return a; };
+		auto other3 = [&]() { zfparray3f a(2, 3, 9, 8.0); a.set(1, 2, 8, -5.0f); return a; };
+		nrOfFailedTestCases += ReportTestResult(VerifyCopyMoveND<zfparray3f>("zfparray3f", build3, other3), "zfparray3f", "copy and move");
+
+		// resize(nx, ny, nz) of a 3D array: the new extents, zeros, and the rate kept
+		zfparray3f r = build3();
+		r.resize(5, 9, 2);
+		bool ok = r.size_x() == 5u && r.size_y() == 9u && r.size_z() == 2u && r.size() == 90u && r.rate() == rate;
+		for (size_t k = 0; k < 2; ++k) for (size_t j = 0; j < 9; ++j) for (size_t i = 0; i < 5; ++i) ok = ok && r(i, j, k) == 0.0f;
+		r.set(4, 8, 1, 3.0f);
+		ok = ok && std::abs(r(4, 8, 1) - 3.0f) < 0.01f;
+		if (!ok) std::cerr << "FAIL: zfparray3f resize(nx, ny, nz)\n";
+		nrOfFailedTestCases += ReportTestResult(ok ? 0 : 1, "zfparray3f", "resize(nx, ny, nz)");
 	}
 
 #endif

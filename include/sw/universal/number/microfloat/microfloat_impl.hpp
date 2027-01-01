@@ -21,6 +21,7 @@
 #include <universal/number/shared/integer_cast.hpp>
 #include <universal/number/microfloat/microfloat_fwd.hpp>
 #include <universal/number/microfloat/exceptions.hpp>
+#include <universal/number/microfloat/exact_mixed.hpp>   // exact double and integer operands (#2371)
 
 #include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
 
@@ -673,8 +674,11 @@ public:
 			_bits = static_cast<uint8_t>(rne_shift(m, shift));
 		}
 		else {
-			// Normal range: keep fbits of the fraction; a carry to 2^(fbits+1) moves up a binade
-			uint32_t q = rne_shift(m, 23 - static_cast<int>(fbits), fbits > 0u);
+			// Normal range: keep fbits of the fraction; a carry to 2^(fbits+1) moves up a binade. With
+			// no fraction bits the two candidates of a tie are 2^E and 2^(E+1), whose encodings differ
+			// in the exponent field: the even one is the even exponent field (#2371, decided: ties to
+			// even, as the reference does; every fbits == 0 tie went down)
+			uint32_t q = rne_shift(m, 23 - static_cast<int>(fbits), (fbits > 0u) ? -1 : (biased_exp & 1));
 			if (q >= (2u << fbits)) {
 				q >>= 1;
 				biased_exp += 1;
@@ -716,15 +720,15 @@ protected:
 	uint8_t _bits;
 
 private:
-	// m / 2^shift rounded to nearest, ties to even, for m < 2^24 and shift >= 1. The tie looks at
-	// the fraction's last bit: when q holds the hidden bit and no fraction bits (fbits == 0), the
-	// fraction is 0, even, so a tie stays (lastBitIsFraction = false).
-	static constexpr uint32_t rne_shift(uint32_t m, int shift, bool lastBitIsFraction = true) noexcept {
+	// m / 2^shift rounded to nearest, ties to even, for m < 2^24 and shift >= 1. The tie looks at the
+	// encoding's last bit: q's last bit (oddOverride < 0), or, when q holds only the hidden bit
+	// (fbits == 0), the last bit of the exponent field the caller passes in oddOverride.
+	static constexpr uint32_t rne_shift(uint32_t m, int shift, int oddOverride = -1) noexcept {
 		if (shift >= 25) return 0u;                       // m / 2^shift < 1/2
 		const uint32_t q = m >> shift;
 		const uint32_t remainder = m & ((1u << shift) - 1u);
 		const uint32_t half = 1u << (shift - 1);
-		const bool odd = lastBitIsFraction && (q & 1u) != 0u;
+		const bool odd = (oddOverride < 0) ? (q & 1u) != 0u : oddOverride != 0;
 		return (remainder > half || (remainder == half && odd)) ? q + 1u : q;
 	}
 
@@ -936,5 +940,124 @@ template<unsigned n, unsigned e, bool i, bool na, bool s>
 inline constexpr microfloat<n,e,i,na,s> operator/(float lhs, microfloat<n,e,i,na,s> rhs) {
 	return microfloat<n,e,i,na,s>(static_cast<double>(lhs) / static_cast<double>(rhs.to_float()));
 }
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+// microfloat - double and microfloat - integer operators (#2371)
+//
+// There were only float overloads, so a double or an integer operand was converted to float first:
+// e4m3fn(1) == 1.0000000001 was true, and e4m3fn(1) + (0.0625 + 2^-40) was 1.0, not 1.125. A
+// comparison is exact, with IEEE semantics for NaN and inf; an arithmetic result is exact, rounded
+// once (microfloat_detail::exact_op, in exact_mixed.hpp).
+
+namespace microfloat_detail {
+template<typename T>
+concept integer_operand = std::is_integral_v<T> && !std::is_same_v<T, bool>;
+
+// the ordering of x and an integer: -1, 0, 1, or 2 when x is NaN
+template<typename Integer>
+inline constexpr int compare_integer(double x, Integer v) noexcept {
+	if (x != x) return 2;
+	if (x == std::numeric_limits<double>::infinity()) return 1;
+	if (x == -std::numeric_limits<double>::infinity()) return -1;
+	return compare(dyadic_of(x), dyadic_of_integer(v));
+}
+
+template<typename Microfloat, typename Integer>
+inline constexpr Microfloat integer_op(char op, double x, Integer v, bool integerFirst) noexcept {
+	const dyadic dv = dyadic_of_integer(v);
+	const double y = static_cast<double>(v);              // for NaN, inf and zero only: exact there
+	const dyadic dx = (x != x || x - x != x - x) ? dyadic{} : dyadic_of(x);
+	return Microfloat(integerFirst ? exact_op(op, y, dv, x, dx) : exact_op(op, x, dx, y, dv));
+}
+template<typename Microfloat>
+inline constexpr Microfloat double_op(char op, double x, double y) noexcept {
+	auto dy = [](double v) { return (v != v || v - v != v - v) ? dyadic{} : dyadic_of(v); };
+	return Microfloat(exact_op(op, x, dy(x), y, dy(y)));
+}
+}
+
+// comparisons with a double: every microfloat value is exact in double
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, double rhs) { return static_cast<double>(lhs.to_float()) == rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator!=(microfloat<n,e,i,na,s> lhs, double rhs) { return static_cast<double>(lhs.to_float()) != rhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, double rhs) {
+	const double l = lhs.to_float();
+	return !(l != l || rhs != rhs) && l < rhs;
+}
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, double rhs) {
+	const double l = lhs.to_float();
+	return !(l != l || rhs != rhs) && l > rhs;
+}
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, double rhs) {
+	const double l = lhs.to_float();
+	return !(l != l || rhs != rhs) && l <= rhs;
+}
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, double rhs) {
+	const double l = lhs.to_float();
+	return !(l != l || rhs != rhs) && l >= rhs;
+}
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator==(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs == lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator!=(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs != lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs > lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs < lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator<=(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs >= lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s>
+inline constexpr bool operator>=(double lhs, microfloat<n,e,i,na,s> rhs) { return rhs <= lhs; }
+
+// comparisons with an integer, exact: a long long above 2^53 is not exact in double
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator==(microfloat<n,e,i,na,s> lhs, Integer rhs) { return microfloat_detail::compare_integer(lhs.to_float(), rhs) == 0; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator!=(microfloat<n,e,i,na,s> lhs, Integer rhs) { return microfloat_detail::compare_integer(lhs.to_float(), rhs) != 0; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator<(microfloat<n,e,i,na,s> lhs, Integer rhs) { return microfloat_detail::compare_integer(lhs.to_float(), rhs) == -1; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator>(microfloat<n,e,i,na,s> lhs, Integer rhs) { return microfloat_detail::compare_integer(lhs.to_float(), rhs) == 1; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator<=(microfloat<n,e,i,na,s> lhs, Integer rhs) { const int c = microfloat_detail::compare_integer(lhs.to_float(), rhs); return c == -1 || c == 0; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator>=(microfloat<n,e,i,na,s> lhs, Integer rhs) { const int c = microfloat_detail::compare_integer(lhs.to_float(), rhs); return c == 1 || c == 0; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator==(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs == lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator!=(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs != lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator<(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs > lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator>(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs < lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator<=(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs >= lhs; }
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer>
+inline constexpr bool operator>=(Integer lhs, microfloat<n,e,i,na,s> rhs) { return rhs <= lhs; }
+
+// arithmetic with a double or an integer: exact, rounded once
+#define MICROFLOAT_EXACT_MIXED_OP(OP, CH) \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(microfloat<n,e,i,na,s> lhs, double rhs) { \
+	return microfloat_detail::double_op<microfloat<n,e,i,na,s>>(CH, lhs.to_float(), rhs); } \
+template<unsigned n, unsigned e, bool i, bool na, bool s> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(double lhs, microfloat<n,e,i,na,s> rhs) { \
+	return microfloat_detail::double_op<microfloat<n,e,i,na,s>>(CH, lhs, rhs.to_float()); } \
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(microfloat<n,e,i,na,s> lhs, Integer rhs) { \
+	return microfloat_detail::integer_op<microfloat<n,e,i,na,s>>(CH, lhs.to_float(), rhs, false); } \
+template<unsigned n, unsigned e, bool i, bool na, bool s, microfloat_detail::integer_operand Integer> \
+inline constexpr microfloat<n,e,i,na,s> operator OP(Integer lhs, microfloat<n,e,i,na,s> rhs) { \
+	return microfloat_detail::integer_op<microfloat<n,e,i,na,s>>(CH, rhs.to_float(), lhs, true); }
+MICROFLOAT_EXACT_MIXED_OP(+, '+')
+MICROFLOAT_EXACT_MIXED_OP(-, '-')
+MICROFLOAT_EXACT_MIXED_OP(*, '*')
+MICROFLOAT_EXACT_MIXED_OP(/, '/')
+#undef MICROFLOAT_EXACT_MIXED_OP
 
 }} // namespace sw::universal

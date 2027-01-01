@@ -275,6 +275,22 @@ int VerifySelfArithmetic(bool report) {
 	Q y(x);
 	y += x;
 	expect(quire_resolve(y) == B(-18), "a copy plus the original is -18");
+	// inf - inf and an overflow minus itself are NaN, not 0 (quire_impl.hpp operator-=; #2371)
+	Q pinf, ninf;
+	pinf.setinf(false);
+	ninf.setinf(true);
+	pinf -= pinf;
+	expect(pinf.isnan(), "+inf - +inf is NaN");
+	ninf -= ninf;
+	expect(ninf.isnan(), "-inf - -inf is NaN");
+	// a quire with one guard bit overflows on the fourth maxpos^2: each is half the accumulator's range
+	using Q1 = sw::universal::quire<B, 1>;
+	Q1 big;
+	const B maxpos(sw::universal::SpecificValue::maxpos);
+	for (int i = 0; i < 8 && !big.isoverflow(); ++i) big += quire_mul(maxpos, maxpos);
+	expect(big.isoverflow(), "repeated maxpos^2 overflows a one-guard-bit quire");
+	big -= big;
+	expect(big.isnan(), "an overflow minus itself is NaN");
 	return fails;
 }
 

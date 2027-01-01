@@ -254,6 +254,68 @@ int VerifySpecialCases(const std::string& tag, bool report) {
 #define REGRESSION_LEVEL_4 0
 #endif
 
+// trunc, floor, ceil, round and frac take shortcuts where l exceeds a double (takum/math/exact_rounding.hpp
+// integral_shortcut and frac_log): past characteristic 2 (nbits - 2) x is its own rounding, |x| < 1
+// rounds to 0 or +-1 with round deciding at the encoding next to 1/2, and the fraction of |x| < 1 is x.
+// Each boundary's both sides, against the exact rounding of the stored value, compared exactly (#2371).
+template<typename T>
+int VerifyIntegralShortcuts(const std::string& tag, bool report) {
+	static_assert(sw::universal::takum_exact::log_exceeds_double<T>, "the shortcuts run where l exceeds a double");
+	using sw::universal::takum_wide_range::characteristic;
+	int fails = 0;
+	E half(1); half.set_precision(kReferenceBits); half = ldexp(half, -1);
+	auto check = [&](const T& x) {
+		const E v = value_of(x);
+		const E av = abs(v);
+		E rounded = floor(av + half);
+		if (v.sign() < 0) rounded = -rounded;
+		struct Case { const char* name; T got; E exact; };
+		for (const Case& c : { Case{ "trunc", trunc(x), trunc(v) }, Case{ "floor", floor(x), floor(v) }, Case{ "ceil", ceil(x), ceil(v) },
+		                       Case{ "round", round(x), rounded }, Case{ "frac", frac(x), v - trunc(v) } }) {
+			if (!nearest(c.got, ref_of(c.exact))) {
+				++fails;
+				if (report && fails < 20) std::cout << "FAIL " << tag << ' ' << c.name << '(' << x << ") = " << c.got << " (characteristic " << characteristic(abs(x)) << ")\n";
+			}
+		}
+	};
+	// both sides of characteristic 2 (nbits - 2): its first and last encodings, and those of the next
+	const std::int64_t boundary = 2 * (static_cast<std::int64_t>(T::nbits) - 2);
+	int seen[2] = { 0, 0 };
+	for (std::int64_t c : { boundary, boundary + 1 }) {
+		for (double t : { 0.0, 1.0 }) {
+			T x(std::exp((static_cast<double>(c) + t) / 2.0));
+			for (int k = -3; k <= 3; ++k) {
+				T y = x;
+				for (int i = 0; i < (k < 0 ? -k : k); ++i) { if (k < 0) --y; else ++y; }
+				const std::int64_t cy = characteristic(y);
+				if (cy == boundary) ++seen[0];
+				if (cy == boundary + 1) ++seen[1];
+				check(y);
+				check(-y);
+			}
+		}
+	}
+	if (seen[0] == 0 || seen[1] == 0) {
+		++fails;
+		if (report) std::cout << "FAIL " << tag << " the probes missed characteristic " << boundary << " or " << boundary + 1 << '\n';
+	}
+	// round at the encoding next to 1/2 and its neighbours, and |x| < 1 of both signs
+	const T h(0.5);
+	for (int k = -3; k <= 3; ++k) {
+		T y = h;
+		for (int i = 0; i < (k < 0 ? -k : k); ++i) { if (k < 0) --y; else ++y; }
+		check(y);
+		check(-y);
+	}
+	T below_one(1);
+	--below_one;
+	for (const T x : { T(0.3), T(0.75), T(1.0e-30), below_one, T(1), T(1.5), T(2.5) }) {
+		check(x);
+		check(-x);
+	}
+	return fails;
+}
+
 int main()
 try {
 	using namespace sw::universal;
@@ -281,6 +343,7 @@ try {
 #else
 
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyIntegralShortcuts<T64>("takum_log<64,3>", reportTestCases), "takum_log<64,3> trunc floor ceil round frac shortcuts", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T16>("takum_log<16,3>", reportTestCases), "takum_log<16,3> special", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyPowDoubleExhaustive<T16>("takum_log<16,3>", reportTestCases), "takum_log<16,3> pow(x, double)", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifySpecialCases<T32>("takum_log<32,3>", reportTestCases), "takum_log<32,3> special", test_tag);

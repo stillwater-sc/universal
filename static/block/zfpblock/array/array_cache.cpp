@@ -199,6 +199,31 @@ try {
 		if (pass) std::cout << "multiple sets in same block: PASS\n";
 	}
 
+	// test 6: a partial block written back through the cache is padded as compress() pads it (#2371).
+	// Three valid values of four: unpadded, the fourth slot's 0 sits 100 below them, and at rate 8
+	// the block's few bits go to that step instead of the values.
+	std::cout << "+---------    partial block write-back padding   --------+\n";
+	{
+		const float values[3] = { 100.0f, 101.0f, 102.0f };
+		zfparray1f through_cache(3, 8.0);
+		for (size_t i = 0; i < 3; ++i) through_cache.set(i, values[i]);
+		through_cache.flush();
+		const zfparray1f compressed(3, 8.0, values);
+		float from_cache[3], from_compress[3];   // the stores: operator() would read the cache, still loaded
+		through_cache.decompress(from_cache);
+		compressed.decompress(from_compress);
+		bool pass = true;
+		for (size_t i = 0; i < 3; ++i) {
+			const float a = from_cache[i], b = from_compress[i];
+			if (a != b || std::abs(a - values[i]) > 1.0f) {
+				std::cerr << "FAIL: partial block, set() then flush() gives " << a << " at " << i << ", compress() gives " << b << '\n';
+				pass = false;
+			}
+		}
+		if (!pass) ++nrOfFailedTestCases;
+		else std::cout << "partial block write-back padding: PASS\n";
+	}
+
 #endif
 
 #if REGRESSION_LEVEL_2
