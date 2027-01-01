@@ -106,6 +106,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyExp< fixpnt<10, 3, Saturate, uint8_t> >(reportTestCases), "fixpnt<10,3>", "exp");
 	nrOfFailedTestCases += ReportTestResult(VerifyExp< fixpnt<12, 4, Saturate, uint8_t> >(reportTestCases), "fixpnt<12,4>", "exp");
 	nrOfFailedTestCases += ReportTestResult(VerifyExp< fixpnt<16, 5, Saturate, uint8_t> >(reportTestCases), "fixpnt<16,5>", "exp");
+	// Modulo: a reference past the range is not checked, exp(35) through double is not 86 modulo 256 (#2372)
+	nrOfFailedTestCases += ReportTestResult(VerifyExp< fixpnt< 8, 0, Modulo, uint8_t> >(reportTestCases), "fixpnt<8,0,Modulo>", "exp");
 
 	// base-2 exponent testing
 	nrOfFailedTestCases += ReportTestResult(VerifyExp2< fixpnt<8, 2, Saturate, uint8_t> >(reportTestCases), "fixpnt<8,2>", "exp2");

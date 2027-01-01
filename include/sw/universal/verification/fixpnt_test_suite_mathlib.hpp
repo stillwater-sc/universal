@@ -24,23 +24,30 @@ namespace sw { namespace universal {
 // used std::f(double(a)), the implementation's own expression, so it could not fail (#2369); a long
 // double libm is no reference on every platform: Ubuntu 24.04's IBM double-double powl(1.5, 3) is
 // 3.375 - 3.9e-34, MinGW's powl(6.25, 1.5) is above 15.625, and Apple's x87 tanl reduces 2^60
-// inexactly. The qd value is handed to the fixpnt as a double moved one ulp toward its tail: the
-// verified formats have far fewer bits than double, so that decides a tie of the fixpnt grid and
-// moves no other rounding. A tail at qd's noise level is dropped, so an exact result stays a tie.
+// inexactly. The qd value is handed to the fixpnt as a double; at a midpoint of the fixpnt grid it is
+// moved one ulp toward qd's tail, which decides the tie and moves no other rounding. A tail at qd's
+// noise level is dropped, so an exact result stays a tie.
+//
+// In Modulo, a reference past the type's range is not checked: the fixpnt functions compute through
+// double, whose rounding error past 2^53 is larger than the grid, so the wrapped low bits are not
+// theirs to match (exp(35) is 86 modulo 256, through double 87), and a pole wraps to 0. The pow
+// verifier skips those results too; the wrap is checked exactly in beyond_double.cpp.
 using fixpnt_mathlib_reference_t = double;
 
 namespace fixpnt_mathlib_ref {
-	inline double nearest(const qd& q) {
+	template<unsigned rbits>
+	double nearest(const qd& q) {
 		const double d = q[0];
 		if (!std::isfinite(d)) return d;
 		// a tail below qd's own error, about 2^-200, is noise: exp(2 log(1.5)) is 2.25 plus a tail, and
 		// a result such as pow(1.5, 2) or pow(6.25, 1.5) is an exact tie of the fixpnt grid
 		if (std::fabs(q[1]) <= std::ldexp(std::fabs(d), -160)) return d;
-		if (q[1] > 0.0) return std::nextafter(d, std::numeric_limits<double>::infinity());
-		if (q[1] < 0.0) return std::nextafter(d, -std::numeric_limits<double>::infinity());
-		return d;
+		// only a midpoint of the grid, d 2^(rbits+1) an odd integer, is moved (CodeRabbit on #2372)
+		const double m = std::ldexp(d, static_cast<int>(rbits) + 1);
+		if (!(std::fabs(m) < 0x1p52) || std::trunc(m) != m || std::fmod(m, 2.0) == 0.0) return d;
+		return std::nextafter(d, q[1] > 0.0 ? std::numeric_limits<double>::infinity() : -std::numeric_limits<double>::infinity());
 	}
-#define FIXPNT_MATHLIB_REF(f) inline double f(double a) { return nearest(sw::universal::f(qd(a))); }
+#define FIXPNT_MATHLIB_REF(f) template<unsigned rbits> double f(double a) { return nearest<rbits>(sw::universal::f(qd(a))); }
 	FIXPNT_MATHLIB_REF(log)   FIXPNT_MATHLIB_REF(log2)  FIXPNT_MATHLIB_REF(log10)
 	FIXPNT_MATHLIB_REF(exp)   FIXPNT_MATHLIB_REF(exp2)
 	FIXPNT_MATHLIB_REF(sin)   FIXPNT_MATHLIB_REF(cos)   FIXPNT_MATHLIB_REF(tan)
@@ -48,7 +55,13 @@ namespace fixpnt_mathlib_ref {
 	FIXPNT_MATHLIB_REF(sinh)  FIXPNT_MATHLIB_REF(cosh)  FIXPNT_MATHLIB_REF(tanh)
 	FIXPNT_MATHLIB_REF(asinh) FIXPNT_MATHLIB_REF(acosh) FIXPNT_MATHLIB_REF(atanh)
 #undef FIXPNT_MATHLIB_REF
-	inline double pow(double a, double b) { return nearest(sw::universal::pow(qd(a), qd(b))); }
+	template<unsigned rbits> double pow(double a, double b) { return nearest<rbits>(sw::universal::pow(qd(a), qd(b))); }
+
+	// a Modulo reference past the type's range, a pole's infinity included, see above; NaN is checked
+	template<typename TestType>
+	bool wraps(double ref) {
+		return TestType::arithmetic == Modulo && ref == ref && !(std::fabs(ref) < std::ldexp(1.0, static_cast<int>(TestType::nbits - TestType::rbits) - 1));
+	}
 }
 
 /////////////////////////////// VALIDATION TEST SUITES ////////////////////////////////
@@ -68,7 +81,9 @@ int VerifyLog(bool bReportIndividualTestCases) {
 		alog = sw::universal::log(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::log(da);
+		const double dref = fixpnt_mathlib_ref::log<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (alog != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "log", a, aref, alog);
@@ -93,7 +108,9 @@ int VerifyLog2(bool bReportIndividualTestCases) {
 		plog2 = sw::universal::log2(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::log2(da);
+		const double dref = fixpnt_mathlib_ref::log2<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (plog2 != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "log2", a, aref, plog2);
@@ -119,7 +136,9 @@ int VerifyLog10(bool bReportIndividualTestCases) {
 		plog10 = sw::universal::log10(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::log10(da);
+		const double dref = fixpnt_mathlib_ref::log10<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (plog10 != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "log10", a, aref, plog10);
@@ -145,7 +164,8 @@ int VerifyExp(bool bReportIndividualTestCases) {
 		cexp = sw::universal::exp(a);
 		// generate reference
 		const double da = double(a);
-		const fixpnt_mathlib_reference_t dref = fixpnt_mathlib_ref::exp(da);
+		const fixpnt_mathlib_reference_t dref = fixpnt_mathlib_ref::exp<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
 		cref = dref;
 		if (cexp != cref) {
 			// filter out inconsistencies among different math library implementations
@@ -181,7 +201,8 @@ int VerifyExp2(bool bReportIndividualTestCases) {
 		cexp2 = sw::universal::exp2(a);
 		// generate reference
 		const double da = double(a);
-		const fixpnt_mathlib_reference_t dref = fixpnt_mathlib_ref::exp2(da);
+		const fixpnt_mathlib_reference_t dref = fixpnt_mathlib_ref::exp2<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
 		cref = dref;
 		if (cexp2 != cref) {
 			// filter out inconsistencies among different math library implementations
@@ -234,7 +255,7 @@ int VerifyPowerFunction(bool bReportIndividualTestCases, unsigned int maxSamples
 #else
 			cpow = pow(a, b);
 #endif
-			const fixpnt_mathlib_reference_t dpow = fixpnt_mathlib_ref::pow(da, db);
+			const fixpnt_mathlib_reference_t dpow = fixpnt_mathlib_ref::pow<TestType::rbits>(da, db);
 			// Modulo keeps the low nbits of the power on the fixpnt's grid, which a floating-point
 			// reference does not hold past the range: 2.5^45 is ...088.741, its long double ...088.75,
 			// a tie that rounds to ...089 in fixpnt<8,1>, not the exact ...088.5; 13^15 in fixpnt<5,0>
@@ -275,7 +296,9 @@ int VerifySine(bool bReportIndividualTestCases) {
 		psin = sw::universal::sin(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::sin(da);
+		const double dref = fixpnt_mathlib_ref::sin<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (psin != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "sin", a, aref, psin);
@@ -300,7 +323,9 @@ int VerifyCosine(bool bReportIndividualTestCases) {
 		pcos = sw::universal::cos(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::cos(da);
+		const double dref = fixpnt_mathlib_ref::cos<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (pcos != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "cos", a, aref, pcos);
@@ -325,7 +350,9 @@ int VerifyTangent(bool bReportIndividualTestCases) {
 		ptan = sw::universal::tan(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::tan(da);
+		const double dref = fixpnt_mathlib_ref::tan<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (ptan != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "tan", a, aref, ptan);
@@ -350,7 +377,9 @@ int VerifyAtan(bool bReportIndividualTestCases) {
 		atan = sw::universal::atan(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::atan(da);
+		const double dref = fixpnt_mathlib_ref::atan<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (atan != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "atan", a, aref, atan);
@@ -375,7 +404,9 @@ int VerifyAsin(bool bReportIndividualTestCases) {
 		asin = sw::universal::asin(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::asin(da);
+		const double dref = fixpnt_mathlib_ref::asin<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (asin != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "asin", a, aref, asin);
@@ -400,7 +431,9 @@ int VerifyAcos(bool bReportIndividualTestCases) {
 		acos = sw::universal::acos(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::acos(da);
+		const double dref = fixpnt_mathlib_ref::acos<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (acos != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "acos", a, aref, acos);
@@ -425,7 +458,9 @@ int VerifySinh(bool bReportIndividualTestCases) {
 		psinh = sw::universal::sinh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::sinh(da);
+		const double dref = fixpnt_mathlib_ref::sinh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (psinh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "sinh", a, aref, psinh);
@@ -450,7 +485,9 @@ int VerifyCosh(bool bReportIndividualTestCases) {
 		pcosh = sw::universal::cosh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::cosh(da);
+		const double dref = fixpnt_mathlib_ref::cosh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (pcosh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "cosh", a, aref, pcosh);
@@ -475,7 +512,9 @@ int VerifyTanh(bool bReportIndividualTestCases) {
 		ptanh = sw::universal::tanh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::tanh(da);
+		const double dref = fixpnt_mathlib_ref::tanh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (ptanh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "tanh", a, aref, ptanh);
@@ -500,7 +539,9 @@ int VerifyAtanh(bool bReportIndividualTestCases) {
 		atanh = sw::universal::atanh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::atanh(da);
+		const double dref = fixpnt_mathlib_ref::atanh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (atanh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "atanh", a, aref, atanh);
@@ -525,7 +566,9 @@ int VerifyAsinh(bool bReportIndividualTestCases) {
 		aasinh = sw::universal::asinh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::asinh(da);
+		const double dref = fixpnt_mathlib_ref::asinh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (aasinh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "asinh", a, aref, aasinh);
@@ -550,7 +593,9 @@ int VerifyAcosh(bool bReportIndividualTestCases) {
 		aacosh = sw::universal::acosh(a);
 		// generate reference
 		const double da = double(a);
-		aref = fixpnt_mathlib_ref::acosh(da);
+		const double dref = fixpnt_mathlib_ref::acosh<TestType::rbits>(da);
+		if (fixpnt_mathlib_ref::wraps<TestType>(dref)) continue;
+		aref = dref;
 		if (aacosh != aref) {
 			nrOfFailedTests++;
 			if (bReportIndividualTestCases)	ReportOneInputFunctionError("FAIL", "acosh", a, aref, aacosh);

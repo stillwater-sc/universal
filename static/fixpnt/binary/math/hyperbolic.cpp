@@ -159,6 +159,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyAtanh<FixedPoint>(true), type_tag(FixedPoint()), "atanh");
 	nrOfFailedTestCases += ReportTestResult(VerifyAcosh<FixedPoint>(true), type_tag(FixedPoint()), "acosh");
 	nrOfFailedTestCases += ReportTestResult(VerifyAsinh<FixedPoint>(true), type_tag(FixedPoint()), "asinh");
+	// Modulo: the poles atanh(+-1) are not checked against a wrapped infinity (#2372)
+	using ModuloPoint = fixpnt<8, 4, Modulo, uint8_t>;
+	nrOfFailedTestCases += ReportTestResult(VerifyAtanh<ModuloPoint>(true), type_tag(ModuloPoint()), "atanh");
 #endif
 
 #if REGRESSION_LEVEL_2
