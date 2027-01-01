@@ -31,19 +31,38 @@
 
 namespace sw { namespace universal {
 
-	// the reference: exact in a fixpnt<2304,1152>, then one rounding by the size adapter
-	template<char op, bool nativeLeft, typename T, typename Native>
-	T reference(const T& a, Native v) {
-		using W = fixpnt<2304, 1152, T::arithmetic, typename T::BlockType>;
-		W wa;
-		wa = a;
-		const W wv(v);
+	// the reference: exact in a fixpnt<2304,1152>, then one rounding by the size adapter; the operands are
+	// converted once for all ten operations, the conversions at this width are most of the test's time
+	template<typename T>
+	using reference_t = fixpnt<2304, 1152, T::arithmetic, typename T::BlockType>;
+
+	// the exact product a * v as shifts and adds over the bits of a: a full 2304-bit multiply takes about
+	// 1 ms under the sanitizers, and timed the test out (#2372). a is two's complement, its top bit
+	// weighs -2^(nbits-1); each shift stays inside the reference, which holds every double times 2^nbits
+	// and every double over 2^rbits
+	template<typename T>
+	reference_t<T> exact_product(const T& a, const reference_t<T>& wv) {
+		using W = reference_t<T>;
+		W acc(0);
+		for (unsigned i = 0; i < T::nbits; ++i) {
+			if (!a.test(i)) continue;
+			W term(wv);
+			term <<= static_cast<int>(i);
+			if (i == T::nbits - 1) acc -= term; else acc += term;
+		}
+		acc >>= static_cast<int>(T::rbits);
+		return acc;
+	}
+
+	template<char op, bool nativeLeft, typename T>
+	T reference(const T& a, const reference_t<T>& wa, const reference_t<T>& wv) {
+		using W = reference_t<T>;
 		const W& l = nativeLeft ? wv : wa;
 		const W& r = nativeLeft ? wa : wv;
 		W w;
 		if constexpr (op == '+') w = l + r;
 		else if constexpr (op == '-') w = l - r;
-		else if constexpr (op == '*') w = l * r;
+		else if constexpr (op == '*') w = exact_product(a, wv);   // commutative
 		else if constexpr (op == '/') w = l / r;
 		else w = l % r;
 		T t;
@@ -70,9 +89,9 @@ namespace sw { namespace universal {
 	}
 
 	template<char op, bool nativeLeft, typename T, typename Native>
-	int VerifyOne(const T& a, Native v, bool reportTestCases) {
+	int VerifyOne(const T& a, Native v, const reference_t<T>& wa, const reference_t<T>& wv, bool reportTestCases) {
 		const T c = compute<op, nativeLeft>(a, v);
-		const T ref = reference<op, nativeLeft>(a, v);
+		const T ref = reference<op, nativeLeft, T>(a, wa, wv);
 		if (c == ref) return 0;
 		if (reportTestCases) {
 			std::cerr << "FAIL " << type_tag(a) << ' ';
@@ -85,17 +104,21 @@ namespace sw { namespace universal {
 
 	template<typename T, typename Native>
 	int VerifyAllOps(const T& a, Native v, bool reportTestCases) {
+		using W = reference_t<T>;
+		W wa;
+		wa = a;
+		const W wv(v);
 		int fails = 0;
-		fails += VerifyOne<'+', false>(a, v, reportTestCases);
-		fails += VerifyOne<'-', false>(a, v, reportTestCases);
-		fails += VerifyOne<'*', false>(a, v, reportTestCases);
-		fails += VerifyOne<'/', false>(a, v, reportTestCases);
-		fails += VerifyOne<'%', false>(a, v, reportTestCases);
-		fails += VerifyOne<'+', true>(a, v, reportTestCases);
-		fails += VerifyOne<'-', true>(a, v, reportTestCases);
-		fails += VerifyOne<'*', true>(a, v, reportTestCases);
-		fails += VerifyOne<'/', true>(a, v, reportTestCases);
-		fails += VerifyOne<'%', true>(a, v, reportTestCases);
+		fails += VerifyOne<'+', false>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'-', false>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'*', false>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'/', false>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'%', false>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'+', true>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'-', true>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'*', true>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'/', true>(a, v, wa, wv, reportTestCases);
+		fails += VerifyOne<'%', true>(a, v, wa, wv, reportTestCases);
 		return fails;
 	}
 
