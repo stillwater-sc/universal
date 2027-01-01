@@ -89,8 +89,14 @@ fixpnt<nbits, rbits, arithmetic, bt> atanh(fixpnt<nbits, rbits, arithmetic, bt> 
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> acosh(fixpnt<nbits, rbits, arithmetic, bt> x) {
 	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
-	// past 2^1024 acosh(x) = log(2x); a fixpnt below 2^-1022 is below 1, a domain error (CodeRabbit on #2369)
-	if (!x.isneg() && detail::fixpnt_beyond_double(x) && detail::fixpnt_scale(x) >= 0) {
+	// x < 1 is a domain error, errno = EDOM and 0, decided on x: Apple's libm does not set errno, and a
+	// fixpnt below 2^-1022 is 0 in double (CodeRabbit on #2369)
+	if (x.isneg() || detail::fixpnt_scale(x) < 0) {
+		errno = EDOM;
+		return Fixpnt(0);
+	}
+	// past 2^1024 acosh(x) = log(2x)
+	if (detail::fixpnt_beyond_double(x)) {
 		int s = 0;
 		const double m = detail::fixpnt_split(x, s);
 		return Fixpnt((static_cast<double>(s) + 1.0) * 0.69314718055994531 + std::log(m));   // log(2x)
