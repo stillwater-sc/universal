@@ -75,7 +75,10 @@ fixpnt<nbits, rbits, arithmetic, bt> asin(fixpnt<nbits, rbits, arithmetic, bt> x
 // cotangent an angle of x radians
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> cot(fixpnt<nbits, rbits, arithmetic, bt> x) {
-	// 1 / tan(x): tan(pi/2 - x) lost pi/2 for a large x, cot(2^60) gave -1, not 0.670 (#2369)
+	// 1 / tan(x): tan(pi/2 - x) lost pi/2 for a large x, cot(2^60) gave -1, not 0.670 (#2369).
+	// Below 2^-1022 cot(x) = 1/x - x/3 - ... is 1/x to far past double's precision; double(x) is 0
+	// there, which is a pole only for x == 0 (CodeRabbit on #2369)
+	if (detail::fixpnt_below_double(x)) return 1 / x;
 	return detail::fixpnt_pole_or<nbits, rbits, arithmetic, bt>(1.0 / std::tan(double(x)));
 }
 
@@ -88,6 +91,8 @@ fixpnt<nbits, rbits, arithmetic, bt> sec(fixpnt<nbits, rbits, arithmetic, bt> x)
 // cosecant of an angle of x radians
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> csc(fixpnt<nbits, rbits, arithmetic, bt> x) {
+	// below 2^-1022 csc(x) = 1/x + x/6 + ... is 1/x (see cot)
+	if (detail::fixpnt_below_double(x)) return 1 / x;
 	return detail::fixpnt_pole_or<nbits, rbits, arithmetic, bt>(1.0/std::sin(double(x)));
 }
 

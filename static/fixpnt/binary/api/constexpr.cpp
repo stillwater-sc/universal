@@ -238,6 +238,10 @@ try {
 			check("constexpr Saturate -4 += 10 == 6", n_cmp == S84(6));
 			BIT_CAST_CONSTEXPR S84 n_dbl = S84(1.5) * 2.5;   // 3.75
 			check("constexpr 1.5 * 2.5 == 3.75", n_dbl == S84(3.75));
+			// a native multiply takes the wide product in compute, not urmul2 (CodeRabbit on #2369)
+			using S64 = fixpnt<16, 8, Saturate, std::uint64_t>;
+			BIT_CAST_CONSTEXPR S64 n_u64 = []() { S64 t(2); t *= 0.5; return t; }();
+			check("constexpr uint64_t limbs 2 *= 0.5 == 1", n_u64 == S64(1));
 			using U64 = fixpnt<64, 32, Modulo, std::uint64_t>;
 			constexpr U64 u_prod = U64(3) * U64(5);
 			check("constexpr uint64_t limbs 3 * 5 == 15", u_prod == U64(15));

@@ -140,6 +140,14 @@ namespace sw { namespace universal {
 		errno = 0;
 		check(log1p(-Q(1) - e60).iszero() && errno == EDOM, "log1p(-1 - 2^-60): EDOM and 0");
 		errno = 0;
+		// a nonzero x below 2^-1022 is not a pole of cot or csc: 1/x fits fixpnt<2400,1200>
+		using R = fixpnt<2400, 1200, Saturate, uint32_t>;
+		const R r1100 = pow2<R>(-1100);
+		check(cot(r1100) == pow2<R>(1100) && errno == 0, "cot(2^-1100) == 2^1100, no ERANGE");
+		check(csc(-r1100) == -pow2<R>(1100) && errno == 0, "csc(-2^-1100) == -2^1100, no ERANGE");
+		// hypot does not report the underflow of a negligible operand
+		using G = fixpnt<2200, 1100, Saturate, uint32_t>;
+		check(hypot(pow2<G>(1000), pow2<G>(-1000)) == pow2<G>(1000) && errno == 0, "hypot(2^1000, 2^-1000) == 2^1000, no ERANGE");
 		return fails;
 	}
 

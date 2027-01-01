@@ -660,19 +660,19 @@ public:
 	// (native_arithmetic.hpp): a += 10 converted 10 to the fixpnt first, where it saturates or wraps
 	// (#2369)
 	template<typename Native>
-		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double>)
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
 	BIT_CAST_CONSTEXPR fixpnt& operator+=(Native rhs) { return *this = *this + rhs; }
 	template<typename Native>
-		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double>)
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
 	BIT_CAST_CONSTEXPR fixpnt& operator-=(Native rhs) { return *this = *this - rhs; }
 	template<typename Native>
-		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double>)
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
 	BIT_CAST_CONSTEXPR fixpnt& operator*=(Native rhs) { return *this = *this * rhs; }
 	template<typename Native>
-		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double>)
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
 	BIT_CAST_CONSTEXPR fixpnt& operator/=(Native rhs) { return *this = *this / rhs; }
 	template<typename Native>
-		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double>)
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
 	BIT_CAST_CONSTEXPR fixpnt& operator%=(Native rhs) { return *this = *this % rhs; }
 	
 	// modifiers

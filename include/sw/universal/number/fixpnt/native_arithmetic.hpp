@@ -68,6 +68,9 @@ namespace fixpnt_native {
 		if constexpr (std::is_integral_v<T>) return 65u;
 		else if constexpr (std::is_same_v<T, float>) return 25u;
 		else if constexpr (std::is_same_v<T, double> || long_double_as_double_v<T>) return 54u;
+		// an IBM double-double spans up to 2^1023 .. 2^-1074 and 53 bits more: 34 words, exactly; x87
+		// and binary128 fit in two (CodeRabbit on #2369: the words past two were one sticky bit)
+		else if constexpr (std::numeric_limits<T>::digits == 106) return 34u * 64u + 1u;
 		else return 129u;   // two 64-bit words of a long double significand
 	}
 
@@ -98,13 +101,10 @@ namespace fixpnt_native {
 		if (v == 0.0l) return true;
 		long_double_significand sig(v);
 		d.negative = sig.negative();
-		const std::uint64_t hi = sig.next();
-		const std::uint64_t lo = sig.next();
-		set_word(d.mag, lo, 0);
-		set_word(d.mag, hi, 64);
-		// a double-double whose parts lie more than 128 bits apart: the bits below are sticky
-		if (!sig.empty()) d.mag.setbit(0);
-		d.exp = sig.scale() - 127;
+		constexpr unsigned words = (MB - 1u) / 64u;   // the top word's msb is bit MB - 2
+		for (unsigned w = words; w-- > 0;) set_word(d.mag, sig.next(), 64u * w);
+		if (!sig.empty()) d.mag.setbit(0);   // not reached: the words hold every significand bit
+		d.exp = sig.scale() - static_cast<int>(64u * words - 1u);
 		return true;
 #else
 		(void)v; (void)d;
@@ -220,11 +220,31 @@ namespace fixpnt_native {
 		return m;
 	}
 
+	// x *= y, modulo 2^W. The uint64_t limb multiply cannot run in a constant expression without
+	// __int128 (MSVC): constant evaluation there shifts and adds (CodeRabbit on #2369)
+	template<unsigned W, typename bt>
+	constexpr void mul_into(bb<W, bt>& x, const bb<W, bt>& y) {
+#if !defined(__SIZEOF_INT128__)
+		if constexpr (sizeof(bt) == 8) {
+			if (std::is_constant_evaluated()) {
+				bb<W, bt> acc(0), m(x);
+				for (unsigned i = 0; i < W; ++i) {
+					if (y.at(i)) acc += m;
+					m <<= 1;
+				}
+				x = acc;
+				return;
+			}
+		}
+#endif
+		x *= y;
+	}
+
 	// (a * b) mod m, for a, b < m < 2^(W/2 - 1)
 	template<unsigned W, typename bt>
 	constexpr bb<W, bt> mulmod(const bb<W, bt>& a, const bb<W, bt>& b, const bb<W, bt>& m) {
 		bb<W, bt> p(a);
-		p *= b;
+		mul_into(p, b);
 		return longdivision(p, m).rem;
 	}
 
@@ -257,10 +277,10 @@ namespace fixpnt_native {
 		const bb<n, bt> two(2);
 		for (unsigned correct = 3; correct < n; correct *= 2u) {
 			bb<n, bt> t(y);
-			t *= x;
+			mul_into(t, x);
 			bb<n, bt> u(two);
 			u -= t;
-			x *= u;
+			mul_into(x, u);
 		}
 		return x;
 	}
@@ -288,7 +308,7 @@ namespace fixpnt_native {
 				const bb<BY, bt> r = mulpow2mod(X, Lo, yo);
 				bb<nbits, bt> q(r);
 				q.twosComplement();
-				q *= inverse_mod_pow2<nbits, bt>(yo);
+				mul_into(q, inverse_mod_pow2<nbits, bt>(yo));
 				bb<BY + 1u, bt> r2(r), y2(yo);
 				r2 <<= 1;
 				if (r2 > y2) ++q;
@@ -406,7 +426,7 @@ namespace fixpnt_native {
 			if (am < 0) return T(0);
 			constexpr unsigned W = nbits + MB + 2u;
 			bb<W, bt> x(A), y(d.mag);
-			x *= y;   // A < 2^nbits, V < 2^(MB-1): exact
+			mul_into(x, y);   // A < 2^nbits, V < 2^(MB-1): exact
 			return place<nbits, rbits, arithmetic, bt>(an != vn, x, d.exp);
 		}
 		else if constexpr (op == '/') {
@@ -463,16 +483,26 @@ namespace fixpnt_native {
 } // namespace fixpnt_native
 
 template<typename Native>
-concept fixpnt_native_operand = fixpnt_native::is_native_v<Native>;
+concept fixpnt_native_operand = fixpnt_native::is_native_v<Native> ||
+	(std::is_enum_v<Native> && std::is_convertible_v<Native, int>);   // an unscoped enum, as an int overload took it
+
+namespace fixpnt_native {
+	// an unscoped enum computes as its promoted integer type (CodeRabbit on #2369)
+	template<typename Native>
+	constexpr auto promote(Native v) {
+		if constexpr (std::is_enum_v<Native>) return +v;
+		else return v;
+	}
+}
 
 #define SW_FIXPNT_NATIVE_OPERATOR(OP, CH)                                                                              \
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt, fixpnt_native_operand Native>                  \
 BIT_CAST_CONSTEXPR inline fixpnt<nbits, rbits, arithmetic, bt> operator OP(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, Native rhs) { \
-	return fixpnt_native::compute<CH, false>(lhs, rhs);                                                                \
+	return fixpnt_native::compute<CH, false>(lhs, fixpnt_native::promote(rhs));                                                               \
 }                                                                                                                      \
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt, fixpnt_native_operand Native>                  \
 BIT_CAST_CONSTEXPR inline fixpnt<nbits, rbits, arithmetic, bt> operator OP(Native lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) { \
-	return fixpnt_native::compute<CH, true>(rhs, lhs);                                                                 \
+	return fixpnt_native::compute<CH, true>(rhs, fixpnt_native::promote(lhs));                                                                \
 }
 
 SW_FIXPNT_NATIVE_OPERATOR(+, '+')

@@ -161,6 +161,8 @@ namespace sw { namespace universal {
 			fails += VerifyAllOps(a, 2.25L, reportTestCases);
 			fails += VerifyAllOps(a, 1.0L + std::ldexp(1.0L, -std::numeric_limits<long double>::digits + 1), reportTestCases);
 			fails += VerifyAllOps(a, -1.0e200L, reportTestCases);
+			// an IBM double-double with parts 200 bits apart: every bit counts in Modulo (x87 rounds it)
+			fails += VerifyAllOps(a, std::ldexp(1.0L, 200) + 1.0L, reportTestCases);
 #endif
 			if (reportTestCases && fails > 40) return fails;
 		}
@@ -213,6 +215,13 @@ namespace sw { namespace universal {
 		check(S(3) % inf == S(3), "3 % inf == 3");
 		check(S(3) - inf == S(SpecificValue::maxneg), "3 - inf == maxneg");
 		check(M(3) + inf == M(3), "Modulo 3 + inf == 3 (inf converts to 0)");
+		// an unscoped enum computes as its integer, as the int overloads took it (CodeRabbit on #2369)
+		enum Step { one = 1, ten = 10 };
+		check(S(-4) + ten == S(6), "-4 + enum 10 == 6");
+		check(one - S(3) == S(-2), "enum 1 - 3 == -2");
+		S e(-4);
+		e += ten;
+		check(e == S(6), "-4 += enum 10 == 6");
 		return fails;
 	}
 

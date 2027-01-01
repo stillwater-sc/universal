@@ -61,10 +61,11 @@ fixpnt<nbits, rbits, arithmetic, bt> hypot(fixpnt<nbits, rbits, arithmetic, bt> 
 		if (!y.iszero()) my = detail::fixpnt_split(y, sy);
 		const int S = (sx > sy ? sx : sy);
 		if (S >= 1000 || S < -1000) {
-			// the smaller operand, scaled by 2^(s - S), may underflow double: it is then below
-			// 2^-1000 of the larger, far below the root's last bit
-			const double a = x.iszero() ? 0.0 : std::ldexp(mx, sx - S);
-			const double b = y.iszero() ? 0.0 : std::ldexp(my, sy - S);
+			// the smaller operand, scaled by 2^(s - S), is below 2^-1000 of the larger past -1000,
+			// far below the root's last bit: 0, without the ldexp that underflows and sets ERANGE
+			// for a representable result (CodeRabbit on #2369)
+			const double a = (x.iszero() || sx - S < -1000) ? 0.0 : std::ldexp(mx, sx - S);
+			const double b = (y.iszero() || sy - S < -1000) ? 0.0 : std::ldexp(my, sy - S);
 			return detail::fixpnt_ldexp<nbits, rbits, arithmetic, bt>(std::hypot(a, b), S);
 		}
 	}
