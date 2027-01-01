@@ -248,7 +248,9 @@ namespace {
 		check(digits_of(O(std::ldexp(1.0, 53) + 2.0)) == "+994.0" && O(1e22).iszero() && !O(1e22).sign(), "dfixpnt<4,1,Modulo>(2^53 + 2), (1e22) keep the low digits");
 		check(digits_of(O(999.9)) == "+999.9" && digits_of(O(1000.04)) == "+000.0" && digits_of(O(1000.06)) == "+000.1", "dfixpnt<4,1,Modulo> just inside and past the range");
 		check(O(12345.0) == O(12345) && O(12345.0) == O(345.0) && O(-12345.678) == O(-345.7), "dfixpnt<4,1,Modulo>(double) wraps as the integer does");
+#if LONG_DOUBLE_SUPPORT
 		check(O(12345.0L) == O(345.0) && O(-12345.0L) == O(-345.0), "dfixpnt<4,1,Modulo>(long double) wraps as the integer does");
+#endif
 		check(O(std::numeric_limits<double>::infinity()) == all_nines<O>(false), "dfixpnt<4,1>(inf) saturates");
 		check(O(-std::numeric_limits<double>::infinity()) == all_nines<O>(true), "dfixpnt<4,1>(-inf) saturates");
 		check(O(std::numeric_limits<double>::quiet_NaN()).iszero(), "dfixpnt<4,1>(NaN) is 0");
