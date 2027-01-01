@@ -180,7 +180,8 @@ fixpnt<nbits, rbits, arithmetic, bt> pow(fixpnt<nbits, rbits, arithmetic, bt> x,
 // through double (#2369)
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> pow(fixpnt<nbits, rbits, arithmetic, bt> x, double y) {
-	if (std::trunc(y) == y && std::fabs(y) <= 2147483647.0) return pow(x, static_cast<int>(y));
+	// INT_MIN included: -2^31 is an int, and through double 1 + 2^-60 is 1 (CodeRabbit on #2372)
+	if (std::trunc(y) == y && y >= -2147483648.0 && y <= 2147483647.0) return pow(x, static_cast<int>(y));
 	return detail::fixpnt_pow(x, y);
 }
 

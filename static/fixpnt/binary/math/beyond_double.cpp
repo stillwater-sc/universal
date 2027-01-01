@@ -325,6 +325,10 @@ namespace sw { namespace universal {
 		xb.setbit(1025);   // 2^1024
 		check(pow(xb, 1.0 / 2048.0) == T(1.5), "pow(2^1024, 2^-11) == 1.5 in fixpnt<1100,1>");
 		check(pow(-xb, 1.0) == -xb, "pow(-2^1024, 1) == -2^1024");
+		// y = INT_MIN is an integer power: (1 + 2^-60)^-2^31 ~= 1 - 2^-29, not 1 through double
+		using Q = fixpnt<128, 64, Saturate, uint32_t>;
+		const Q xq = Q(1) + pow2<Q>(-60);
+		check(pow(xq, -2147483648.0) == pow(xq, std::numeric_limits<int>::min()) && pow(xq, -2147483648.0) < Q(1), "pow(1 + 2^-60, -2^31) is the integer power");
 		check(!isdenorm(S(0.00390625)), "isdenorm(minpos) is false: fixpnt has no subnormals");
 		return fails;
 	}
