@@ -266,12 +266,17 @@ try {
 		static_assert(big_lo == 123456789012345LL,
 			"constexpr: dfixpnt<20,5> preserves 15-digit integer through wide path");
 
-		// Above the 15-digit integer range, dfixpnt<20,5> saturates to maxpos.
+		// Above the 15-digit integer range, a Saturate dfixpnt<20,5> saturates to maxpos, and the
+		// Modulo default keeps the low digits, as an integer does (#2370).
 		// Pre-fix the cast-to-uint64 of an out-of-range double was UB.
-		constexpr D20 huge(1.0e15);  // exceeds 10^15 - 1, the max for D20
+		using D20S = dfixpnt<20, 5, DecimalEncoding::BCD, Saturate>;
+		constexpr D20S huge(1.0e15);  // exceeds 10^15 - 1, the max for D20
 		constexpr long long huge_lo = static_cast<long long>(huge);
 		static_assert(huge_lo == 999999999999999LL,
-			"constexpr: dfixpnt<20,5>(>=1e15) saturates to maxpos magnitude");
+			"constexpr: dfixpnt<20,5,Saturate>(>=1e15) saturates to maxpos magnitude");
+		constexpr D20 wrapped(1.0e15 + 42.0);
+		static_assert(static_cast<long long>(wrapped) == 42LL,
+			"constexpr: dfixpnt<20,5,Modulo>(1e15 + 42) keeps the low digits");
 	}
 	{
 		// dfixpnt<25,5> can hold the full 1e15 value (15 integer digits +
@@ -305,6 +310,18 @@ try {
 		constexpr D_DPD b_dpd(2.5);
 		constexpr auto sum_dpd = a_dpd + b_dpd;
 		static_assert(sum_dpd == D_DPD(15.0), "constexpr DPD addition");
+	}
+
+	// ----------------------------------------------------------------------------
+	// Native operands, exact and rounded once (#2370), and the word division
+	// ----------------------------------------------------------------------------
+	{
+		constexpr D a(1.5);
+		static_assert(a + 1 == D(2.5), "constexpr dfixpnt + int");
+		static_assert(2.0 * a == D(3.0), "constexpr double * dfixpnt");
+		static_assert(a / 4 == D(0.375), "constexpr dfixpnt / int");
+		static_assert(1.0 - a == D(-0.5), "constexpr double - dfixpnt");
+		static_assert(D(2.0) / D(3.0) == D(0.667), "constexpr dfixpnt / dfixpnt rounds half away");
 	}
 
 	std::cout << "dfixpnt constexpr verification: "

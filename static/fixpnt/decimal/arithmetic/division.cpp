@@ -7,6 +7,7 @@
 #include <universal/utility/directives.hpp>
 
 #define DFIXPNT_THROW_ARITHMETIC_EXCEPTION 1
+#include <limits>
 #include <universal/number/dfixpnt/dfixpnt.hpp>
 
 #include <universal/verification/test_suite.hpp>
@@ -108,6 +109,23 @@ try {
 		try { dfixpnt<4, 2, DecimalEncoding::BCD, false> a(1.5), z(0); a /= z; } catch (const dfixpnt_divide_by_zero&) { thrownSat = true; }
 		try { dfixpnt<4, 2, DecimalEncoding::BCD, true>  a(1.5), z(0); a /= z; } catch (const dfixpnt_divide_by_zero&) { thrownMod = true; }
 		if (!thrownSat || !thrownMod) nrOfFailedTestCases += ReportTestResult(1, "x / 0 throws dfixpnt_divide_by_zero", test_tag);
+	}
+	// and so does a zero native divisor, and a zero dfixpnt divisor of a native dividend, an infinite
+	// one included (#2370; inf / 0 returned maxpos in Saturate)
+	{
+		using S = dfixpnt<4, 2, DecimalEncoding::BCD, false>;
+		using M = dfixpnt<4, 2, DecimalEncoding::BCD, true>;
+		const double inf = std::numeric_limits<double>::infinity();
+		int missed = 0;
+		auto expect_throw = [&missed](auto f) { try { f(); ++missed; } catch (const dfixpnt_divide_by_zero&) {} };
+		expect_throw([] { S a(1.5); (void)(a / 0); });
+		expect_throw([] { M a(1.5); (void)(a / 0.0); });
+		expect_throw([] { S a(1.5); a /= 0; });
+		expect_throw([] { S z(0); (void)(5 / z); });
+		expect_throw([] { M z(0); (void)(2.5 / z); });
+		expect_throw([inf] { S z(0); (void)(inf / z); });
+		expect_throw([inf] { M z(0); (void)(-inf / z); });
+		if (missed != 0) nrOfFailedTestCases += ReportTestResult(missed, "native / 0 and native / dfixpnt(0) throw dfixpnt_divide_by_zero", test_tag);
 	}
 #endif
 

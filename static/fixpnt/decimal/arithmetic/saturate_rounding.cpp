@@ -94,7 +94,7 @@ int VerifyArithmetic(unsigned nrSamples, bool reportTestCases) {
 		check(da - db, Policy<ndigits, arithmetic>(a - b), "-", a, b);
 		check(da * db, Policy<ndigits, arithmetic>(RoundHalfAway(a * b, scale)), "*", a, b);
 		if (b != 0) check(da / db, Policy<ndigits, arithmetic>(RoundHalfAway(a * scale, b)), "/", a, b);
-		if constexpr (ndigits > radix) {             // ++ and -- step by 1, which needs an integer digit
+		{                                            // ++ and -- step by 1: with no integer digit, 1 is past the range (#2370)
 			D inc(da);
 			++inc;
 			check(inc, Policy<ndigits, arithmetic>(a + scale), "++", a, scale);
@@ -185,6 +185,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 2, DecimalEncoding::BCD, Modulo>>(3000, reportTestCases)), test_tag, "dfixpnt<4,2,BCD,Modulo>");
 	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 2, DecimalEncoding::BID, Saturate>>(3000, reportTestCases)), test_tag, "dfixpnt<4,2,BID,Saturate>");
 	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 2, DecimalEncoding::DPD, Saturate>>(3000, reportTestCases)), test_tag, "dfixpnt<4,2,DPD,Saturate>");
+	// no fraction digit and no integer digit, in both modes (they ran only at level 2, #2370)
+	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 0, DecimalEncoding::BID, Saturate>>(2000, reportTestCases)), test_tag, "dfixpnt<4,0,BID,Saturate>");
+	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 0, DecimalEncoding::BCD, Modulo>>(2000, reportTestCases)), test_tag, "dfixpnt<4,0,BCD,Modulo>");
+	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 4, DecimalEncoding::BCD, Saturate>>(2000, reportTestCases)), test_tag, "dfixpnt<4,4,BCD,Saturate>");
+	nrOfFailedTestCases += ReportTestResult((VerifyArithmetic<dfixpnt<4, 4, DecimalEncoding::DPD, Modulo>>(2000, reportTestCases)), test_tag, "dfixpnt<4,4,DPD,Modulo>");
 #endif
 
 #if REGRESSION_LEVEL_2

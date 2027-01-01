@@ -94,8 +94,19 @@ Overflow, by source:
   the arithmetic mode: `Saturate` clamps to all nines with the sign, and `Modulo` keeps the low
   `ndigits` digits. A zero result is +0. Before #2112 Saturate wrapped like Modulo: `99.99 + 1` was
   0.99, and `dfixpnt<4,2,Saturate>(12345)` was 45.00.
-- **`double`** (and `float`) conversion saturates to all nines with the sign in **both** modes, as
-  does an infinity; NaN gives 0 (#2076). `dfixpnt<4,2,BCD,Modulo>(123.0)` is 99.99.
+- **`double`** (and `float`, `long double`) conversion rounds the exact value once, then follows the
+  arithmetic mode as integers do: `Saturate` clamps to all nines with the sign, and `Modulo` keeps the
+  low digits of the exact value (#2370; before it both modes saturated, so
+  `dfixpnt<4,2,BCD,Modulo>(12345.0)` was 99.99 where `(12345)` was 45.00). An infinity saturates in
+  both modes; NaN gives 0 (#2076).
+- **Native operands** (`d + 1`, `2.0 * d`, `d / 3`, `d += 0.5`): the native value is used exactly and
+  the result is rounded once, as for two dfixpnt operands (#2370; before it the binary operators did
+  not compile, and a compound operator converted the operand first, so `d += 1000` added 0 in a
+  Modulo `dfixpnt<4,1>`). A NaN operand converts to 0 first; an infinity is the IEEE result,
+  saturated, in `Saturate`, and converts to all nines first in `Modulo`.
+- **`floor`** and **`ceil`** of a value whose integer result is past the range: `maxneg` and `maxpos`
+  in `Saturate` (#2370; `floor(dfixpnt<4,2,Saturate>(-99.5))` was -99.99, not an integer), the low
+  digits in `Modulo`.
 - **Text** (`assign()`, `parse()`, `operator>>`): integer digits past `idigits` clamp in `Saturate`
   and are dropped in `Modulo` (`"123.45"` is 99.99 and 23.45 in `dfixpnt<4,2>`). Fraction digits past
   `radix` are dropped, not rounded.
