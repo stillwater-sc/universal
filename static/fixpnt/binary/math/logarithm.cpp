@@ -86,6 +86,11 @@ try {
 	nrOfFailedTestCases += ReportTestResult(VerifyLog< FixedPoint >(reportTestCases), type_tag(FixedPoint()), "log");
 	nrOfFailedTestCases += ReportTestResult(VerifyLog2< FixedPoint >(reportTestCases), type_tag(FixedPoint()), "log2");
 	nrOfFailedTestCases += ReportTestResult(VerifyLog10< FixedPoint >(reportTestCases), type_tag(FixedPoint()), "log10");
+	// Modulo, negative arguments included (EDOM, 0); log(0) and wide types are in beyond_double.cpp (#2369)
+	using ModuloPoint = fixpnt<10, 5, Modulo, uint8_t>;
+	nrOfFailedTestCases += ReportTestResult(VerifyLog< ModuloPoint >(reportTestCases), type_tag(ModuloPoint()), "log");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog2< ModuloPoint >(reportTestCases), type_tag(ModuloPoint()), "log2");
+	nrOfFailedTestCases += ReportTestResult(VerifyLog10< ModuloPoint >(reportTestCases), type_tag(ModuloPoint()), "log10");
 #endif
 
 #if REGRESSION_LEVEL_2

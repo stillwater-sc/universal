@@ -10,6 +10,7 @@
 #include <limits>        // std::numeric_limits<double>::min
 #include <cstdint>       // std::uint64_t
 #include <universal/number/fixpnt/math/truncate.hpp>   // floor, for exp2
+#include <universal/number/fixpnt/math/beyond_double.hpp>
 namespace sw { namespace universal {
 
 // the current shims are NON-COMPLIANT with the Universal standard, which says that every function must be
@@ -126,10 +127,21 @@ fixpnt<nbits, rbits, arithmetic, bt> exp10(fixpnt<nbits, rbits, arithmetic, bt> 
 	return fixpnt<nbits, rbits, arithmetic, bt>(d);
 }
 
-// Base-e exponential function exp(x)-1
+// Base-e exponential function exp(x)-1: x itself below 2^-1022, where exp(x) - 1 = x + x^2/2 + ...
+// rounds to x, and exp(x) - 1 where exp(x) is past double's range; both saturated or vanished (#2369)
 template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 fixpnt<nbits, rbits, arithmetic, bt> expm1(fixpnt<nbits, rbits, arithmetic, bt> x) {
-	return fixpnt<nbits, rbits, arithmetic, bt>(std::expm1(double(x)));
+	using Fixpnt = fixpnt<nbits, rbits, arithmetic, bt>;
+	if (detail::fixpnt_below_double(x)) return x;
+	const double d = std::expm1(double(x));
+	if (d > std::numeric_limits<double>::max()) {
+		const Fixpnt e = exp(x);
+		if constexpr (arithmetic == Saturate) {
+			if (e == Fixpnt(SpecificValue::maxpos)) return e;   // saturated: so is exp(x) - 1
+		}
+		return e - Fixpnt(1);
+	}
+	return Fixpnt(d);
 }
 
 

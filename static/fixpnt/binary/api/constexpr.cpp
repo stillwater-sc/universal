@@ -220,6 +220,33 @@ try {
 		check("constexpr += matches +", cx_addeq == r49);
 		check("constexpr *= matches *", cx_muleq == r294);
 
+		// Native operands compute exactly and stay constant expressions (#2369): integers always,
+		// float and double where bit_cast is constexpr; uint64_t limbs multiply at compile time
+		// without __int128 too (MSVC)
+		{
+			using S84 = fixpnt<8, 4, Saturate, std::uint8_t>;
+			using M84 = fixpnt<8, 4, Modulo, std::uint8_t>;
+			constexpr S84 n_add = S84(-4) + 10;            // 6: the 10 was saturated to 7.9375 first
+			constexpr S84 n_div = S84(7) / 10;             // 0.6875
+			constexpr M84 n_mdiv = M84(1) / 16;            // 0.0625: the 16 wrapped to 0 and threw
+			constexpr S84 n_left = 3 * S84(1.5f);
+			constexpr S84 n_cmp = []() { S84 t(-4); t += 10; return t; }();
+			check("constexpr Saturate -4 + 10 == 6", n_add == S84(6));
+			check("constexpr Saturate 7 / 10 == 0.6875", n_div == S84(0.6875));
+			check("constexpr Modulo 1 / 16 == 0.0625", n_mdiv == M84(0.0625));
+			check("constexpr 3 * 1.5 == 4.5", n_left == S84(4.5));
+			check("constexpr Saturate -4 += 10 == 6", n_cmp == S84(6));
+			BIT_CAST_CONSTEXPR S84 n_dbl = S84(1.5) * 2.5;   // 3.75
+			check("constexpr 1.5 * 2.5 == 3.75", n_dbl == S84(3.75));
+			// a native multiply takes the wide product in compute, not urmul2 (CodeRabbit on #2369)
+			using S64 = fixpnt<16, 8, Saturate, std::uint64_t>;
+			BIT_CAST_CONSTEXPR S64 n_u64 = []() { S64 t(2); t *= 0.5; return t; }();
+			check("constexpr uint64_t limbs 2 *= 0.5 == 1", n_u64 == S64(1));
+			using U64 = fixpnt<64, 32, Modulo, std::uint64_t>;
+			constexpr U64 u_prod = U64(3) * U64(5);
+			check("constexpr uint64_t limbs 3 * 5 == 15", u_prod == U64(15));
+		}
+
 		// Multi-limb constexpr: fixpnt<128, 64> via uint32 limbs.
 		using Q128_64 = fixpnt<128, 64, Modulo, std::uint32_t>;
 		BIT_CAST_CONSTEXPR Q128_64 ml_a(1000.0);

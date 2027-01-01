@@ -55,21 +55,21 @@ try {
 
 	cout << endl;
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<2, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<2,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<2, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<2,0>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<3,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<3,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<3,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<3,1>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<4,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<4,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<4,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<4,1>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,1>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 2, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,2>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 2, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,2>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,1>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,4>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,4>", "pow");
 
 	ReportTestSuiteResults(test_suite, nrOfFailedTestCases);
 	return EXIT_SUCCESS; // ignore failures
@@ -93,21 +93,33 @@ try {
 
 
 #if REGRESSION_LEVEL_1
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<2, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<2,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<2, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<2,0>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<3,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<3,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<3,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<3, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<3,1>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<4,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<4,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<4,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<4, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<4,1>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,1>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 2, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<5,2>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<5, 2, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<5,2>", "pow");
 
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 0, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,0>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 1, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,1>", "pow");
-	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Modulo, uint8_t> >(reportTestCases, true), "fixpnt<8,4>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 0, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,0>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 1, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,1>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Modulo, uint8_t> >(reportTestCases, 100000), "fixpnt<8,4>", "pow");
+	// the second argument is the sample count: it was `true`, one case per configuration (#2369)
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Saturate, uint8_t> >(reportTestCases, 100000), "fixpnt<8,4,Saturate>", "pow");
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<6, 3, Saturate, uint8_t> >(reportTestCases, 100000), "fixpnt<6,3,Saturate>", "pow");
+	// a Modulo reference that overflows to an infinity is past the range, 17^255 in fixpnt<9,0>, not 0 (#2372)
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<9, 0, Modulo, uint16_t> >(reportTestCases, 20000), "fixpnt<9,0>", "pow");
+	// maxneg, -4 in fixpnt<8,5,Modulo>, is held: its reference is checked, not skipped as wrapped (#2372)
+	{
+		using M = fixpnt<8, 5, Modulo, uint8_t>;
+		const bool held = !fixpnt_mathlib_ref::wraps<M>(-4.0) && fixpnt_mathlib_ref::wraps<M>(4.0);
+		if (!held) std::cerr << "FAIL: the Modulo range of the verifier is not [maxneg, maxpos]\n";
+		nrOfFailedTestCases += ReportTestResult(held ? 0 : 1, "fixpnt<8,5,Modulo>", "verifier range");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2

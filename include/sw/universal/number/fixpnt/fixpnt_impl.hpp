@@ -617,14 +617,63 @@ public:
 		_block %= rhs._block;
 		return *this;
 	}
+	// x << n is x * 2^n (ISO/IEC TR 18037): Saturate clamps a result past the range, as * does, and
+	// Modulo keeps the low nbits, which is the raw shift. It wrapped in both modes: in
+	// fixpnt<8,4,Saturate>, 4 << 1 gave -8 while 4 * 2 gives 7.9375 (#2369). x >> n is the arithmetic
+	// shift, floor(x / 2^n). A negative count shifts the other way; a count of INT_MIN is not negated.
 	constexpr fixpnt& operator<<=(const signed shift) {
-		_block <<= shift;
+		if (shift < 0) {
+			if (shift <= -static_cast<int>(nbits)) _block >>= static_cast<int>(nbits);   // the sign, everywhere
+			else _block >>= -shift;
+			return *this;
+		}
+		if constexpr (arithmetic == Saturate) {
+			if (shift == 0 || iszero()) return *this;
+			if (shift >= static_cast<int>(nbits)) {
+				// |x| >= 1 lsb moves past every bit: the result saturates
+				if (isneg()) maxneg(); else maxpos();
+				return *this;
+			}
+			blockbinary<2 * nbits, bt, BinaryNumberType::Signed> w(_block);   // sign-extended
+			w <<= shift;                                                        // exact: shift < nbits
+			const blockbinary<2 * nbits, bt, BinaryNumberType::Signed> maxposW{ blockbinary<nbits, bt, BinaryNumberType::Signed>(SpecificValue::maxpos) };
+			const blockbinary<2 * nbits, bt, BinaryNumberType::Signed> maxnegW{ blockbinary<nbits, bt, BinaryNumberType::Signed>(SpecificValue::maxneg) };
+			if (w > maxposW) { maxpos(); return *this; }
+			if (w < maxnegW) { maxneg(); return *this; }
+			_block = w;
+		}
+		else {
+			_block <<= shift;
+		}
 		return *this;
 	}
 	constexpr fixpnt& operator>>=(const signed shift) {
+		if (shift < 0) {
+			if (shift <= -static_cast<int>(nbits)) return operator<<=(static_cast<int>(nbits));
+			return operator<<=(-shift);
+		}
 		_block >>= shift;
 		return *this;
 	}
+
+	// a native operand computes with its exact value and rounds once, as the binary operators do
+	// (native_arithmetic.hpp): a += 10 converted 10 to the fixpnt first, where it saturates or wraps
+	// (#2369)
+	template<typename Native>
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
+	BIT_CAST_CONSTEXPR fixpnt& operator+=(Native rhs) { return *this = *this + rhs; }
+	template<typename Native>
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
+	BIT_CAST_CONSTEXPR fixpnt& operator-=(Native rhs) { return *this = *this - rhs; }
+	template<typename Native>
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
+	BIT_CAST_CONSTEXPR fixpnt& operator*=(Native rhs) { return *this = *this * rhs; }
+	template<typename Native>
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
+	BIT_CAST_CONSTEXPR fixpnt& operator/=(Native rhs) { return *this = *this / rhs; }
+	template<typename Native>
+		requires (std::is_integral_v<Native> || std::is_same_v<Native, float> || std::is_same_v<Native, double> || std::is_same_v<Native, long double> || (std::is_enum_v<Native> && std::is_convertible_v<Native, int>))
+	BIT_CAST_CONSTEXPR fixpnt& operator%=(Native rhs) { return *this = *this % rhs; }
 	
 	// modifiers
 	constexpr void clear() noexcept { _block.clear(); }
@@ -1737,485 +1786,7 @@ constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator>>(const fixpnt<nb
 	return tmp >>= rhs;
 }
 
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, int rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-/////////////////  long
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-/////////////  long long
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long long rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-
-///////////////////// unsigned int
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned int rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-/////////////////  unsigned long
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-/////////////  unsigned long long
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, unsigned long long rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal - fixpnt binary arithmetic operators
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-// // BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(unsigned int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(unsigned int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(unsigned int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(unsigned int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(unsigned int lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-// // BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(unsigned long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(unsigned long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(unsigned long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(unsigned long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(unsigned long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(unsigned long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(unsigned long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(unsigned long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(unsigned long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(unsigned long long lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// fixpnt - literal float/double/long double binary arithmetic operators
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, float rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, double rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator+(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator-(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator*(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator/(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(const fixpnt<nbits, rbits, arithmetic, bt>& lhs, long double rhs) {
-	return operator%(lhs, fixpnt<nbits, rbits, arithmetic, bt>(rhs));
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal double - fixpnt binary arithmetic operators
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(float lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal double - fixpnt binary arithmetic operators
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////
-// literal double - fixpnt binary arithmetic operators
-// BINARY ADDITION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator+(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator+(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY SUBTRACTION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator-(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator-(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY MULTIPLICATION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator*(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator*(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY DIVISION
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator/(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator/(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-// BINARY REMAINDER
-template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
-constexpr inline fixpnt<nbits, rbits, arithmetic, bt> operator%(long double lhs, const fixpnt<nbits, rbits, arithmetic, bt>& rhs) {
-	return operator%(fixpnt<nbits, rbits, arithmetic, bt>(lhs), rhs);
-}
-
-///////////////////////////// IOSTREAM operators ///////////////////////////////////////////////
-
-
 }} // namespace sw::universal
+
+// the arithmetic operators with a native operand: exact in the operand, rounded once (#2369)
+#include <universal/number/fixpnt/native_arithmetic.hpp>
