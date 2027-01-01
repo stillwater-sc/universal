@@ -290,10 +290,10 @@ namespace sw { namespace universal {
 		};
 		using L = fixpnt<96, 32, Saturate, uint32_t>;
 		const L big = pow2<L>(60);
-#if LONG_DOUBLE_SUPPORT
-		check(agree(cot(big), L(1.0L / std::tan(std::ldexp(1.0L, 60))), 28), "cot(2^60) ~ 0.670");
-		check(agree(cot(L(123456789012345ll)), L(1.0L / std::tan(123456789012345.0L)), 28), "cot(123456789012345) ~ -1.338");
-#endif
+		// references from mpmath at 60 digits: a long double tanl is no reference, Apple's x87 tanl
+		// reduces 2^60 inexactly (macOS x64 CI)
+		check(agree(cot(big), L(0.67031434022224663), 28), "cot(2^60) ~= 0.670314340222246634");
+		check(agree(cot(L(123456789012345ll)), L(-1.3380030254671651), 28), "cot(123456789012345) ~= -1.338003025467165");
 		check(cot(big) > L(0.67) && cot(big) < L(0.671), "cot(2^60) in (0.67, 0.671)");
 		using S = fixpnt<16, 8, Saturate, uint16_t>;
 		check(erfc(S(0)) == S(1), "erfc(0) == 1");
