@@ -11,7 +11,7 @@
 // divide-by-zero, as 16 wraps to 0.
 //
 // The reference is independent of the operators under test: both operands go exactly into a
-// fixpnt<2304,1152>, which holds every double and every 64-bit integer, the operation runs in that
+// fixpnt<2230 + nbits,1152>, which holds every double and every 64-bit integer, the operation runs in that
 // fixpnt's own arithmetic (exact for + - * %, and for / exact to far below the target's last bit),
 // and the size adapter rounds the result once to the target and clamps or wraps it.
 #include <universal/utility/directives.hpp>
@@ -31,15 +31,17 @@
 
 namespace sw { namespace universal {
 
-	// the reference: exact in a fixpnt<2304,1152>, then one rounding by the size adapter; the operands are
+	// the reference: exact in a fixpnt<2230 + nbits, 1152>, then one rounding by the size adapter; the operands are
 	// converted once for all ten operations, the conversions at this width are most of the test's time
+	// 1152 fraction bits hold every double and float; the integer bits hold a double times 2^nbits, the
+	// shifted terms of the product below, and a fixpnt over the smallest double, 2^(ibits + 1074), with
+	// a margin: a fixed 1152 saturated the product terms of fixpnt<200,100> (CodeRabbit on #2372)
 	template<typename T>
-	using reference_t = fixpnt<2304, 1152, T::arithmetic, typename T::BlockType>;
+	using reference_t = fixpnt<1152u + 1078u + T::nbits, 1152, T::arithmetic, typename T::BlockType>;
 
 	// the exact product a * v as shifts and adds over the bits of a: a full 2304-bit multiply takes about
 	// 1 ms under the sanitizers, and timed the test out (#2372). a is two's complement, its top bit
-	// weighs -2^(nbits-1); each shift stays inside the reference, which holds every double times 2^nbits
-	// and every double over 2^rbits
+	// weighs -2^(nbits-1); each shift stays inside the reference, see reference_t
 	template<typename T>
 	reference_t<T> exact_product(const T& a, const reference_t<T>& wv) {
 		using W = reference_t<T>;
