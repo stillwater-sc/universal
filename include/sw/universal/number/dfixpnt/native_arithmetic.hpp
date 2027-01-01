@@ -69,7 +69,11 @@ namespace dfixpnt_detail {
 		using MT = dmag<Tr::mdigits>;
 		native_value<Native> r;
 		if constexpr (std::is_enum_v<Native>) {
-			return decompose_native(static_cast<int>(v));   // the enum's value, as a conversion to int gives
+			// the enum's value, as a conversion to int gives; both hold M in the same width
+			const native_value<int> iv = decompose_native(static_cast<int>(v));
+			r.negative = iv.negative;
+			r.M = iv.M;
+			return r;
 		}
 		else if constexpr (std::is_integral_v<Native>) {
 			if constexpr (std::is_signed_v<Native>) {
@@ -193,8 +197,9 @@ namespace dfixpnt_detail {
 				if (neg) s.maxneg(); else s.maxpos();
 				return s;
 			}
-			// the conversion's rule, then dfixpnt's operator
-			const D b(v);
+			// the conversion's rule, then dfixpnt's operator. NaN and the infinities are exact in double,
+			// and a long double conversion exists only with LONG_DOUBLE_SUPPORT (CodeRabbit on #2370)
+			const D b(static_cast<double>(v));
 			if constexpr (op == '+') return nativeLeft ? b + a : a + b;
 			else if constexpr (op == '-') return nativeLeft ? b - a : a - b;
 			else if constexpr (op == '*') return nativeLeft ? b * a : a * b;

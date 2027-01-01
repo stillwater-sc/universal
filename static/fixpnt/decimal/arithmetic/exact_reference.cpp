@@ -299,6 +299,18 @@ namespace {
 		compare(log, M(m + nan), m, "M 1.5 + NaN");
 		compare(log, M(m * inf), M(m * mmax), "M 1.5 * inf");
 		compare(log, M(m - inf), M(m - mmax), "M 1.5 - inf");
+		// an unscoped enum operand is its int value, and a long double one is exact (CodeRabbit on #2370)
+		{
+			enum Step { two = 2 };
+			using D = dfixpnt<8, 3>;
+			compare(log, D(D(1.25) + two), D(3.25), "dfixpnt<8,3>(1.25) + enum 2");
+			compare(log, D(two * D(1.25)), D(2.5), "enum 2 * dfixpnt<8,3>(1.25)");
+			D e(1.0);
+			e /= two;
+			compare(log, e, D(0.5), "dfixpnt<8,3>(1) /= enum 2");
+			compare(log, D(D(1.25) + 0.5L), D(1.75), "dfixpnt<8,3>(1.25) + 0.5L");
+			compare(log, D(D(1.25) * std::numeric_limits<long double>::infinity()), D(D(1.25) * inf), "dfixpnt<8,3>(1.25) * inf L");
+		}
 		// the issue's examples
 		using D = dfixpnt<8, 3>;
 		D d(1.5);
