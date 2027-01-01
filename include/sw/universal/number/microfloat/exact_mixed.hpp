@@ -40,6 +40,9 @@ namespace sw { namespace universal { namespace microfloat_detail {
 
 	template<typename Integer>
 	inline constexpr dyadic dyadic_of_integer(Integer x) noexcept {
+		if constexpr (std::is_enum_v<Integer>) {              // an unscoped enum: its underlying value
+			return dyadic_of_integer(static_cast<std::underlying_type_t<Integer>>(x));
+		}
 		dyadic d;
 		if constexpr (std::is_signed_v<Integer>) {
 			const long long v = static_cast<long long>(x);

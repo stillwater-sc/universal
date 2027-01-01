@@ -306,6 +306,18 @@ namespace {
 	static_assert(!microfloat_detail::integer_operand<int128_operand> && !microfloat_detail::integer_operand<uint128_operand>, "no 128-bit integers");
 #endif
 
+	// unscoped enums are integers, as their underlying values; scoped ones are not operands (#2371 review)
+	enum small_enum { three = 3 };
+	enum wide_enum : unsigned long long { big = (1ull << 60) + 1 };
+	enum class scoped_enum { one = 1 };
+	static_assert(microfloat_detail::integer_operand<small_enum> && microfloat_detail::integer_operand<wide_enum> && !microfloat_detail::integer_operand<scoped_enum>,
+	              "unscoped enums are integer operands");
+	static_assert(float(e4m3fn(1.0f) + three) == 4.0f && float(three * e4m3fn(2.0f)) == 6.0f && e4m3fn(3.0f) == three && e4m3fn(2.0f) < three,
+	              "an unscoped enum operand, constexpr");
+	using e7m0_sat = microfloat<8, 7, false, false, true>;
+	static_assert(e5m2(1.0f) < big && !(e7m0_sat(0x1p60f) == big) && e7m0_sat(0x1p60f) < big && float(big - e7m0_sat(1.0f)) == 0x1p60f,
+	              "a 61-bit enum value, exactly: through float it equalled 2^60");
+
 	// constant expressions: an infinity's x - x was NaN, which ends a constant evaluation (#2371 review)
 	constexpr e5m2 pinf(std::numeric_limits<float>::infinity());
 	static_assert((pinf + 1.0).isinf() && (pinf + 1).isinf() && (1.0 - pinf).isinf() && (pinf * 2LL).isinf(), "inf with a double or an integer, constexpr");
