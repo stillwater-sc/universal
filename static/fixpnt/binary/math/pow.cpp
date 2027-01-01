@@ -111,6 +111,15 @@ try {
 	// the second argument is the sample count: it was `true`, one case per configuration (#2369)
 	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<8, 4, Saturate, uint8_t> >(reportTestCases, 100000), "fixpnt<8,4,Saturate>", "pow");
 	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<6, 3, Saturate, uint8_t> >(reportTestCases, 100000), "fixpnt<6,3,Saturate>", "pow");
+	// a Modulo reference that overflows to an infinity is past the range, 17^255 in fixpnt<9,0>, not 0 (#2372)
+	nrOfFailedTestCases += ReportTestResult(VerifyPowerFunction< fixpnt<9, 0, Modulo, uint16_t> >(reportTestCases, 20000), "fixpnt<9,0>", "pow");
+	// maxneg, -4 in fixpnt<8,5,Modulo>, is held: its reference is checked, not skipped as wrapped (#2372)
+	{
+		using M = fixpnt<8, 5, Modulo, uint8_t>;
+		const bool held = !fixpnt_mathlib_ref::wraps<M>(-4.0) && fixpnt_mathlib_ref::wraps<M>(4.0);
+		if (!held) std::cerr << "FAIL: the Modulo range of the verifier is not [maxneg, maxpos]\n";
+		nrOfFailedTestCases += ReportTestResult(held ? 0 : 1, "fixpnt<8,5,Modulo>", "verifier range");
+	}
 #endif
 
 #if REGRESSION_LEVEL_2
