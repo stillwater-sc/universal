@@ -20,9 +20,10 @@
 
    A dfixpnt<ndigits, radix> holding the scaled integer n has the value n / 10^radix, so the
    reference is integer arithmetic: floor is the floor division of n by 10^radix, times
-   10^radix, and ceil the ceiling division. Values whose floor or ceiling does not fit the
-   type are skipped. A result of zero may carry the sign of its operand, as IEEE does
-   (ceil(-0.375) is -0), so values are compared, not signs.
+   10^radix, and ceil the ceiling division. A floor or ceiling that does not fit the type is
+   maxneg or maxpos in Saturate (USER decision on #2370: floor(dfixpnt<4,2,Saturate>(-99.5)) was
+   -99.99, not an integer, and floor(dfixpnt<3,3,Saturate>(-0.5)) was 0, above -0.5), and its low
+   digits in Modulo; they were skipped. A result of zero is +0, so values are compared, not signs.
 */
 
 namespace sw { namespace universal {
@@ -75,13 +76,15 @@ int VerifyValue(std::int64_t n, bool reportTestCases, const std::string& config)
 	const F v = FromScaled<F>(n);
 	int fails = 0;
 	auto check = [&](const char* op, const F& got, std::int64_t expected) {
-		// With no integer digit the integer part is 0. Decide that before the range filter: the
-		// reference floor of a negative fraction, and ceil of a positive one, is +-10^radix,
-		// outside the type, and those are exactly the cases that exercise UnitOf() there.
-		if constexpr (F::radix == F::ndigits) {
-			expected = 0;
-		} else if (expected < -limit || expected > limit) {
-			return;  // the result does not fit the type
+		// an integer past the range: Saturate clamps to all nines with its sign, Modulo keeps the
+		// low digits. With no integer digit that integer is +-10^radix, which wraps to 0.
+		if (expected < -limit || expected > limit) {
+			if constexpr (F::arithmetic == Saturate) {
+				expected = (expected < 0) ? -limit : limit;
+			} else {
+				const std::int64_t m = (expected < 0 ? -expected : expected) % (limit + 1);
+				expected = (expected < 0) ? -m : m;
+			}
 		}
 		if (ToScaled(got) != expected) {
 			++fails;
@@ -201,6 +204,10 @@ try {
 	                                        "dfixpnt<3,0>", test_tag);
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<3, 3, Modulo, std::uint8_t>(true, 0, reportTestCases),
 	                                        "dfixpnt<3,3>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<3, 3, Saturate, std::uint8_t>(true, 0, reportTestCases),
+	                                        "dfixpnt<3,3,Saturate>", test_tag);
+	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<3, 0, Saturate, std::uint8_t>(true, 0, reportTestCases),
+	                                        "dfixpnt<3,0,Saturate>", test_tag);
 	// sampled: wider shapes and limbs
 	nrOfFailedTestCases += ReportTestResult(VerifyEncodings<8, 3, Modulo, std::uint8_t>(false, 20000, reportTestCases),
 	                                        "dfixpnt<8,3>", test_tag);

@@ -31,7 +31,18 @@ dfixpnt<ndigits, radix, encoding, arithmetic, bt> UnitOf(const dfixpnt<ndigits, 
 	return one;
 }
 
-// floor: largest integer value not greater than v
+namespace dfixpnt_detail {
+	// the integer part of v plus 1 is past the integer digits: they are all nines, or there are none
+	template<unsigned ndigits, unsigned radix, DecimalEncoding encoding, bool arithmetic, typename bt>
+	bool integer_step_overflows(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& v) {
+		for (unsigned i = radix; i < ndigits; ++i) if (v.digit(i) != 9) return false;
+		return true;
+	}
+}
+
+// floor: largest integer value not greater than v. In Saturate, when that integer is past the range
+// the result is maxneg (USER decision on #2370): floor(dfixpnt<4,2,Saturate>(-99.5)) was -99.99, not
+// an integer, and floor(dfixpnt<3,3,Saturate>(-0.5)) was 0, above -0.5. Modulo keeps the wrap.
 template<unsigned ndigits, unsigned radix, DecimalEncoding encoding, bool arithmetic, typename bt>
 dfixpnt<ndigits, radix, encoding, arithmetic, bt>
 floor(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& v) {
@@ -44,12 +55,18 @@ floor(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& v) {
 		for (unsigned i = 0; i < radix; ++i) {
 			if (v.digit(i) != 0) { hasFraction = true; break; }
 		}
-		if (hasFraction) result -= UnitOf(v);
+		if (hasFraction) {
+			if constexpr (!arithmetic) {
+				if (dfixpnt_detail::integer_step_overflows(v)) return result.maxneg();
+			}
+			result -= UnitOf(v);
+		}
 	}
+	if (result.iszero()) result.setsign(false);
 	return result;
 }
 
-// ceil: smallest integer value not less than v
+// ceil: smallest integer value not less than v; maxpos in Saturate when that integer is past the range
 template<unsigned ndigits, unsigned radix, DecimalEncoding encoding, bool arithmetic, typename bt>
 dfixpnt<ndigits, radix, encoding, arithmetic, bt>
 ceil(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& v) {
@@ -60,7 +77,13 @@ ceil(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& v) {
 		for (unsigned i = 0; i < radix; ++i) {
 			if (v.digit(i) != 0) { hasFraction = true; break; }
 		}
-		if (hasFraction) result += UnitOf(v);
+		if (hasFraction) {
+			// Saturate: an integer past the range is maxpos (USER decision on #2370), as floor's maxneg
+			if constexpr (!arithmetic) {
+				if (dfixpnt_detail::integer_step_overflows(v)) return result.maxpos();
+			}
+			result += UnitOf(v);
+		}
 	}
 	// a magnitude that rounds to 0 is +0, dfixpnt's convention (#2076): ceil(-0.5) gave -0 (#2112)
 	if (result.iszero()) result.setsign(false);

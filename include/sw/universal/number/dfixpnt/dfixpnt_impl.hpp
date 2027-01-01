@@ -47,6 +47,7 @@
 
 // the building block
 #include <universal/internal/blockdecimal/blockdecimal.hpp>
+#include <universal/number/dfixpnt/decimal_work.hpp>   // exact decimal integers (#2370)
 
 #include <universal/native/stdfloat.hpp>  // C++23 <stdfloat> construction and conversion (#2266)
 
@@ -183,10 +184,13 @@ public:
 
 	// a double is exactly m * 2^e, so it has a finite decimal expansion: the result is that value rounded
 	// once to radix fraction digits, to nearest with ties away from zero, on the magnitude. A magnitude of
-	// 10^idigits or more saturates to all nines with the sign, as does an infinity; NaN gives 0. The digits
+	// 10^idigits or more saturates to all nines with the sign in Saturate; in Modulo it keeps the low
+	// digits of the exact value, as an integer or text does (USER decision on #2370: dfixpnt<4,2,Modulo>
+	// (12345.0) was 99.99, M(12345) 45.00). An infinity saturates in both modes; NaN gives 0. The digits
 	// come from exact decimal arithmetic on m * 10^radix (doubling it e times, or halving it -e times with
 	// the dropped bits kept for the rounding), not from a double product, which rounds once v * 10^radix
-	// reaches 2^53 (#2076).
+	// reaches 2^53 (#2076); a doubling modulo 10^W keeps the low W digits exactly, so the wrap needs no
+	// wider arithmetic.
 	constexpr dfixpnt& operator=(double rhs) {
 		clear();
 		// std::isnan is not constexpr in C++20; use a NaN-safe equivalent
@@ -275,20 +279,15 @@ public:
 #if LONG_DOUBLE_SUPPORT
 	// to a long double: the correctly rounded double, so it carries double's precision (#2258: there was
 	// no conversion, so generic code that casts to long double did not compile). Past double's range,
-	// where a long double with a wider exponent range still holds the value, digit by digit in long
-	// double, each step rounded once: 10^309 was an infinity on x87 (CodeRabbit on #2258).
+	// where a long double with a wider exponent range still holds the value (10^309 was an infinity on
+	// x87, CodeRabbit on #2258), the value correctly rounded to the long double, to nearest with ties to
+	// even: it was Horner in long double, one rounding per digit, 2 ulp off at 10^400 - 1 (#2370).
 	constexpr explicit operator long double() const {
 		const double d = to_double();
 		if constexpr (std::numeric_limits<long double>::max_exponent > std::numeric_limits<double>::max_exponent) {
 			const bool outside = (d > std::numeric_limits<double>::max()) || (d < -std::numeric_limits<double>::max()) ||
 			                     (d < std::numeric_limits<double>::min() && d > -std::numeric_limits<double>::min());
-			if (outside && !_block.iszero()) {
-				long double ip = 0.0L, fp = 0.0L;
-				for (unsigned i = ndigits; i > radix; --i) ip = 10.0L * ip + static_cast<long double>(_block.digit(i - 1));
-				for (unsigned i = 0; i < radix; ++i) fp = (fp + static_cast<long double>(_block.digit(i))) / 10.0L;
-				const long double v = ip + fp;
-				return _sign ? -v : v;
-			}
+			if (outside && !_block.iszero()) return to_long_double();
 		}
 		return static_cast<long double>(d);
 	}
@@ -414,24 +413,50 @@ public:
 		// result's lsb, and with ties away from zero that digit alone decides the rounding (a
 		// fraction of 1/2 or more is a digit of 5 or more), as the conversions do (#2112, decided;
 		// it truncated). The width holds every quotient, so Saturate sees an overflow (it wrapped).
-		constexpr unsigned W = 2 * ndigits + 1;
-		blockdecimal<W, DecimalEncoding::BCD, bt> scaled_dividend, divisor;
-		scaled_dividend.clear();
-		divisor.clear();
-		for (unsigned i = 0; i < ndigits; ++i) {
-			scaled_dividend.setdigit(i + radix + 1, _block.digit(i));
-			divisor.setdigit(i, rhs._block.digit(i));
+		// In 64-bit words when the scaled dividend fits, else a long division on bytes: the
+		// blockdecimal long division, by repeated subtraction through nibble access, was 20-60x the
+		// multiply (#2370).
+		if constexpr (ndigits + radix + 1u <= 19u) {
+			std::uint64_t a = 0, b = 0;
+			for (unsigned i = ndigits; i-- > 0;) {
+				a = 10u * a + _block.digit(i);
+				b = 10u * b + rhs._block.digit(i);
+			}
+			std::uint64_t q = (a * pow10(radix + 1u)) / b;
+			const bool roundUp = (q % 10u) >= 5u;
+			q = q / 10u + (roundUp ? 1u : 0u);
+			dfixpnt_detail::dmag<20> m = dfixpnt_detail::dmag<20>::from_u64(q);
+			set_from_work(m, result_sign);
 		}
-
-		// long division
-		scaled_dividend /= divisor;
-		const bool roundUp = scaled_dividend.digit(0) >= 5;
-		scaled_dividend.shift_right(1);
-		if (roundUp) increment(scaled_dividend);   // at most 10^(ndigits + radix): no carry out
-
-		set_magnitude(scaled_dividend, result_sign);   // Saturate clamps, Modulo keeps the low digits
+		else {
+			constexpr unsigned W = 2 * ndigits + 2;
+			dfixpnt_detail::dmag<W> dividend, divisor;
+			for (unsigned i = 0; i < ndigits; ++i) {
+				dividend.d[i + radix + 1] = static_cast<std::uint8_t>(_block.digit(i));
+				divisor.d[i] = static_cast<std::uint8_t>(rhs._block.digit(i));
+			}
+			dividend.n = W;
+			dividend.normalize();
+			divisor.n = ndigits;
+			divisor.normalize();
+			dfixpnt_detail::dmag<W + 1> rem;
+			dfixpnt_detail::dmag<W> q = dfixpnt_detail::divide(dividend, divisor, rem);
+			dfixpnt_detail::round_tenth(q);              // at most 10^(ndigits + radix): no carry out
+			set_from_work(q, result_sign);
+		}
 		return *this;
 	}
+
+	// a native operand computes with its exact value and rounds once, as the binary operators do
+	// (native_arithmetic.hpp): d += 1000 converted 1000 first, where it saturates or wraps (#2370)
+	template<typename Native> requires dfixpnt_native_operand<Native>
+	constexpr dfixpnt& operator+=(Native rhs) { return *this = *this + rhs; }
+	template<typename Native> requires dfixpnt_native_operand<Native>
+	constexpr dfixpnt& operator-=(Native rhs) { return *this = *this - rhs; }
+	template<typename Native> requires dfixpnt_native_operand<Native>
+	constexpr dfixpnt& operator*=(Native rhs) { return *this = *this * rhs; }
+	template<typename Native> requires dfixpnt_native_operand<Native>
+	constexpr dfixpnt& operator/=(Native rhs) { return *this = *this / rhs; }
 
 private:
 	// x + 1 (down = false) or x - 1 (down = true), from the magnitudes one digit wider
@@ -469,6 +494,19 @@ private:
 		}
 		else {
 			for (unsigned i = 0; i < ndigits && i < W; ++i) _block.setdigit(i, m.digit(i));
+		}
+		_sign = negative && !_block.iszero();
+	}
+	// the same from an exact decimal work integer
+	template<unsigned W>
+	constexpr void set_from_work(const dfixpnt_detail::dmag<W>& m, bool negative) {
+		const bool overflow = m.lost || m.n > ndigits;
+		_block.clear();
+		if (overflow && !arithmetic) {
+			_block.maxval();
+		}
+		else {
+			for (unsigned i = 0; i < ndigits && i < m.n; ++i) _block.setdigit(i, m.d[i]);
 		}
 		_sign = negative && !_block.iszero();
 	}
@@ -774,10 +812,10 @@ private:
 	template<std::size_t W>
 	constexpr dfixpnt& round_work(std::array<std::uint8_t, W>& w, int e, bool negative) {
 		if (e >= 0) {
-			if (beyond_storage(w)) return saturated(negative);
+			if (!arithmetic && beyond_storage(w)) return saturated(negative);
 			for (int k = 0; k < e; ++k) {
-				double_digits(w);
-				if (beyond_storage(w)) return saturated(negative);
+				double_digits(w);                               // Modulo: modulo 10^W, the low digits exact
+				if (!arithmetic && beyond_storage(w)) return saturated(negative);
 			}
 		}
 		else {
@@ -792,7 +830,7 @@ private:
 					w[i] = 0;
 				}
 			}
-			if (beyond_storage(w)) return saturated(negative);   // halving could leave it above storage
+			if (!arithmetic && beyond_storage(w)) return saturated(negative);   // halving could leave it above storage
 		}
 		for (unsigned i = 0; i < ndigits; ++i) _block.setdigit(i, w[i]);
 		_sign = negative && !_block.iszero();               // a magnitude that rounds to 0 is +0
@@ -887,7 +925,10 @@ private:
 				}
 			}
 			if constexpr (ndigits < 20u) {
-				if (N >= pow10(ndigits)) { saturated(negative); return true; }
+				if (N >= pow10(ndigits)) {
+					if constexpr (!arithmetic) { saturated(negative); return true; }
+					N %= pow10(ndigits);                            // Modulo keeps the low digits (#2370)
+				}
 			}
 			for (unsigned i = 0; i < ndigits && N != 0; ++i) {
 				_block.setdigit(i, static_cast<unsigned>(N % 10u));
@@ -977,16 +1018,6 @@ private:
 		}
 		return rem != 0;
 	}
-	// the digits from position radix up, as an integer, when there are at most 19 of them
-	static constexpr std::uint64_t integer_part(const decimal_work& w) {
-		std::uint64_t v = 0;
-		for (unsigned i = work_digits; i-- > radix;) v = 10u * v + w[i];
-		return v;
-	}
-	static constexpr unsigned top_digit(const decimal_work& w) {      // the index of the highest nonzero digit
-		for (unsigned i = work_digits; i-- > 0;) if (w[i] != 0) return i;
-		return 0;
-	}
 
 	constexpr dfixpnt& saturated(bool negative) {
 		clear();
@@ -994,6 +1025,98 @@ private:
 		_sign = negative;
 		return *this;
 	}
+
+	// the magnitude as (Q + f) 2^-s with Q = hi 2^64 + lo in [2^125, 2^126), sticky = (f != 0), exactly:
+	// the value N 10^-radix lies in [10^(l - 1), 10^l) with l its digits above the radix, so 2^s with
+	// s = 130 - ceil(l log2(10)) puts N 10^-radix 2^s in [2^125.6, 2^130), and at most five halvings
+	// bring it below 2^126
+	constexpr void scaled_wide(std::uint64_t& hi, std::uint64_t& lo, int& s, bool& sticky) const {
+		constexpr unsigned L = ndigits + 48u;
+		using Work = dfixpnt_detail::dmag<L>;
+		Work z;
+		for (unsigned i = 0; i < ndigits; ++i) {
+			z.d[i] = static_cast<std::uint8_t>(_block.digit(i));
+			if (z.d[i] != 0) z.n = i + 1;
+		}
+		const long long l = static_cast<long long>(z.n) - static_cast<long long>(radix);
+		// ceil(l log2(10)), log2(10) ~= 3.32192809489: l log2(10) is irrational for l != 0, and 0.3 bits of
+		// slack above absorb the approximation
+		constexpr long long num = 332192809489ll, den = 100000000000ll;
+		const long long p = l * num;
+		const long long c = (p >= 0) ? (p + den - 1) / den : -((-p) / den);
+		s = 130 - static_cast<int>(c);
+		if (s >= 0) {
+			z.mul_pow2(static_cast<unsigned>(s));
+			z.drop10(radix, sticky);
+		}
+		else {
+			z.drop10(radix, sticky);
+			z.div_pow2(static_cast<unsigned>(-s), sticky);
+		}
+		Work two126 = Work::from_u64(1);
+		two126.mul_pow2(126);
+		while (dfixpnt_detail::compare(z, two126) >= 0) {
+			z.div_pow2(1, sticky);
+			--s;
+		}
+		hi = 0;
+		lo = 0;
+		for (unsigned i = z.n; i-- > 0;) {                       // Horner in 128 bits: below 2^126
+			const u128 t = mul64(lo, 10u);
+			const std::uint64_t nlo = t.lo + z.d[i];
+			hi = hi * 10u + t.hi + ((nlo < t.lo) ? 1u : 0u);
+			lo = nlo;
+		}
+	}
+
+#if LONG_DOUBLE_SUPPORT
+	// v 2^k for a long double, exactly when the result is representable
+	static constexpr long double scale2l(long double v, int k) {
+		constexpr long double two32 = 4294967296.0L;
+		for (; k >= 32; k -= 32) v *= two32;
+		for (; k <= -32; k += 32) v /= two32;
+		for (; k > 0; --k) v *= 2.0L;
+		for (; k < 0; ++k) v *= 0.5L;
+		return v;
+	}
+	// the value correctly rounded, to nearest with ties to even, into the long double format, from the
+	// 126-bit scaled magnitude: p <= 113 leaves at least 13 bits below the last one
+	constexpr long double to_long_double() const {
+		constexpr int p = std::numeric_limits<long double>::digits;
+		constexpr int emin = std::numeric_limits<long double>::min_exponent - 1;
+		constexpr int emax = std::numeric_limits<long double>::max_exponent - 1;
+		static_assert(p <= 113, "to_long_double: a long double of at most 113 significand bits");
+		std::uint64_t hi = 0, lo = 0;
+		int s = 0;
+		bool sticky = false;
+		scaled_wide(hi, lo, s, sticky);
+		const long double inf = std::numeric_limits<long double>::infinity();
+		const int E = 125 - s;                                   // the exponent of the leading bit
+		if (E > emax) return _sign ? -inf : inf;
+		const int lsb = ((E > emin) ? E : emin) - p + 1;         // the weight of the format's last bit
+		const int shift = lsb + s;                               // the bits of Q below that weight, at least 13
+		std::uint64_t rhi = 0, rlo = 0;
+		if (shift <= 126) {
+			// R = Q >> shift, the round bit at shift - 1, the rest below it
+			auto bit = [&](int i) -> bool { return i >= 64 ? ((hi >> (i - 64)) & 1u) != 0 : ((lo >> i) & 1u) != 0; };
+			if (shift >= 64) { rhi = 0; rlo = hi >> (shift - 64); }
+			else { rhi = hi >> shift; rlo = (lo >> shift) | (hi << (64 - shift)); }
+			const bool round = bit(shift - 1);
+			bool rest = sticky;
+			for (int i = 0; i < shift - 1 && !rest; ++i) rest = bit(i);
+			if (round && (rest || (rlo & 1u) != 0)) { ++rlo; if (rlo == 0) ++rhi; }
+		}
+		// else the value is below half of the smallest subnormal: it rounds to 0
+		if (rhi == 0 && rlo == 0) return _sign ? -0.0L : 0.0L;
+		int top = lsb + 63;                                      // the exponent of R's leading bit
+		if (rhi != 0) { top = lsb + 64; for (std::uint64_t r = rhi; r > 1u; r >>= 1) ++top; }
+		else { top = lsb; for (std::uint64_t r = rlo; r > 1u; r >>= 1) ++top; }
+		if (top > emax) return _sign ? -inf : inf;
+		const long double R = static_cast<long double>(rhi) * 18446744073709551616.0L + static_cast<long double>(rlo);   // exact: p bits
+		const long double v = scale2l(R, lsb);
+		return _sign ? -v : v;
+	}
+#endif
 
 	// The value rounded to nearest, ties to even, into a binary format with p significand bits, normal
 	// exponents emin .. emax and subnormals below 2^emin; returned as the double that holds it exactly, or
@@ -1008,38 +1131,14 @@ private:
 		int s = 0;                                          // the magnitude is (Q + fraction) * 2^-s
 		bool sticky = false;
 		if (!scaled_fast(Q, s, sticky)) {
-			decimal_work w{};
-			for (unsigned i = 0; i < ndigits; ++i) w[i] = static_cast<std::uint8_t>(_block.digit(i));
-			constexpr std::uint64_t two62 = 1ull << 62;
-			constexpr std::uint64_t two63 = 1ull << 63;
-			if (top_digit(w) >= radix + 19u || integer_part(w) >= two63) {
-				// at least 2^63: drop the fraction digits, then halve the integer part below 2^63
-				for (unsigned i = 0; i < radix; ++i) {
-					if (w[i] != 0) sticky = true;
-					w[i] = 0;
-				}
-				while (top_digit(w) >= radix + 19u || integer_part(w) >= two63) {
-					decimal_work q{};                           // halve the integer part, which starts at radix
-					unsigned rem = 0;
-					for (unsigned i = work_digits; i-- > radix;) {
-						const unsigned v = 10u * rem + w[i];
-						q[i] = static_cast<std::uint8_t>(v / 2u);
-						rem = v % 2u;
-					}
-					if (rem != 0) sticky = true;
-					w = q;
-					--s;
-				}
-			}
-			else {
-				// below 2^63: double until the integer part reaches 2^62
-				while (integer_part(w) < two62) {
-					double_digits(w);
-					++s;
-				}
-				for (unsigned i = 0; i < radix; ++i) if (w[i] != 0) { sticky = true; break; }
-			}
-			Q = integer_part(w);                                // in [2^62, 2^63)
+			// the 126-bit scaled magnitude, cut to 63 bits with the rest as sticky: it halved or doubled
+			// one bit at a time and rescanned the work digits each step, so double(dfixpnt<1100,1080>
+			// ::minpos) took 6.5 ms (#2370)
+			std::uint64_t hi = 0, lo = 0;
+			scaled_wide(hi, lo, s, sticky);
+			Q = (hi << 1) | (lo >> 63);                         // in [2^62, 2^63)
+			if ((lo & ((1ull << 63) - 1u)) != 0) sticky = true;
+			s -= 63;
 		}
 		const int E = 62 - s;                               // the exponent of the leading bit
 		if (E > emax) return _sign ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
@@ -1100,6 +1199,12 @@ operator/(const dfixpnt<ndigits, radix, encoding, arithmetic, bt>& lhs,
 	result /= rhs;
 	return result;
 }
+
+}} // namespace sw::universal
+
+#include <universal/number/dfixpnt/native_arithmetic.hpp>   // dfixpnt op native, exact (#2370)
+
+namespace sw { namespace universal {
 
 // parse a decimal string into v: true on success; on malformed text v is left unchanged (#2112)
 template<unsigned ndigits, unsigned radix, DecimalEncoding encoding, bool arithmetic, typename bt>

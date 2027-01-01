@@ -128,9 +128,8 @@ public:
 		if constexpr (encoding == DecimalEncoding::BCD) {
 			return extract_nibble(i);
 		} else if constexpr (encoding == DecimalEncoding::BID) {
-			uint64_t val = to_uint64();
-			for (unsigned j = 0; j < i; ++j) val /= 10;
-			return static_cast<unsigned>(val % 10);
+			// one division by 10^i, not i divisions by 10 (#2370)
+			return static_cast<unsigned>((to_uint64() / pow10(i)) % 10);
 		} else { // DPD
 			return dpd_extract_digit(i);
 		}
@@ -587,20 +586,24 @@ private:
 	/////////////////////////////////////////////////////////////////////////
 	// blockbinary <-> uint64_t helpers (for BID and DPD)
 
+	// limb by limb, not bit by bit: a BID digit read rebuilt the integer from nbits bit tests, so
+	// BID<19,9> addition was 12x BCD's (#2370). The storage has at most 64 bits here (19 digits).
 	constexpr uint64_t bb_to_uint64() const {
+		constexpr unsigned bitsInBlock = sizeof(bt) * 8u;
 		uint64_t value = 0;
-		constexpr unsigned maxbit = (nbits < 64) ? nbits : 64;
-		for (unsigned i = 0; i < maxbit; ++i) {
-			if (_block.test(i)) value |= (uint64_t(1) << i);
+		for (unsigned b = 0; b < StorageType::nrBlocks && b * bitsInBlock < 64u; ++b) {
+			value |= static_cast<uint64_t>(_block.block(b)) << (b * bitsInBlock);
 		}
+		if constexpr (nbits < 64) value &= (uint64_t(1) << nbits) - 1u;
 		return value;
 	}
 
 	constexpr void from_uint64(uint64_t value) {
+		constexpr unsigned bitsInBlock = sizeof(bt) * 8u;
 		_block.clear();
-		constexpr unsigned maxbit = (nbits < 64) ? nbits : 64;
-		for (unsigned i = 0; i < maxbit; ++i) {
-			if (value & (uint64_t(1) << i)) _block.setbit(i);
+		if constexpr (nbits < 64) value &= (uint64_t(1) << nbits) - 1u;
+		for (unsigned b = 0; b < StorageType::nrBlocks && b * bitsInBlock < 64u; ++b) {
+			_block.setblock(b, static_cast<bt>(value >> (b * bitsInBlock)));
 		}
 	}
 

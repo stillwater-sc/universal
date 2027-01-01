@@ -11,6 +11,7 @@
 #include <sstream>
 #include <cstring>
 #include <limits>
+#include <cstdlib>
 #include <string>
 
 #include <universal/number/dfixpnt/dfixpnt.hpp>
@@ -193,16 +194,27 @@ int VerifyMoreConversions() {
 		using H = dfixpnt<310, 0>;
 		H h;
 		h.assign("1" + std::string(309, '0'));
-		// the bounds are formed at run time: a literal past double's range would not parse on a
-		// long double without the wider range, where this block is discarded
-		const long double e309 = 1e300L * 1e9L, em400 = 1e-300L * 1e-100L;
-		const long double lh = static_cast<long double>(h) / e309;
-		fails += CheckTrue(lh > 0.9999L && lh < 1.0001L, "(long double)dfixpnt<310,0>(10^309)");
-		const long double nh = static_cast<long double>(-h) / e309;
-		fails += CheckTrue(nh < -0.9999L && nh > -1.0001L, "(long double)dfixpnt<310,0>(-10^309)");
+		// correctly rounded, against strtold, which is: it was Horner in long double, one rounding per
+		// digit, 1-2 ulp off (#2370). The references are parsed at run time: a literal past double's
+		// range would not parse on a long double without the wider range, where this block is discarded.
+		const long double e309 = std::strtold("1e309", nullptr);
+		fails += CheckTrue(static_cast<long double>(h) == e309, "(long double)dfixpnt<310,0>(10^309)");
+		fails += CheckTrue(static_cast<long double>(-h) == -e309, "(long double)dfixpnt<310,0>(-10^309)");
 		using T = dfixpnt<400, 400>;
-		const long double lt = static_cast<long double>(T(SpecificValue::minpos)) / em400;
-		fails += CheckTrue(lt > 0.9999L && lt < 1.0001L, "(long double)dfixpnt<400,400>(10^-400)");
+		fails += CheckTrue(static_cast<long double>(T(SpecificValue::minpos)) == std::strtold("1e-400", nullptr), "(long double)dfixpnt<400,400>(10^-400)");
+		using K = dfixpnt<400, 0>;
+		K k;
+		k.assign("1" + std::string(330, '0'));
+		fails += CheckTrue(static_cast<long double>(k) == std::strtold("1e330", nullptr), "(long double)dfixpnt<400,0>(10^330)");
+		k.assign(std::string(400, '9'));
+		fails += CheckTrue(static_cast<long double>(k) == std::strtold("1e400", nullptr), "(long double)dfixpnt<400,0>(10^400 - 1)");
+		// 40 significant digits, every one of them held: more than a binary128 significand resolves
+		using R = dfixpnt<440, 440>;
+		R r;
+		const std::string tiny = "0." + std::string(400, '0') + "1234567890123456789012345678901234567891";
+		r.assign(tiny);
+		fails += CheckTrue(static_cast<long double>(r) == std::strtold(tiny.c_str(), nullptr), "(long double)dfixpnt<440,440>(1.2345...e-401)");
+		fails += CheckTrue(static_cast<long double>(-r) == -std::strtold(tiny.c_str(), nullptr), "(long double)dfixpnt<440,440>(-1.2345...e-401)");
 		fails += CheckTrue(static_cast<long double>(H(12345)) == 12345.0L, "(long double)dfixpnt<310,0>(12345) still through double");
 	}
 	if constexpr (std::numeric_limits<long double>::digits == 106) {

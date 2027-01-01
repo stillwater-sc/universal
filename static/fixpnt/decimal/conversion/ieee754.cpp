@@ -6,8 +6,8 @@
 // This file is part of the universal numbers project, which is released under an MIT Open Source license.
 //
 // A double is exactly m * 2^e, so it has a finite decimal expansion. dfixpnt(double) is that value
-// rounded once to radix fraction digits, to nearest with ties away from zero, and saturates at
-// 10^idigits; double(dfixpnt) and float(dfixpnt) are the dfixpnt's value rounded once to nearest, ties to
+// rounded once to radix fraction digits, to nearest with ties away from zero; at 10^idigits it
+// saturates in Saturate and keeps the low digits of the exact value in Modulo (#2370); double(dfixpnt) and float(dfixpnt) are the dfixpnt's value rounded once to nearest, ties to
 // even. Before #2076 both directions went through double products: dfixpnt<50,40>(0.5) held
 // 0.50000000000000000000009, dfixpnt<50,10>(2^60) lost its last four digits, and float() rounded twice.
 //
@@ -87,8 +87,11 @@ namespace {
 			const I r = num % den;
 			if (!(r + r < den)) q += I(1);                          // ties away from zero
 		}
-		if (!(q < limit)) return all_nines<D>(negative);
-		return from_integer_digits<D>(q, 0, negative);
+		if (!(q < limit)) {
+			if constexpr (!D::arithmetic) return all_nines<D>(negative);
+			q = q % limit;                                          // Modulo keeps the low digits (#2370)
+		}
+		return from_integer_digits<D>(q, 0, negative && !q.iszero());
 	}
 
 	// double(d) by the definition, in integer<IW>: |d| = N 10^-radix, scaled by 2^s into [2^62, 2^63), then
@@ -232,8 +235,20 @@ namespace {
 		check(!O(-std::numeric_limits<double>::denorm_min()).sign(), "dfixpnt<4,1>(-denorm_min) is +0");
 		// saturation, infinities and NaN
 		check(O(999.94) == all_nines<O>(false), "dfixpnt<4,1>(999.94) rounds to 999.9");
-		check(O(999.95) == all_nines<O>(false) && O(-999.95) == all_nines<O>(true), "dfixpnt<4,1>(+-999.95) saturates");
-		check(O(1e300) == all_nines<O>(false) && O(-1e300) == all_nines<O>(true), "dfixpnt<4,1>(+-1e300) saturates");
+		// Modulo keeps the low digits of the exact value, as an integer or text does (USER decision on
+		// #2370): 999.95 rounds to 1000.0, which wraps to +0, and the double 1e300 is exactly an integer
+		// that ends in ...540160, so it keeps 160.0
+		check(O(999.95).iszero() && !O(999.95).sign() && O(-999.95).iszero() && !O(-999.95).sign(), "dfixpnt<4,1,Modulo>(+-999.95) wraps to +0");
+		check(digits_of(O(1e300)) == "+160.0" && digits_of(O(-1e300)) == "-160.0", "dfixpnt<4,1,Modulo>(+-1e300) keeps the low digits");
+		using OS = dfixpnt<4, 1, DecimalEncoding::BCD, Saturate>;
+		check(OS(999.95) == all_nines<OS>(false) && OS(-999.95) == all_nines<OS>(true), "dfixpnt<4,1,Saturate>(+-999.95) saturates");
+		check(OS(1e300) == all_nines<OS>(false) && OS(-1e300) == all_nines<OS>(true), "dfixpnt<4,1,Saturate>(+-1e300) saturates");
+		// past 2^63, where the fast path's word ends, and past double's integer precision
+		check(digits_of(O(std::ldexp(1.0, 63))) == "+808.0" && digits_of(O(-std::ldexp(1.0, 70))) == "-424.0", "dfixpnt<4,1,Modulo>(2^63), (-2^70) keep the low digits");
+		check(digits_of(O(std::ldexp(1.0, 53) + 2.0)) == "+994.0" && O(1e22).iszero() && !O(1e22).sign(), "dfixpnt<4,1,Modulo>(2^53 + 2), (1e22) keep the low digits");
+		check(digits_of(O(999.9)) == "+999.9" && digits_of(O(1000.04)) == "+000.0" && digits_of(O(1000.06)) == "+000.1", "dfixpnt<4,1,Modulo> just inside and past the range");
+		check(O(12345.0) == O(12345) && O(12345.0) == O(345.0) && O(-12345.678) == O(-345.7), "dfixpnt<4,1,Modulo>(double) wraps as the integer does");
+		check(O(12345.0L) == O(345.0) && O(-12345.0L) == O(-345.0), "dfixpnt<4,1,Modulo>(long double) wraps as the integer does");
 		check(O(std::numeric_limits<double>::infinity()) == all_nines<O>(false), "dfixpnt<4,1>(inf) saturates");
 		check(O(-std::numeric_limits<double>::infinity()) == all_nines<O>(true), "dfixpnt<4,1>(-inf) saturates");
 		check(O(std::numeric_limits<double>::quiet_NaN()).iszero(), "dfixpnt<4,1>(NaN) is 0");
@@ -337,6 +352,9 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyToDouble<dfixpnt<60, 5, DecimalEncoding::DPD>, 640>(reportTestCases, 2000)), "to double <60,5,dpd>", test_tag);
 	// the 64-bit fast paths (#2098): radix up to 27 and values within 64 bits, both sides of each bound
 	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<19, 0>, 384>(reportTestCases, -10, 66, 3000)), "from double <19,0>", test_tag);
+	// Modulo past the range keeps the low digits (#2370): on the word path and the digit path
+	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<8, 3, DecimalEncoding::BID, Modulo>, 512>(reportTestCases, -20, 200, 3000)), "from double <8,3,bid,mod>", test_tag);
+	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<30, 5, DecimalEncoding::DPD, Modulo>, 640>(reportTestCases, -30, 300, 3000)), "from double <30,5,dpd,mod>", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<12, 12>, 384>(reportTestCases, -60, 2, 3000)), "from double <12,12>", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<30, 27>, 640>(reportTestCases, -120, 12, 3000)), "from double <30,27>", test_tag);
 	nrOfFailedTestCases += ReportTestResult((VerifyFromDouble<dfixpnt<40, 28>, 640>(reportTestCases, -120, 40, 2000)), "from double <40,28>", test_tag);
