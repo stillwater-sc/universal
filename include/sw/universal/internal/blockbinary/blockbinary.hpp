@@ -560,8 +560,10 @@ public:
 	// shift left operator
 	constexpr blockbinary& operator<<=(int bitsToShift) {
 		if (bitsToShift == 0) return *this;
-		if (bitsToShift < 0) return operator>>=(-bitsToShift);
-		if (bitsToShift > static_cast<int>(nbits)) {
+		// a negative count shifts the other way; past nbits it is clamped, so INT_MIN is never
+		// negated: -INT_MIN overflowed, and the two shifts called each other until the stack ran out (#2369)
+		if (bitsToShift < 0) return operator>>=(bitsToShift < -static_cast<int>(nbits) ? static_cast<int>(nbits) : -bitsToShift);
+		if (bitsToShift >= static_cast<int>(nbits)) {
 			setzero();
 			return *this;
 		}
@@ -597,7 +599,7 @@ public:
 	// arithmetic shift right operator
 	constexpr blockbinary& operator>>=(int bitsToShift) {
 		if (bitsToShift == 0) return *this;
-		if (bitsToShift < 0) return operator<<=(-bitsToShift);
+		if (bitsToShift < 0) return operator<<=(bitsToShift < -static_cast<int>(nbits) ? static_cast<int>(nbits) : -bitsToShift);
 		if (bitsToShift >= static_cast<int>(nbits)) {
 			// every bit is shifted out: what remains is the sign extension, -1 or 0
 			const bool negative = sign();
@@ -1191,29 +1193,16 @@ constexpr blockbinary<2*N, B, T> urmul(const blockbinary<N, B, T>& a, const bloc
 	return result;
 }
 
-// unrounded multiplication, returns a blockbinary that is of size 2*nbits
-// using nbits modulo arithmetic with final sign
+// unrounded multiplication, returns a blockbinary that is of size 2*nbits: the exact product,
+// through the limb multiply of blockbinary<2N>. The operands are sign-extended (zero-extended when
+// Unsigned) into 2N bits, where their product fits. It was a bit-serial loop of N + 1 2N-bit
+// additions and shifts, slower than fixpnt division: fixpnt<128,64,uint32_t> multiplied in 759 ns
+// against 39 ns for the limb multiply (#2369).
 template<unsigned N, typename B, BinaryNumberType T>
 constexpr blockbinary<2 * N, B, T> urmul2(const blockbinary<N, B, T>& a, const blockbinary<N, B, T>& b) {
-	blockbinary<2 * N, B, T> result(0);
-	if (a.iszero() || b.iszero()) return result;
-
-	// compute the result
-	bool result_sign = a.sign() ^ b.sign();
-	// normalize both arguments to positive in new size
-	blockbinary<N + 1, B, T> a_new(a); // TODO optimize: now create a, create _a.bb, copy, destroy _a.bb_copy
-	blockbinary<N + 1, B, T> b_new(b);
-	if (a.sign()) a_new.twosComplement();
-	if (b.sign()) b_new.twosComplement();
-	blockbinary<2*N, B, T> multiplicant(b_new);
-
-	for (unsigned i = 0; i < (N+1); ++i) {
-		if (a_new.at(i)) {
-			result += multiplicant;  // if multiplicant is not the same size as result, the assignment will get sign-extended if the MSB is true, this is not correct because we are assuming unsigned binaries in this loop
-		}
-		multiplicant <<= 1;
-	}
-	if (result_sign) result.twosComplement();
+	blockbinary<2 * N, B, T> result(a);
+	if (a.iszero() || b.iszero()) return blockbinary<2 * N, B, T>(0);
+	result *= blockbinary<2 * N, B, T>(b);
 	return result;
 }
 

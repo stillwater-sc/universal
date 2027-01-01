@@ -158,20 +158,59 @@ namespace sw { namespace universal {
 		return r;
 	}
 
-	// reciprocal sqrt
+	// reciprocal sqrt, correctly rounded (#2369).
+	//
+	// For x = N 2^-rbits the result in units of the lsb is sqrt(Q) for Q = 2^(3 rbits) / N, rounded to
+	// the nearest integer R. With s = floor(sqrt(Q)) = floor(sqrt(floor(Q))), R is s + 1 exactly when
+	// sqrt(Q) > s + 1/2, that is when 2^(3 rbits + 2) > (2s + 1)^2 N, all in integers; equality is the
+	// tie, which goes to the even s. It computed 1 / sqrt(x) in a fixpnt with no extra fraction bits, so
+	// it rounded twice: rsqrt(fixpnt<8,4>(0.125)) was 2.6875, not 2.8125, and 13 of the 127 positive
+	// values of fixpnt<8,4> were off. A result past the range saturates or wraps, as the conversion
+	// does. A negative argument follows sqrt (fixpnt_negative_sqrt_arg, or errno = EDOM and 0); it
+	// reached 1 / 0 and threw fixpnt_divide_by_zero. rsqrt(0) is a pole: errno = ERANGE and maxpos.
 	template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
 	inline fixpnt<nbits, rbits, arithmetic, bt> rsqrt(const fixpnt<nbits, rbits, arithmetic, bt>& f) {
-		// 1 / sqrt(f) in a fixpnt two integer bits wider, where 1 is representable even when the
-		// destination has no integer bits (rbits >= nbits - 1); the conversion back then clamps
-		// (Saturate) or wraps (Modulo). It called a reciprocate() fixpnt lacks (#2111).
-		using Wide = fixpnt<nbits + 2, rbits, arithmetic, bt>;
-		Wide wide;
-		wide = f;                          // the root as well: sqrt(0.25) = 0.5 does not fit fixpnt<8,8>
-		const Wide root = sqrt(wide);
-		const Wide q = Wide(1) / root;
-		fixpnt<nbits, rbits, arithmetic, bt> r;
-		r = q;
-		return r;
+		using Fixed = fixpnt<nbits, rbits, arithmetic, bt>;
+		if (f.isneg()) {
+#if FIXPNT_THROW_ARITHMETIC_EXCEPTION
+			throw fixpnt_negative_sqrt_arg();
+#else
+			errno = EDOM;
+			return Fixed(0);
+#endif
+		}
+		if (f.iszero()) {
+			errno = ERANGE;
+			return Fixed(SpecificValue::maxpos);
+		}
+		constexpr unsigned WQ = (3u * rbits > nbits ? 3u * rbits : nbits) + 4u;   // N, 2^(3 rbits) and Q
+		constexpr unsigned WP = 3u * rbits + nbits + 8u;            // (2s + 1)^2 N
+		using BQ = blockbinary<WQ, bt, BinaryNumberType::Signed>;
+		using BP = blockbinary<WP, bt, BinaryNumberType::Signed>;
+		const BQ N(f.bits());                                       // N > 0
+		BQ pow2;
+		pow2.clear();
+		pow2.setbit(3u * rbits);
+		const BQ Q = longdivision(pow2, N).quo;                     // floor(2^(3 rbits) / N)
+		using Wide = fixpnt_sqrt_detail::wide<WQ>;
+		Wide m, root, rem;
+		m.clear();
+		for (unsigned i = 0; i < WQ; ++i) if (Q.test(i)) m.set(i);
+		fixpnt_sqrt_detail::isqrt(m, root, rem);
+		BP s;
+		s.clear();
+		for (unsigned i = 0; i < WQ; ++i) if (root.test(i)) s.setbit(i);
+		BP t(s);
+		t <<= 1;
+		++t;                                                        // 2s + 1
+		BP sq(t);
+		sq *= t;
+		sq *= BP(N);                                                // (2s + 1)^2 N
+		BP lhs;
+		lhs.clear();
+		lhs.setbit(3u * rbits + 2u);                                // 2^(3 rbits + 2)
+		if (lhs > sq || (lhs == sq && s.test(0))) ++s;
+		return fixpnt_native::place<nbits, rbits, arithmetic, bt>(false, s, 0);
 	}
 
 	///////////////////////////////////////////////////////////////////

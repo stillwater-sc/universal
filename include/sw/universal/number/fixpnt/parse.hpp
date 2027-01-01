@@ -67,6 +67,11 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 	// Bit-pattern branches track digit_found so payloads of only separators or
 	// (theoretically) empty strings are rejected rather than silently yielding zero.
 	bool digit_found = false;
+	// a bit pattern shifts in digits: the raw encoding moves up, whatever the arithmetic. Saturate's
+	// << is * 2^n, which clamps, so "0x80" would read as maxpos (#2369)
+	auto shift_in = [&tmp](unsigned k) {
+		for (unsigned i = nbits; i-- > 0;) tmp.setbit(i, i >= k ? tmp.at(i - k) : false);
+	};
 
 	switch (pfx.base) {
 	case sp::number_base::binary: {
@@ -83,7 +88,7 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 			}
 			if (c == '\'') continue;   // to_binary(x, true)'s nibble markers (CodeRabbit on #2258)
 			if (!sp::is_binary_digit(c)) return false;
-			tmp <<= 1;
+			shift_in(1u);
 			if (c == '1') tmp.setbit(0, true);
 			digit_found = true;
 			if (point) ++fractionDigits;
@@ -95,7 +100,7 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 	case sp::number_base::octal: {
 		for (char c : body) {
 			if (!sp::is_octal_digit(c)) return false;
-			tmp <<= 3;
+			shift_in(3u);
 			unsigned digit = static_cast<unsigned>(c - '0');
 			for (unsigned b = 0; b < 3; ++b) {
 				if ((digit >> b) & 1u) tmp.setbit(b, true);
@@ -109,7 +114,7 @@ bool parse(const std::string& number, fixpnt<nbits, rbits, arithmetic, bt>& valu
 		for (char c : body) {
 			if (c == '\'') continue;
 			if (!sp::is_hex_digit(c)) return false;
-			tmp <<= 4;
+			shift_in(4u);
 			unsigned digit = sp::hex_digit_value(c);
 			for (unsigned b = 0; b < 4; ++b) {
 				if ((digit >> b) & 1u) tmp.setbit(b, true);

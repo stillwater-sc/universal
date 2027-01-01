@@ -9,6 +9,7 @@
 #include <typeinfo>
 #include <random>
 #include <limits>
+#include <cmath>
 
 // mathematical function definitions and implementations
 #include <universal/number/fixpnt/mathlib.hpp>
@@ -16,6 +17,15 @@
 #include <universal/verification/test_reporters.hpp>
 
 namespace sw { namespace universal {
+
+// The reference evaluates each function in long double where that is wider than double: an evaluation
+// other than the double the fixpnt functions compute through, and a more precise one. It used
+// std::f(double(a)), the implementation's own expression, so it could not fail (#2369).
+#if LONG_DOUBLE_SUPPORT
+using fixpnt_mathlib_reference_t = long double;
+#else
+using fixpnt_mathlib_reference_t = double;
+#endif
 
 /////////////////////////////// VALIDATION TEST SUITES ////////////////////////////////
 
@@ -33,7 +43,7 @@ int VerifyLog(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		alog = sw::universal::log(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::log(da);
 		if (alog != aref) {
 			nrOfFailedTests++;
@@ -58,7 +68,7 @@ int VerifyLog2(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		plog2 = sw::universal::log2(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::log2(da);
 		if (plog2 != aref) {
 			nrOfFailedTests++;
@@ -84,7 +94,7 @@ int VerifyLog10(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		plog10 = sw::universal::log10(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::log10(da);
 		if (plog10 != aref) {
 			nrOfFailedTests++;
@@ -110,8 +120,8 @@ int VerifyExp(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		cexp = sw::universal::exp(a);
 		// generate reference
-		double da = double(a);
-		double dref = std::exp(da);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
+		const fixpnt_mathlib_reference_t dref = std::exp(da);
 		cref = dref;
 		if (cexp != cref) {
 			// filter out inconsistencies among different math library implementations
@@ -146,8 +156,8 @@ int VerifyExp2(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		cexp2 = sw::universal::exp2(a);
 		// generate reference
-		double da = double(a);
-		double dref = std::exp2(da);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
+		const fixpnt_mathlib_reference_t dref = std::exp2(da);
 		cref = dref;
 		if (cexp2 != cref) {
 			// filter out inconsistencies among different math library implementations
@@ -181,10 +191,10 @@ int VerifyPowerFunction(bool bReportIndividualTestCases, unsigned int maxSamples
 	uint32_t testNr = 0;
 	for (size_t i = 0; i < NR_TEST_CASES; ++i) {
 		a.setbits(i);
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		for (size_t j = 0; j < NR_TEST_CASES; ++j) {
 			b.setbits(j);
-			double db = double(b);
+			const fixpnt_mathlib_reference_t db = static_cast<fixpnt_mathlib_reference_t>(double(b));
 #if FIXPNT_THROW_ARITHMETIC_EXCEPTION
 			try {
 				cpow = pow(a, b);
@@ -200,7 +210,19 @@ int VerifyPowerFunction(bool bReportIndividualTestCases, unsigned int maxSamples
 #else
 			cpow = pow(a, b);
 #endif
-			cref = std::pow(da, db);
+			const fixpnt_mathlib_reference_t dpow = std::pow(da, db);
+			// Modulo keeps the low nbits of the power on the fixpnt's grid, which a floating-point
+			// reference does not hold past the range: 2.5^45 is ...088.741, its long double ...088.75,
+			// a tie that rounds to ...089 in fixpnt<8,1>, not the exact ...088.5; 13^15 in fixpnt<5,0>
+			// is past double. The wrap is checked against exact products in beyond_double.cpp, and a
+			// non-integer y goes through double (#2015), so its wrapped low bits are double's (#2369).
+			if (TestType::arithmetic == Modulo && std::isfinite(dpow) && !(std::fabs(dpow) < std::ldexp(fixpnt_mathlib_reference_t(1), static_cast<int>(TestType::nbits - TestType::rbits) - 1))) {
+				++testNr;
+				continue;
+			}
+			cref = dpow;
+			// pow(0, y < 0) is a pole: maxpos in both modes, where an infinity converts to 0 in Modulo (#2369)
+			if (da == 0 && db < 0) cref = TestType(SpecificValue::maxpos);
 			if (cpow != cref) {
 				nrOfFailedTests++;
 				if (bReportIndividualTestCases)	ReportTwoInputFunctionError("FAIL", "pow", a, b, cref, cpow);
@@ -231,7 +253,7 @@ int VerifySine(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		psin = sw::universal::sin(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::sin(da);
 		if (psin != aref) {
 			nrOfFailedTests++;
@@ -256,7 +278,7 @@ int VerifyCosine(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		pcos = sw::universal::cos(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::cos(da);
 		if (pcos != aref) {
 			nrOfFailedTests++;
@@ -281,7 +303,7 @@ int VerifyTangent(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		ptan = sw::universal::tan(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::tan(da);
 		if (ptan != aref) {
 			nrOfFailedTests++;
@@ -306,7 +328,7 @@ int VerifyAtan(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		atan = sw::universal::atan(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::atan(da);
 		if (atan != aref) {
 			nrOfFailedTests++;
@@ -331,7 +353,7 @@ int VerifyAsin(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		asin = sw::universal::asin(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::asin(da);
 		if (asin != aref) {
 			nrOfFailedTests++;
@@ -356,7 +378,7 @@ int VerifyAcos(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		acos = sw::universal::acos(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::acos(da);
 		if (acos != aref) {
 			nrOfFailedTests++;
@@ -381,7 +403,7 @@ int VerifySinh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		psinh = sw::universal::sinh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::sinh(da);
 		if (psinh != aref) {
 			nrOfFailedTests++;
@@ -406,7 +428,7 @@ int VerifyCosh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		pcosh = sw::universal::cosh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::cosh(da);
 		if (pcosh != aref) {
 			nrOfFailedTests++;
@@ -431,7 +453,7 @@ int VerifyTanh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		ptanh = sw::universal::tanh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::tanh(da);
 		if (ptanh != aref) {
 			nrOfFailedTests++;
@@ -456,7 +478,7 @@ int VerifyAtanh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		atanh = sw::universal::atanh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::atanh(da);
 		if (atanh != aref) {
 			nrOfFailedTests++;
@@ -481,7 +503,7 @@ int VerifyAsinh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		aasinh = sw::universal::asinh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::asinh(da);
 		if (aasinh != aref) {
 			nrOfFailedTests++;
@@ -506,7 +528,7 @@ int VerifyAcosh(bool bReportIndividualTestCases) {
 		a.setbits(i);
 		aacosh = sw::universal::acosh(a);
 		// generate reference
-		double da = double(a);
+		const fixpnt_mathlib_reference_t da = static_cast<fixpnt_mathlib_reference_t>(double(a));
 		aref = std::acosh(da);
 		if (aacosh != aref) {
 			nrOfFailedTests++;
