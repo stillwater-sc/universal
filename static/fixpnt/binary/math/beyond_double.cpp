@@ -48,14 +48,13 @@ namespace sw { namespace universal {
 	// |a - b| <= max(lsb, |b| 2^-bits): the functions are correct to double's precision, not correctly rounded
 	template<typename T>
 	bool agree(const T& a, const T& b, int bits) {
-		auto msb = [](const T& v) {
-			T m = v.isneg() ? -v : v;
-			for (int i = static_cast<int>(T::nbits) - 1; i >= 0; --i) if (m.at(static_cast<unsigned>(i))) return i;
-			return -1;
-		};
 		const T d = a - b;
-		if (d.iszero()) return true;
-		return msb(d) <= 0 || msb(d) <= msb(b) - bits;   // one lsb, or the relative bound
+		const T ad = d.isneg() ? -d : d;
+		T tol = b.isneg() ? -b : b;
+		tol >>= bits;             // |b| 2^-bits, rounded down
+		T lsb;
+		lsb.setbits(1u);
+		return ad <= tol || ad <= lsb;   // the magnitudes, not their msb positions (CodeRabbit on #2369)
 	}
 
 	template<typename T>
