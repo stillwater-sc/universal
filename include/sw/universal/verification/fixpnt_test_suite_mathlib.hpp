@@ -10,6 +10,7 @@
 #include <random>
 #include <limits>
 #include <cmath>
+#include <type_traits>
 
 // mathematical function definitions and implementations
 #include <universal/number/fixpnt/mathlib.hpp>
@@ -20,9 +21,11 @@ namespace sw { namespace universal {
 
 // The reference evaluates each function in long double where that is wider than double: an evaluation
 // other than the double the fixpnt functions compute through, and a more precise one. It used
-// std::f(double(a)), the implementation's own expression, so it could not fail (#2369).
+// std::f(double(a)), the implementation's own expression, so it could not fail (#2369). An IBM
+// double-double long double (POWER) is no reference: its libm is not exact even where the result is,
+// Ubuntu 24.04's powl(1.5, 3) is 3.375 - 3.9e-34, which rounds the tie 3.375 down in fixpnt<5,2>.
 #if LONG_DOUBLE_SUPPORT
-using fixpnt_mathlib_reference_t = long double;
+using fixpnt_mathlib_reference_t = std::conditional_t<std::numeric_limits<long double>::digits == 106, double, long double>;
 #else
 using fixpnt_mathlib_reference_t = double;
 #endif
