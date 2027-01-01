@@ -317,6 +317,8 @@ namespace sw { namespace universal {
 		const P xm = P(-1) + pow2<P>(-21);
 		const P pm = pow(xm, 2147483649.0);
 		check(pm.isneg() && !pm.iszero() && pm == -pow(-xm, 2147483649.0), "pow(-1 + 2^-21, 2147483649) ~= -2^-1477");
+		// an infinite y is even: pow(-2, inf) = +inf saturates to maxpos, not maxneg
+		check(pow(S(-2), std::numeric_limits<double>::infinity()) == S(SpecificValue::maxpos), "pow(-2, inf) == maxpos");
 		check(!isdenorm(S(0.00390625)), "isdenorm(minpos) is false: fixpnt has no subnormals");
 		return fails;
 	}
