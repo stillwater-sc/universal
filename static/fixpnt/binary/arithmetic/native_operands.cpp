@@ -169,6 +169,10 @@ namespace sw { namespace universal {
 		return fails;
 	}
 
+	// an enum with its own unary +, which must not take part in the promotion
+	enum Tilt { tilt_one = 1 };
+	constexpr int operator+(Tilt) { return 2; }
+
 	// the sweep's cases (#2369), and the compound forms, which took the implicit conversion
 	int VerifySweepCases(bool reportTestCases) {
 		int fails = 0;
@@ -222,6 +226,10 @@ namespace sw { namespace universal {
 		S e(-4);
 		e += ten;
 		check(e == S(6), "-4 += enum 10 == 6");
+		check(S(3) + tilt_one == S(4), "3 + enum 1 == 4, not the enum's unary + (CodeRabbit on #2372)");
+		// a wide unscoped enum keeps its underlying type: 2^40 is not narrowed to int
+		enum Wide : long long { big = 1ll << 40 };
+		check((fixpnt<64, 0, Saturate, uint32_t>(1) + big) == fixpnt<64, 0, Saturate, uint32_t>((1ll << 40) + 1), "1 + enum 2^40 == 2^40 + 1");
 		return fails;
 	}
 

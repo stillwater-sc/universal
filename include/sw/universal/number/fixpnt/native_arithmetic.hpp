@@ -490,7 +490,8 @@ namespace fixpnt_native {
 	// an unscoped enum computes as its promoted integer type (CodeRabbit on #2369)
 	template<typename Native>
 	constexpr auto promote(Native v) {
-		if constexpr (std::is_enum_v<Native>) return +v;
+		// the underlying type first: a user-defined unary + on the enum must not change the value
+		if constexpr (std::is_enum_v<Native>) return +static_cast<std::underlying_type_t<Native>>(v);
 		else return v;
 	}
 }
