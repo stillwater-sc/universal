@@ -309,6 +309,11 @@ namespace {
 			e /= two;
 			compare(log, e, D(0.5), "dfixpnt<8,3>(1) /= enum 2");
 			compare(log, D(D(1.25) + 0.5L), D(1.75), "dfixpnt<8,3>(1.25) + 0.5L");
+			// a wide underlying type keeps its value: it went through int
+			enum Offset : unsigned long long { large = (1ull << 40) + 7u };
+			using W = dfixpnt<16, 0>;
+			compare(log, W(W(1) + large), W(1099511627784ll), "dfixpnt<16,0>(1) + enum 2^40 + 7");
+			compare(log, W(large - W(8)), W(1099511627775ll), "enum 2^40 + 7 - dfixpnt<16,0>(8)");
 			compare(log, D(D(1.25) * std::numeric_limits<long double>::infinity()), D(D(1.25) * inf), "dfixpnt<8,3>(1.25) * inf L");
 		}
 		// the issue's examples

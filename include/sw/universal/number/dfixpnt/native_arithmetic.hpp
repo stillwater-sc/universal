@@ -69,8 +69,10 @@ namespace dfixpnt_detail {
 		using MT = dmag<Tr::mdigits>;
 		native_value<Native> r;
 		if constexpr (std::is_enum_v<Native>) {
-			// the enum's value, as a conversion to int gives; both hold M in the same width
-			const native_value<int> iv = decompose_native(static_cast<int>(v));
+			// the enum's value, in its underlying type so a wide one keeps every bit (CodeRabbit on
+			// #2370); both hold M in the same width
+			using U = std::underlying_type_t<Native>;
+			const native_value<U> iv = decompose_native(static_cast<U>(v));
 			r.negative = iv.negative;
 			r.M = iv.M;
 			return r;
@@ -192,7 +194,11 @@ namespace dfixpnt_detail {
 				}
 				else {
 					if constexpr (!nativeLeft) return s;                // a / inf is 0
-					neg = nv.negative != (a.isneg() && !a.iszero());   // inf / a, inf / 0 by the dividend
+					else {
+						// inf / 0 is a zero divisor: the dfixpnt rule, which throws when the throw is on
+						if (a.iszero()) return divide_by_zero<D>(nv.negative);
+						neg = nv.negative != a.isneg();                 // inf / a
+					}
 				}
 				if (neg) s.maxneg(); else s.maxpos();
 				return s;
