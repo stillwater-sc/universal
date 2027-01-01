@@ -45,7 +45,10 @@ namespace detail {
 		int s = 0;
 		const double m = fixpnt_split(x, s);
 		const double L = y * (static_cast<double>(s) + std::log2(m < 0.0 ? -m : m));
-		const Fixpnt p = fixpnt_pow2_beyond<nbits, rbits, arithmetic, bt>(L);
+		// a result inside double's normal range is rounded from exp2(L): the placement helpers are
+		// for the extremes, and drop the bits below a coarse grid, pow(2^1024, 2^-11) was 1, not 1.5,
+		// in fixpnt<1100,1> (CodeRabbit on #2372)
+		const Fixpnt p = (L >= -1022.0 && L < 1024.0) ? Fixpnt(std::exp2(L)) : fixpnt_pow2_beyond<nbits, rbits, arithmetic, bt>(L);
 		if (!(x.isneg() && std::isfinite(y) && std::fmod(y, 2.0) != 0.0)) return p;
 		if constexpr (arithmetic == Saturate) {
 			if (p == Fixpnt(SpecificValue::maxpos)) return Fixpnt(SpecificValue::maxneg);

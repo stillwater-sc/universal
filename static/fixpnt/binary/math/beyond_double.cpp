@@ -319,6 +319,12 @@ namespace sw { namespace universal {
 		check(pm.isneg() && !pm.iszero() && pm == -pow(-xm, 2147483649.0), "pow(-1 + 2^-21, 2147483649) ~= -2^-1477");
 		// an infinite y is even: pow(-2, inf) = +inf saturates to maxpos, not maxneg
 		check(pow(S(-2), std::numeric_limits<double>::infinity()) == S(SpecificValue::maxpos), "pow(-2, inf) == maxpos");
+		// x past double's range with a result inside it is rounded on the grid: sqrt(2) is 1.5 in fixpnt<1100,1>
+		using T = fixpnt<1100, 1, Saturate, uint32_t>;
+		T xb(0);
+		xb.setbit(1025);   // 2^1024
+		check(pow(xb, 1.0 / 2048.0) == T(1.5), "pow(2^1024, 2^-11) == 1.5 in fixpnt<1100,1>");
+		check(pow(-xb, 1.0) == -xb, "pow(-2^1024, 1) == -2^1024");
 		check(!isdenorm(S(0.00390625)), "isdenorm(minpos) is false: fixpnt has no subnormals");
 		return fails;
 	}
