@@ -21,10 +21,12 @@ namespace sw { namespace universal {
 
 // The reference evaluates each function in long double where that is wider than double: an evaluation
 // other than the double the fixpnt functions compute through, and a more precise one. It used
-// std::f(double(a)), the implementation's own expression, so it could not fail (#2369). An IBM
-// double-double long double (POWER) is no reference: its libm is not exact even where the result is,
-// Ubuntu 24.04's powl(1.5, 3) is 3.375 - 3.9e-34, which rounds the tie 3.375 down in fixpnt<5,2>.
-#if LONG_DOUBLE_SUPPORT
+// std::f(double(a)), the implementation's own expression, so it could not fail (#2369). Only glibc's
+// x87 and quad long double libm is a reference: the others are not exact even where the result is, and
+// a tie of the fixpnt grid then rounds the wrong way. Ubuntu 24.04's IBM double-double powl(1.5, 3) is
+// 3.375 - 3.9e-34 (3.25, not 3.5, in fixpnt<5,2>), MinGW's powl(6.25, 1.5) is above 15.625 (15.75, not
+// 15.5, in fixpnt<8,2>), and Apple's x87 tanl reduces 2^60 inexactly. Elsewhere the reference is double.
+#if LONG_DOUBLE_SUPPORT && defined(__GLIBC__)
 using fixpnt_mathlib_reference_t = std::conditional_t<std::numeric_limits<long double>::digits == 106, double, long double>;
 #else
 using fixpnt_mathlib_reference_t = double;
