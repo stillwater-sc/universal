@@ -46,13 +46,17 @@ namespace sw { namespace universal {
 	}
 
 	// |a - b| <= max(lsb, |b| 2^-bits): the functions are correct to double's precision, not correctly rounded
-	template<typename T>
-	bool agree(const T& a, const T& b, int bits) {
-		const T d = a - b;
-		const T ad = d.isneg() ? -d : d;
-		T tol = b.isneg() ? -b : b;
+	// in two more bits, where a - b and the magnitudes cannot wrap: in Modulo a - b could be maxneg, whose
+	// negation is maxneg again, and a result of the wrong sign passed (CodeRabbit on #2372)
+	template<unsigned nbits, unsigned rbits, bool arithmetic, typename bt>
+	bool agree(const fixpnt<nbits, rbits, arithmetic, bt>& a, const fixpnt<nbits, rbits, arithmetic, bt>& b, int bits) {
+		using W = fixpnt<nbits + 2, rbits, arithmetic, bt>;
+		const W wa(a), wb(b);
+		const W d = wa - wb;
+		const W ad = d.isneg() ? -d : d;
+		W tol = wb.isneg() ? -wb : wb;
 		tol >>= bits;             // |b| 2^-bits, rounded down
-		T lsb;
+		W lsb;
 		lsb.setbits(1u);
 		return ad <= tol || ad <= lsb;   // the magnitudes, not their msb positions (CodeRabbit on #2369)
 	}
@@ -132,6 +136,8 @@ namespace sw { namespace universal {
 		// 1 -+ 2^-60 is 1 in double: the distance to the pole is kept in fixed point
 		using Q = fixpnt<128, 64, Modulo, uint32_t>;
 		const Q e60 = pow2<Q>(-60);
+		// agree() itself: a result maxneg away, of the wrong sign, wrapped to agree in Modulo
+		check(!agree(Q(21) + Q(SpecificValue::maxneg), Q(21), 40), "agree(21 + maxneg, 21) is false");
 		errno = 0;
 		check(agree(atanh(Q(1) - e60), Q(21.140989007078332), 40) && errno == 0, "atanh(1 - 2^-60) ~= 21.14");
 		check(agree(atanh(e60 - Q(1)), Q(-21.140989007078332), 40) && errno == 0, "atanh(-1 + 2^-60) ~= -21.14");

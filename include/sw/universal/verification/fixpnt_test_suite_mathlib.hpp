@@ -221,20 +221,17 @@ int VerifyPowerFunction(bool bReportIndividualTestCases, unsigned int maxSamples
 			// a tie that rounds to ...089 in fixpnt<8,1>, not the exact ...088.5; 13^15 in fixpnt<5,0>
 			// is past double. The wrap is checked against exact products in beyond_double.cpp, and a
 			// non-integer y goes through double (#2015), so its wrapped low bits are double's (#2369).
-			if (TestType::arithmetic == Modulo && std::isfinite(dpow) && !(std::fabs(dpow) < std::ldexp(fixpnt_mathlib_reference_t(1), static_cast<int>(TestType::nbits - TestType::rbits) - 1))) {
-				++testNr;
-				continue;
+			const bool skip = TestType::arithmetic == Modulo && std::isfinite(dpow) && !(std::fabs(dpow) < std::ldexp(fixpnt_mathlib_reference_t(1), static_cast<int>(TestType::nbits - TestType::rbits) - 1));
+			if (!skip) {
+				cref = dpow;
+				// pow(0, y < 0) is a pole: maxpos in both modes, where an infinity converts to 0 in Modulo (#2369)
+				if (da == 0 && db < 0) cref = TestType(SpecificValue::maxpos);
+				if (cpow != cref) {
+					nrOfFailedTests++;
+					if (bReportIndividualTestCases)	ReportTwoInputFunctionError("FAIL", "pow", a, b, cref, cpow);
+				}
 			}
-			cref = dpow;
-			// pow(0, y < 0) is a pole: maxpos in both modes, where an infinity converts to 0 in Modulo (#2369)
-			if (da == 0 && db < 0) cref = TestType(SpecificValue::maxpos);
-			if (cpow != cref) {
-				nrOfFailedTests++;
-				if (bReportIndividualTestCases)	ReportTwoInputFunctionError("FAIL", "pow", a, b, cref, cpow);
-			}
-			else {
-				//if (bReportIndividualTestCases) ReportTwoInputFunctionSuccess("aSS", "pow", a, b, cref, cpow);
-			}
+			// the sample limit counts the skipped cases too, so it is checked on both paths (CodeRabbit on #2372)
 			++testNr;
 			if (testNr > maxSamples) {
 				std::cerr << "VerifyPower has been truncated\n";
