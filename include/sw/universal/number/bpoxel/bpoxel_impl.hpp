@@ -32,6 +32,10 @@
 // Arithmetic has poxel's sticky-flag semantics: it computes on the operands' stored lower
 // endpoints, places the exact result in its tile, and sets the ubit if that result is inexact
 // OR either operand was an open tile.  Enclosure is the job of a pair of tiles (bvalid, #2377).
+// The lower end of (-inf, -maxpos) is -inf, and arithmetic computes on it as IEEE does
+// (#2380): -inf + x and -inf * (x > 0) stay in (-inf, -maxpos), -inf * (x < 0) and
+// x - (-inf) go to (maxpos, inf), x / -inf to the zero side, and -inf - (-inf), -inf * 0
+// and -inf / -inf are NaR.  Every other tile's lower end is finite, (maxpos, inf)'s is maxpos.
 //
 // Width: tiles up to 64 bits, b-posit lattices up to 63; the bposit codec is 64-bit (#1632).
 #if !defined(BPOXEL_THROW_ARITHMETIC_EXCEPTION)
@@ -182,6 +186,7 @@ public:
 	}
 	constexpr bpoxel& operator+=(const bpoxel& rhs) {
 		if (isnar() || rhs.isnar()) return nar_operand();
+		if (lower_is_neginf() || rhs.lower_is_neginf()) return setinf(true);  // -inf + x = -inf
 		const bool uncertain = ubit() || rhs.ubit();
 		if (lower_is_zero() && rhs.lower_is_zero()) { setpattern(tile_pattern(index_type(0), uncertain)); return *this; }
 		if (lower_is_zero()) { *this = rhs; return mark(uncertain); }
@@ -192,9 +197,31 @@ public:
 		sum.add(a, b);
 		return assign(sum, uncertain);
 	}
-	constexpr bpoxel& operator-=(const bpoxel& rhs) { return *this += -rhs; }
+	// a - b on the stored lower ends: not a + (-b), because negating the open tile (p, next)
+	// gives (-next, -p), whose stored end is -next
+	constexpr bpoxel& operator-=(const bpoxel& rhs) {
+		if (isnar() || rhs.isnar()) return nar_operand();
+		if (rhs.lower_is_neginf()) { if (lower_is_neginf()) { setnar(); return *this; } return setinf(false); }   // x - (-inf) = +inf
+		if (lower_is_neginf()) return setinf(true);                  // -inf - x = -inf
+		const bool uncertain = ubit() || rhs.ubit();
+		if (rhs.lower_is_zero()) { if (lower_is_zero()) setpattern(tile_pattern(index_type(0), uncertain)); return mark(uncertain); }
+		if (lower_is_zero()) {                                       // 0 - b: the exact tile at -lower(b)
+			setpattern(tile_pattern(negate_lattice(rhs.lattice()), false));
+			return mark(uncertain);
+		}
+		blocktriple<fbits, BlockTripleOperator::ADD, bt> a, b, difference;
+		normalize(a);
+		rhs.normalize(b);
+		b.setsign(!b.sign());
+		difference.add(a, b);
+		return assign(difference, uncertain);
+	}
 	constexpr bpoxel& operator*=(const bpoxel& rhs) {
 		if (isnar() || rhs.isnar()) return nar_operand();
+		if (lower_is_neginf() || rhs.lower_is_neginf()) {             // -inf * x: infinite, of the product's sign
+			if (lower_is_zero() || rhs.lower_is_zero()) { setnar(); return *this; }   // -inf * 0
+			return setinf(sign() != rhs.sign());
+		}
 		const bool uncertain = ubit() || rhs.ubit();
 		if (lower_is_zero() || rhs.lower_is_zero()) { setpattern(tile_pattern(index_type(0), uncertain)); return *this; }
 		blocktriple<fbits, BlockTripleOperator::MUL, bt> a, b, product;
@@ -211,8 +238,13 @@ public:
 #else
 		if (rhs.iszero() || rhs.isnar() || isnar()) { setnar(); return *this; }
 #endif
-		const bool uncertain = ubit() || rhs.ubit();
 		if (rhs.lower_is_zero()) { setnar(); return *this; }        // (0, minpos) as divisor: its representative is 0
+		if (lower_is_neginf()) {                                     // -inf / x: infinite, of the quotient's sign
+			if (rhs.lower_is_neginf()) { setnar(); return *this; }  // -inf / -inf
+			return setinf(!rhs.sign());
+		}
+		if (rhs.lower_is_neginf()) { setpattern(tile_pattern(index_type(0), true)); return *this; }   // x / -inf = 0
+		const bool uncertain = ubit() || rhs.ubit();
 		if (lower_is_zero()) { setpattern(tile_pattern(index_type(0), uncertain)); return *this; }
 		blocktriple<fbits, BlockTripleOperator::DIV, bt> a, b, ratio;
 		normalize(a);
@@ -325,7 +357,7 @@ public:
 	template<BlockTripleOperator op>
 	constexpr void normalize(blocktriple<fbits, op, bt>& tgt) const noexcept {
 		index_type P = lattice();
-		if (P == lattice_nar) P = -lattice_maxpos;               // (-inf, -maxpos): its finite end represents it
+		if (P == lattice_nar) P = -lattice_maxpos;               // not reached: the operators handle the -inf end first
 		lattice_type p;
 		p.setbits(static_cast<std::uint64_t>(P) & lattice_mask);
 		p.normalize(tgt);
@@ -369,6 +401,10 @@ private:
 	constexpr bpoxel& mark(bool uncertain) noexcept { if (uncertain) setubit(true); return *this; }
 	// the stored lower endpoint is zero: exact 0, or the (0, minpos) tile
 	constexpr bool lower_is_zero() const noexcept { return lattice() == 0; }
+	// the stored lower endpoint is -inf: the (-inf, -maxpos) tile
+	constexpr bool lower_is_neginf() const noexcept { return lattice() == lattice_nar && ubit(); }
+	// an infinite result: the end tile whose lower end it is, (-inf, -maxpos) or (maxpos, inf)
+	constexpr bpoxel& setinf(bool negative) noexcept { setpattern(tile_pattern(negative ? lattice_nar : lattice_maxpos, true)); return *this; }
 
 	constexpr bpoxel& nar_operand() {
 #if BPOXEL_THROW_ARITHMETIC_EXCEPTION

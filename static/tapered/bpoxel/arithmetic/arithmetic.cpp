@@ -11,7 +11,9 @@
 // configurations:
 //   - exact operands: the result tile CONTAINS the exact result -- exactly when it is a
 //     lattice value, strictly inside an open tile otherwise -- and the ubit says which
-//   - an open operand: the ubit is always set (the flag is sticky)
+//   - an open operand: the ubit is always set (the flag is sticky), and the result is the
+//     tile of the operation on the lower ends; the lower end of (-inf, -maxpos) is -inf
+//     (#2380), so an infinite or undefined result there is an end tile or NaR
 //   - NaR propagates; division by exact zero is NaR
 // The reference value is formed in a double: for these lattices a sum, difference or
 // product is exact there, and a quotient that is not a lattice value lies far more than a
@@ -52,7 +54,24 @@ int VerifyExhaustive(bool report) {
 				const std::string where = std::to_string(i) + (op == Op::add ? " + " : op == Op::sub ? " - " : op == Op::mul ? " * " : " / ") + std::to_string(j);
 				if (a.isnar() || b.isnar() || (op == Op::div && b.iszero())) { if (!r.isnar()) fail(where + " must be NaR"); continue; }
 				if (op == Op::div && b.lattice() == 0) continue;                       // (0, minpos) divisor: its representative is 0
-				if (!a.isexact() || !b.isexact()) { if (r.isexact() && !r.isnar()) fail(where + ": an open operand must leave the ubit set"); continue; }
+				if (!a.isexact() || !b.isexact()) {
+					// computed on the stored lower ends, the ubit forced: the result is the tile of
+					// op(lower(a), lower(b)) with the ubit set.  The lower end of (-inf, -maxpos) is
+					// -inf, computed on as IEEE does (#2380): double is the reference for that too.
+					const double x = a.template lower<double>(), y = b.template lower<double>();
+					double v = 0.0;
+					switch (op) { case Op::add: v = x + y; break; case Op::sub: v = x - y; break; case Op::mul: v = x * y; break; case Op::div: v = x / y; break; }
+					if (std::isnan(v)) { if (!r.isnar()) fail(where + ": an undefined operation on the lower ends must be NaR"); continue; }
+					if (r.isnar()) { fail(where + ": NaR from a defined operation on the lower ends"); continue; }
+					if (r.isexact()) { fail(where + ": an open operand must leave the ubit set"); continue; }
+					if (std::isinf(v)) {
+						if (r != X(v < 0 ? sw::universal::SpecificValue::infneg : sw::universal::SpecificValue::infpos)) fail(where + ": an infinite result on the lower ends must be its end tile");
+						continue;
+					}
+					const double lo = r.template lower<double>(), hi = r.template upper<double>();
+					if (!(lo == v || (lo < v && v < hi))) fail(where + ": " + std::to_string(v) + " on the lower ends is not in the open result tile");
+					continue;
+				}
 				// both exact: the result tile contains the exact result
 				const double x = double(a), y = double(b);
 				double v = 0.0;
@@ -84,6 +103,27 @@ int VerifyIdentities(bool report) {
 	expect(!(third * three).isexact(), "(1/3) * 3 keeps the ubit: the flag is sticky");
 	expect((X(0.5) - X(0.5)).iszero(), "0.5 - 0.5 is exactly zero");
 	expect(-(-third) == third && abs(-third) == third, "negation and abs of an open tile");
+	return fails;
+}
+
+// The (-inf, -maxpos) tile computes on its lower end, -inf, as IEEE does (#2380)
+template<typename X>
+int VerifyNegInfTile(bool report) {
+	using sw::universal::SpecificValue;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL " << sw::universal::type_tag(X{}) << ' ' << what << '\n'; } };
+	const X ninf(SpecificValue::infneg), pinf(SpecificValue::infpos), minpos(SpecificValue::minpos), one(1), two(2), zero(0);
+	X tiny(0); ++tiny;                                                  // (0, minpos): lower end 0
+	expect(minpos + ninf == ninf && ninf + minpos == ninf, "minpos + (-inf, -maxpos) stays (-inf, -maxpos)");
+	expect(zero + ninf == ninf && ninf + pinf == ninf, "0 + -inf and -inf + maxpos stay at -inf");
+	expect(ninf - one == ninf && one - ninf == pinf && zero - ninf == pinf, "-inf - 1 = -inf; 1 - (-inf) = +inf");
+	expect((ninf - ninf).isnar(), "-inf - (-inf) is NaR");
+	expect(ninf * two == ninf && ninf * -two == pinf && ninf * ninf == pinf, "-inf * x takes the product's sign");
+	expect((ninf * zero).isnar() && (ninf * tiny).isnar(), "-inf * 0 is NaR, (0, minpos) included");
+	expect(ninf / two == ninf && ninf / -two == pinf, "-inf / x takes the quotient's sign");
+	expect((ninf / ninf).isnar(), "-inf / -inf is NaR");
+	const X q = one / ninf;
+	expect(!q.isexact() && q.template lower<double>() == 0.0, "1 / -inf is 0, in the open zero tile");
 	return fails;
 }
 
@@ -178,6 +218,8 @@ try {
 	nrOfFailedTestCases += ReportTestResult((VerifyExhaustive<9, 2, 2>(reportTestCases)), "bpoxel<9,2,2>", "exhaustive + - * /");
 	nrOfFailedTestCases += ReportTestResult(VerifyIdentities<bpoxel17>(reportTestCases), "bpoxel17", "identities");
 	nrOfFailedTestCases += ReportTestResult(VerifyIdentities<bpoxel33>(reportTestCases), "bpoxel33", "identities");
+	nrOfFailedTestCases += ReportTestResult(VerifyNegInfTile<bpoxel17>(reportTestCases), "bpoxel17", "(-inf, -maxpos) computes on -inf");
+	nrOfFailedTestCases += ReportTestResult(VerifyNegInfTile<bpoxel33>(reportTestCases), "bpoxel33", "(-inf, -maxpos) computes on -inf");
 	nrOfFailedTestCases += ReportTestResult((VerifySampled<17, 6, 5, std::uint32_t>(20000, reportTestCases)), "bpoxel17", "sampled + - * /");
 	nrOfFailedTestCases += ReportTestResult((VerifySampled<33, 6, 5, std::uint64_t>(20000, reportTestCases)), "bpoxel33", "sampled + - * /");
 #endif
