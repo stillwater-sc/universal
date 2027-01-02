@@ -76,7 +76,18 @@ posit<8, 2> q(t);                 // 0.09375, the lower endpoint
 
 ## Arithmetic: a flag, not an enclosure
 
-Following `areal` (#1631), arithmetic uses **sticky-flag semantics**. The operation runs on the operands' stored lower endpoints, and the exact result is placed in its tile. The ubit is set if that result is inexact **or** either operand carried the ubit. Subtraction is addition of the negated tile: negating the open tile `(L, next)` gives `(-next, -L)`, so `a - b` uses the upper end of an open `b`.
+Following `areal` (#1631), arithmetic uses **sticky-flag semantics**. The operation runs on the operands' stored lower endpoints, and the exact result is placed in its tile. The ubit is set if that result is inexact **or** either operand carried the ubit. Subtraction, too, runs on the stored lower ends: `a - b` is `lower(a) - lower(b)`, so `1 - (1, next)` is `(0, minpos)`. It is not `a + (-b)`, because negating the open tile `(L, next)` gives `(-next, -L)`, whose stored end is `-next` (changed in #1632; before, `a - b` used the upper end of an open `b`).
+
+The lower end of the `(-inf, -maxpos)` tile is `-inf`, and arithmetic computes on it as IEEE arithmetic does (#1632; before, it computed as `-maxpos`, so `minpos + (-inf, -maxpos)` jumped to the finite tile above `-maxpos`):
+
+| operation | result |
+|---|---|
+| `-inf + x`, `-inf - x`, `-inf * x` for `x > 0`, `-inf / x` for `x > 0` | `(-inf, -maxpos)` |
+| `x - (-inf)`, `-inf * x` for `x < 0`, `-inf / x` for `x < 0`, `-inf * -inf` | `(maxpos, inf)` |
+| `x / -inf` | `(0, minpos)`: zero, with the ubit set |
+| `-inf - (-inf)`, `-inf * 0`, `-inf / -inf` | NaR |
+
+Here `0` includes the `(0, minpos)` tile, whose lower end is zero. Every other tile has a finite lower end: that of `(maxpos, inf)` is `maxpos`.
 
 - With exact operands, the result tile **contains** the exact result. The tests check this exhaustively.
 - Once an operand is uncertain, the ubit stays set. The tile, however, is not guaranteed to contain the true result of the uncertain computation:
@@ -137,7 +148,7 @@ to_binary(b);         // posit fields, then "|u"
 - `conversion`: every tile of five small configurations against the independent `posit` lattice (endpoints, order, negation); conversion of every lattice value, its neighbours and the midpoints between them; the end tiles
 - `posit_interop`: posit-to-poxel and poxel-to-posit conversion of every pattern up to `poxel<17,2>`, sampled for `poxel33`. Checked against the conversion through `double`.
 - `logic`: exhaustive tile order, NaR lowest; sampled pairs and neighbouring tiles for `poxel17` and `poxel33`
-- `arithmetic`: exhaustive `+ - * /` for `<8,0>`, `<9,2>` and `<10,1>`, covering containment and the sticky flag. Sampled exact operands for `poxel17` and `poxel33` are checked against an exact `ereal` reference, and the result of the same operation in `posit<nbits - 1, es>` must be one end of the poxel's tile.
+- `arithmetic`: exhaustive `+ - * /` for `<8,0>`, `<9,2>` and `<10,1>`, covering containment and the sticky flag. With an open operand the result must be the tile of the operation on the lower ends, `-inf` included. The `-inf` rules are also checked by name, here and in `wide`. Sampled exact operands for `poxel17` and `poxel33` are checked against an exact `ereal` reference, and the result of the same operation in `posit<nbits - 1, es>` must be one end of the poxel's tile.
 - `api`: the constexpr encoder, special tiles, `numeric_limits`, and exceptions
 - `wide`: `poxel<65,2>`, `poxel<129,2>` and `poxel<257,2>`, sampled.
   - Each lattice value, as `double` and as `long double`, is the nearest to the exact value.
