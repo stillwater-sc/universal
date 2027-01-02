@@ -43,6 +43,9 @@
 #if defined(BPOSIT_THROW_ARITHMETIC_EXCEPTION) && (BPOSIT_THROW_ARITHMETIC_EXCEPTION + 0)
 #error "BPOSIT_THROW_ARITHMETIC_EXCEPTION is set to 1, but this build has exceptions disabled"
 #endif
+#if defined(BPOXEL_THROW_ARITHMETIC_EXCEPTION) && (BPOXEL_THROW_ARITHMETIC_EXCEPTION + 0)
+#error "BPOXEL_THROW_ARITHMETIC_EXCEPTION is set to 1, but this build has exceptions disabled"
+#endif
 #if defined(CFLOAT_THROW_ARITHMETIC_EXCEPTION) && (CFLOAT_THROW_ARITHMETIC_EXCEPTION + 0)
 #error "CFLOAT_THROW_ARITHMETIC_EXCEPTION is set to 1, but this build has exceptions disabled"
 #endif

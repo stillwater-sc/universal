@@ -1,5 +1,5 @@
 #pragma once
-// tile_interval.hpp: a guaranteed enclosure built from a pair of ubit tiles (areal, poxel)
+// tile_interval.hpp: a guaranteed enclosure built from a pair of ubit tiles (areal, poxel, bpoxel)
 //
 // Copyright (C) 2017 Stillwater Supercomputing, Inc.
 // SPDX-License-Identifier: MIT
@@ -35,6 +35,7 @@ namespace sw { namespace universal {
 
 template<unsigned nbits, unsigned es, typename bt> class areal;
 template<unsigned nbits, unsigned es, typename bt> class poxel;
+template<unsigned nbits, unsigned rs, unsigned es, typename bt> class bpoxel;
 
 template<typename Tile> struct tile_traits;   // key_type, key(), tile(), isnan(), nan(), kmax
 
@@ -47,6 +48,18 @@ struct tile_traits<poxel<nbits, es, bt>> {
 		if constexpr (nbits <= 64) return static_cast<key_type>((std::uint64_t(1) << (nbits - 1)) - 1u);
 		else return (key_type(1) << (nbits - 1)) - key_type(1);
 	}();
+	static bool isnan(const Tile& t) noexcept { return t.isnar(); }
+	static key_type key(const Tile& t) noexcept { return t.key(); }
+	static Tile nan() noexcept { Tile t; t.setnar(); return t; }
+	static Tile tile(const key_type& k) noexcept { Tile t; t.setkey(k); return t; }
+};
+
+// bpoxel: the b-posit lattice, ordered as poxel's is (two's complement), tiles up to 64 bits
+template<unsigned nbits, unsigned rs, unsigned es, typename bt>
+struct tile_traits<bpoxel<nbits, rs, es, bt>> {
+	using Tile = bpoxel<nbits, rs, es, bt>;
+	using key_type = typename Tile::index_type;
+	static constexpr key_type kmax = static_cast<key_type>((std::uint64_t(1) << (nbits - 1)) - 1u);
 	static bool isnan(const Tile& t) noexcept { return t.isnar(); }
 	static key_type key(const Tile& t) noexcept { return t.key(); }
 	static Tile nan() noexcept { Tile t; t.setnar(); return t; }
