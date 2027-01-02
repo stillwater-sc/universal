@@ -76,7 +76,7 @@ $$
 x=(-1)^s M2^e
 $$
 
-where \(M\) is an integer significand.
+where `M` is an integer significand.
 
 This is useful for:
 
@@ -101,7 +101,7 @@ $$
 ab=(m_am_b)2^{e_a+e_b}
 $$
 
-And their exact sum, choosing \(e=\min(e_a,e_b)\), is:
+And their exact sum, choosing `e = min(e_a, e_b)`, is:
 
 $$
 a+b=\left(m_a2^{e_a-e}+m_b2^{e_b-e}\right)2^e
@@ -114,7 +114,7 @@ There is an important asymmetry:
 - Addition, subtraction, and multiplication of dyadic rationals produce dyadic rationals.
 - Division does not necessarily produce a dyadic rational.
 
-For example, \(1/2\) divided by \(3/2\) equals \(1/3\), which cannot be represented by a finite binary expansion.
+For example, `1/2` divided by `3/2` equals `1/3`, which cannot be represented by a finite binary expansion.
 
 ### C. Exact accumulation and reproducible reductions
 
@@ -188,7 +188,7 @@ For work such as the Universal Numbers Library, dyadic representations suggest a
   - `binary64`
   - custom formats
 - Exact dyadic representation
-  - \(m\cdot 2^e\)
+  - `m * 2^e`
 - Integer significand + binary exponent
 - Exact arithmetic core
   - Integer accumulation

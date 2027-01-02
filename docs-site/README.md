@@ -111,7 +111,7 @@ npm run build    # regenerates everything
   - `qd_cascade.md` -> `qd-cascade.md`
 - **Links in source markdown**: Use relative `.md` links (e.g., `[integer](integer.md)`). The sync script rewrites them to Starlight clean URLs. This keeps links working on GitHub too.
 - **Sidebar configuration**: Number Systems sidebar items are manually configured in `astro.config.mjs` for grouping. Other sections use `autogenerate: { directory: '...' }`.
-- **Math**: write LaTeX between `$$` and `$$`. On lines of its own it is display math, within a line inline math; GitHub renders both forms too. A single `$` is literal text, not math, so prices and shell prompts in prose are safe. KaTeX typesets it at build time (`src/markdown/katex-math.mjs`); a LaTeX error shows in red on the page and as a warning in the build log.
+- **Math**: write display math as LaTeX between `$$` lines, which both GitHub and the site render. KaTeX typesets it at build time (`src/markdown/katex-math.mjs`); a LaTeX error shows in red on the page and as a `[katex]` warning, naming the file, in the build log. A single `$` is literal text, not math: with single-dollar math on, prices in prose (the ucalc examples, the CHANGELOG) would turn into formulas. `\(...\)` is not math either: it is a Markdown escape. For a short formula inside a sentence, use a code span (`m * 2^e`); `$$...$$` within a line also works on the site, but GitHub does not render it inline.
 - **New SITE_FILES entries**: When adding a new Starlight-native page, add it to both `SITE_FILES` in `sync-content.mjs` and the sidebar in `astro.config.mjs`.
 
 ## Development
