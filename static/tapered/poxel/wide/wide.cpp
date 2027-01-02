@@ -278,6 +278,26 @@ int VerifyTileInterval(unsigned samples, bool report) {
 	return fails;
 }
 
+// The (-inf, -maxpos) tile computes on its lower end, -inf, as IEEE does (#1632), on the
+// wide codec as on the 64-bit one; and a - b takes b at its stored lower end
+template<unsigned nbits>
+int VerifyNegInfTile(bool report) {
+	using X = sw::universal::poxel<nbits, 2>;
+	using sw::universal::SpecificValue;
+	int fails = 0;
+	auto expect = [&](bool ok, const char* what) { if (!ok) { ++fails; if (report) std::cerr << "FAIL " << sw::universal::type_tag(X{}) << ' ' << what << '\n'; } };
+	const X ninf(SpecificValue::infneg), pinf(SpecificValue::infpos), minpos(SpecificValue::minpos), one(1), two(2), zero(0);
+	expect(minpos + ninf == ninf && ninf - one == ninf && one - ninf == pinf, "-inf + x, -inf - x, x - (-inf)");
+	expect((ninf - ninf).isnar() && (ninf * zero).isnar() && (ninf / ninf).isnar(), "the undefined cases are NaR");
+	expect(ninf * two == ninf && ninf * -two == pinf && ninf / -two == pinf, "-inf * x and -inf / x take the sign");
+	const X q = one / ninf;
+	expect(!q.isexact() && q.template lower<double>() == 0.0, "1 / -inf is the open zero tile");
+	X above_one(1); ++above_one;
+	const X d = one - above_one;
+	expect(!d.isexact() && d.template lower<double>() == 0.0, "1 - (1, next) is (0, minpos)");
+	return fails;
+}
+
 }  // anonymous namespace
 
 #define MANUAL_TESTING 0
@@ -305,6 +325,8 @@ try {
 	return EXIT_SUCCESS; // ignore failures
 #else
 #if REGRESSION_LEVEL_1
+	nrOfFailedTestCases += ReportTestResult(VerifyNegInfTile<65>(reportTestCases),  "poxel<65,2>",  "(-inf, -maxpos) computes on -inf");
+	nrOfFailedTestCases += ReportTestResult(VerifyNegInfTile<129>(reportTestCases), "poxel<129,2>", "(-inf, -maxpos) computes on -inf");
 	nrOfFailedTestCases += ReportTestResult(VerifyLattice<65>(1000, reportTestCases),        "poxel<65,2>",  "lattice");
 	nrOfFailedTestCases += ReportTestResult(VerifyLattice<129>(1000, reportTestCases),       "poxel<129,2>", "lattice");
 	nrOfFailedTestCases += ReportTestResult(VerifyLattice<257>(250, reportTestCases),        "poxel<257,2>", "lattice");
