@@ -341,6 +341,22 @@ dyadic exact_value(const poxel<nbits, es, bt>& t) {
 	return trim({ m, d.scale - static_cast<int>(d.nf) });
 }
 
+// bpoxel: (-1)^neg (2^nf + frac) 2^(scale - nf) from the b-posit fields of its lattice point
+template<unsigned nbits, unsigned rs, unsigned es, typename bt>
+dyadic exact_value(const bpoxel<nbits, rs, es, bt>& t) {
+	using X = bpoxel<nbits, rs, es, bt>;
+	const auto L = t.lattice();
+	if (L == 0) return {};
+	const auto d = X::decode_lattice(L);
+	Big m(1);
+	for (unsigned i = d.nf; i-- > 0;) {
+		m <<= 1;
+		if ((d.frac >> i) & 1ull) m += 1;
+	}
+	if (d.negative) m = -m;
+	return trim({ m, d.scale - static_cast<int>(d.nf) });
+}
+
 // areal: sign, es exponent bits, fbits fraction bits, the ubit; an exponent field of 0 is
 // subnormal.  Decoded from the bits, since areal's top binade lies beyond double's range.
 template<unsigned nbits, unsigned es, typename bt>
