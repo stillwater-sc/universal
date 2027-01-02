@@ -121,6 +121,7 @@ const FILE_MAP = {
   'algorithmic-details/efloat-mathlib.md': 'algorithmic-details/efloat-mathlib.md',
   'algorithmic-details/complex-branch-cuts.md': 'algorithmic-details/complex-branch-cuts.md',
   'algorithmic-details/cordic.md': 'algorithmic-details/cordic.md',
+  'algorithmic-details/dyadic-rationals.md': 'algorithmic-details/dyadic-rationals.md',
 
   // -- Design -----------------------------------------------------
   'multi-limb-arithmetic.md': 'design/multi-limb.md',
