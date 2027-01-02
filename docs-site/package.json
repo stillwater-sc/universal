@@ -14,8 +14,10 @@
     "astro": "astro"
   },
   "dependencies": {
+    "@astrojs/markdown-satteri": "^0.4.10",
     "@astrojs/starlight": "^0.43",
     "astro": "^7.5",
+    "katex": "^0.19.8",
     "sharp": "^0.35"
   }
 }

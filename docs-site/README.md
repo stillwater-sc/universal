@@ -111,6 +111,7 @@ npm run build    # regenerates everything
   - `qd_cascade.md` -> `qd-cascade.md`
 - **Links in source markdown**: Use relative `.md` links (e.g., `[integer](integer.md)`). The sync script rewrites them to Starlight clean URLs. This keeps links working on GitHub too.
 - **Sidebar configuration**: Number Systems sidebar items are manually configured in `astro.config.mjs` for grouping. Other sections use `autogenerate: { directory: '...' }`.
+- **Math**: write LaTeX between `$$` and `$$`. On lines of its own it is display math, within a line inline math; GitHub renders both forms too. A single `$` is literal text, not math, so prices and shell prompts in prose are safe. KaTeX typesets it at build time (`src/markdown/katex-math.mjs`); a LaTeX error shows in red on the page and as a warning in the build log.
 - **New SITE_FILES entries**: When adding a new Starlight-native page, add it to both `SITE_FILES` in `sync-content.mjs` and the sidebar in `astro.config.mjs`.
 
 ## Development

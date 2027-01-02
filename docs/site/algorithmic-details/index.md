@@ -40,6 +40,13 @@ the trade-off space rather than the API-level usage.
   convergence, gain and range reduction, when to use it, its history from
   Volder's B-58 navigation computer to today's FPGAs, and Universal's fixpnt
   CORDIC engine.
+- [Dyadic rationals](../algorithmic-details/dyadic-rationals/)
+  -- every finite binary floating-point value is exactly `m * 2^e`: the
+  difference between the value a format stores and the rounding its
+  arithmetic adds, and what that exactness buys: exact recovery of stored
+  values, exact arithmetic, exact accumulation and reproducible reductions,
+  rigorous error analysis, its limits, and what it means for custom
+  floating-point formats.
 
 ## Companion sections
 

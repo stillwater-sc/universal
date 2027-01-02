@@ -44,6 +44,10 @@ result, without the full design-doc machinery.
   `m` in the `x` update), convergence, the gain, range reduction and the error budget, when to use it,
   the history from Volder's B-58 navigation computer (1956) to today's FPGAs and radios, and the fixpnt
   engines in Universal with their measured accuracy.
+- [Dyadic rationals](dyadic-rationals.md) -- every finite binary floating-point value is exactly
+  `m * 2^e`: stored value versus arithmetic rounding, and what that buys: exact recovery, exact
+  arithmetic, exact accumulation and reproducible reductions, rigorous error analysis, its limits,
+  and the implications for custom floating-point formats.
 
 ## Reproducing the plots
 

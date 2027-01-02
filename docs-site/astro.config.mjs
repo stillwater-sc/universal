@@ -1,9 +1,21 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { satteri } from '@astrojs/markdown-satteri';
+import { katexMath } from './src/markdown/katex-math.mjs';
 
 export default defineConfig({
   site: 'https://stillwater-sc.github.io',
   base: '/universal',
+  // LaTeX math in the docs, typeset by KaTeX at build time (see
+  // src/markdown/katex-math.mjs). Only $$ ... $$ is math: on lines of its own
+  // it is display math, within a line inline math. A single $ stays literal
+  // text, so prices and shell prompts in prose are not turned into math.
+  markdown: {
+    processor: satteri({
+      features: { math: { singleDollarTextMath: false } },
+      mdastPlugins: [katexMath],
+    }),
+  },
   integrations: [
     starlight({
       title: 'Universal Numbers Library',
@@ -23,7 +35,7 @@ export default defineConfig({
         baseUrl:
           'https://github.com/stillwater-sc/universal/edit/main/docs-site/',
       },
-      customCss: ['./src/styles/custom.css'],
+      customCss: ['katex/dist/katex.min.css', './src/styles/custom.css'],
       sidebar: [
         {
           label: 'Getting Started',
